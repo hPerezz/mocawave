@@ -995,6 +995,13 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: Self.mainControlHeight, maxHeight: Self.mainControlHeight)
+                .overlay(alignment: .bottom) {
+                    // Bar numbers under the wave (behind the cue flags), when the track has a beat grid.
+                    if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty, let grid = viewModel.beatGrid {
+                        BarRulerOverlay(grid: grid, duration: viewModel.duration)
+                            .frame(height: 14)
+                    }
+                }
                 .overlay {
                     if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty {
                         CueFlagsOverlay(
@@ -1456,7 +1463,9 @@ struct ContentView: View {
 
     private func playbackTimeText(viewModel: AudioPlayerViewModel) -> String? {
         guard viewModel.duration > 0 else { return nil }
-        return "\(viewModel.formattedCurrentTime) / \(viewModel.formattedDuration)"
+        let time = "\(viewModel.formattedCurrentTime) / \(viewModel.formattedDuration)"
+        guard let bar = viewModel.beatGrid?.barBeatText(at: viewModel.currentTime) else { return time }
+        return "\(time) · bar \(bar)"
     }
 
     private func bpmDisplayText(viewModel: AudioPlayerViewModel) -> String {
