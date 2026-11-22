@@ -5,27 +5,16 @@ import Foundation
 actor StemClient {
     static let shared = StemClient()
 
-    let base: URL
+    let api: AgentAPI
     private let session: URLSession
 
-    init(base: URL = URL(string: "http://127.0.0.1:47321")!) {
-        self.base = base
+    init(base: URL = AgentAPI.defaultBase) {
+        api = AgentAPI(base: base)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 600
         config.waitsForConnectivity = false
         session = URLSession(configuration: config)
-    }
-
-    struct Envelope: Decodable {
-        var status: String
-        var key: String?
-        var position: Int?
-        var progress: Double?
-        var eta: Double?
-        var stage: String?
-        var manifest: StemManifest?
-        var error: String?
     }
 
     enum Step: Equatable {
@@ -37,13 +26,8 @@ actor StemClient {
     /// `agentPath`: the file the agent reads when it differs from `url` (decoded copies: the original).
     func separate(_ url: URL, agentPath: String? = nil, model: String = "roformer", store: StemStore = .shared,
                   progress: @Sendable @escaping (StemsState) async -> Void) async -> Result<StemSet, StemError> {
-        var post = URLRequest(url: base.appendingPathComponent("stems"))
-        post.httpMethod = "POST"
-        post.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        post.httpBody = try? JSONSerialization.data(withJSONObject: ["path": agentPath ?? url.path, "model": model])
-        var components = URLComponents(url: base.appendingPathComponent("stems"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "path", value: agentPath ?? url.path)]
-        let poll = URLRequest(url: components.url!)
+        let post = api.separate(path: agentPath ?? url.path, model: model)
+        let poll = api.status(path: agentPath ?? url.path)
 
         var step = await send(post)
         let deadline = Date().addingTimeInterval(30 * 60)
@@ -74,9 +58,7 @@ actor StemClient {
     /// offering the button.
     func existing(_ url: URL, agentPath: String? = nil, store: StemStore = .shared,
                   progress: @Sendable @escaping (StemsState) async -> Void) async -> StemSet? {
-        var components = URLComponents(url: base.appendingPathComponent("stems"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "path", value: agentPath ?? url.path)]
-        guard case .ready(let key, let manifest) = await send(URLRequest(url: components.url!)), !Task.isCancelled else {
+        guard case .ready(let key, let manifest) = await send(api.status(path: agentPath ?? url.path)), !Task.isCancelled else {
             return nil
         }
         if case .success(let set) = await download(key: key, manifest: manifest, for: url, store: store, progress: progress) {
@@ -100,22 +82,14 @@ actor StemClient {
         }
     }
 
+    /// The agent's answer (AgentAPI) as the drawer's state.
     static func decode(_ data: Data) -> Step {
-        guard let e = try? StemManifest.decoder.decode(Envelope.self, from: data) else {
-            return .state(.failed("unreadable response"))
-        }
-        switch e.status {
-        case "ready":
-            guard let key = e.key, let manifest = e.manifest else { return .state(.failed("empty response")) }
-            return .ready(key: key, manifest: manifest)
-        case "queued":
-            return .state(.queued(position: e.position ?? 1))
-        case "running":
-            return .state(.separating(progress: e.progress ?? 0, eta: e.eta, stage: e.stage ?? "separating"))
-        case "unknown":
-            return .state(.idle)
-        default:
-            return .state(.failed(e.error ?? e.status))
+        switch AgentAPI.decodeStatus(data) {
+        case .ready(let key, let manifest): return .ready(key: key, manifest: manifest)
+        case .queued(_, let position): return .state(.queued(position: position))
+        case .running(_, let progress, let eta, let stage): return .state(.separating(progress: progress, eta: eta, stage: stage))
+        case .unknown: return .state(.idle)
+        case .error(let message): return .state(.failed(message))
         }
     }
 
@@ -129,10 +103,8 @@ actor StemClient {
         await progress(.downloading(progress: 0))
         for entry in manifest.stems {
             guard StemKind(rawValue: entry.name) != nil, !entry.file.contains("/") else { continue }
-            var components = URLComponents(url: base.appendingPathComponent("stems/file"), resolvingAgainstBaseURL: false)!
-            components.queryItems = [URLQueryItem(name: "key", value: key), URLQueryItem(name: "name", value: entry.name)]
             do {
-                let (temp, response) = try await session.download(from: components.url!)
+                let (temp, response) = try await session.download(for: api.stemFile(key: key, name: entry.name))
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                     try? FileManager.default.removeItem(at: staging)
                     return .failure(.agent("missing stem \(entry.name)"))

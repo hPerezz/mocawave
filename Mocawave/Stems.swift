@@ -34,50 +34,7 @@ enum StemKind: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
-/// `manifest.json`, written by whoever separated the track (agent today, Core ML later).
-struct StemManifest: Codable, Equatable, Sendable {
-    var version: Int
-    var model: String
-    var source: Source
-    var sampleRate: Double?
-    var created: String?
-    var stems: [Entry]
-
-    struct Source: Codable, Equatable, Sendable {
-        var path: String?
-        var size: Int?
-        var duration: Double?
-    }
-
-    struct Entry: Codable, Equatable, Sendable {
-        var name: String
-        var file: String
-        var bytes: Int?
-        var rmsDb: Double?
-    }
-
-    static let decoder: JSONDecoder = {
-        let d = JSONDecoder()
-        d.keyDecodingStrategy = .convertFromSnakeCase
-        return d
-    }()
-
-    static let encoder: JSONEncoder = {
-        let e = JSONEncoder()
-        e.keyEncodingStrategy = .convertToSnakeCase
-        e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return e
-    }()
-
-    /// Short, human name of the model for the drawer header ("BS-Roformer", "Demucs 6s").
-    var modelName: String {
-        let lower = model.lowercased()
-        if lower.contains("roformer") { return "BS-Roformer" }
-        if lower.contains("htdemucs_6s") { return "Demucs 6s" }
-        if lower.contains("demucs") { return "Demucs" }
-        return (model as NSString).deletingPathExtension
-    }
-}
+// StemManifest (manifest.json) lives in AgentAPI.swift, shared with the command-line tool.
 
 /// One separated track on disk, ready to play.
 struct StemSet: Equatable, Sendable {

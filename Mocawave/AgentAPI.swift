@@ -1,0 +1,141 @@
+import Foundation
+
+// The stems contract with the local dj-stack agent (docs/stems-contract.md), Foundation only, so the app
+// (StemClient) and the command-line tool (MocawaveCLI) build the same requests and read the same answers.
+
+/// `manifest.json`, written by whoever separated the track (agent today, Core ML later).
+struct StemManifest: Codable, Equatable, Sendable {
+    var version: Int
+    var model: String
+    var source: Source
+    var sampleRate: Double?
+    var created: String?
+    var stems: [Entry]
+
+    struct Source: Codable, Equatable, Sendable {
+        var path: String?
+        var size: Int?
+        var duration: Double?
+    }
+
+    struct Entry: Codable, Equatable, Sendable {
+        var name: String
+        var file: String
+        var bytes: Int?
+        var rmsDb: Double?
+    }
+
+    static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }()
+
+    static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return e
+    }()
+
+    /// Short, human name of the model ("BS-Roformer", "Demucs 6s").
+    var modelName: String {
+        let lower = model.lowercased()
+        if lower.contains("roformer") { return "BS-Roformer" }
+        if lower.contains("htdemucs_6s") { return "Demucs 6s" }
+        if lower.contains("demucs") { return "Demucs" }
+        return (model as NSString).deletingPathExtension
+    }
+}
+
+/// Where one track stands on the agent. Transport problems (agent not running) are the caller's to map.
+enum AgentStemStatus: Equatable, Sendable {
+    case queued(key: String?, position: Int)
+    case running(key: String?, progress: Double, eta: Double?, stage: String)
+    case ready(key: String, manifest: StemManifest)
+    /// The agent doesn't know this file (never asked, or it restarted and forgot the job).
+    case unknown
+    case error(String)
+}
+
+/// Requests and responses of the agent's stems API. No state, no networking: callers send the requests.
+struct AgentAPI: Sendable {
+    static let defaultBase = URL(string: "http://127.0.0.1:47321")!
+    /// Stem names in lane order (top → bottom), as the agent writes them.
+    static let stemNames = ["vocals", "drums", "bass", "guitar", "piano", "other"]
+    /// Separator models the agent accepts (`roformer` = BS-Roformer-SW, best · `demucs6s` = faster).
+    static let models = ["roformer", "demucs6s"]
+    /// Below this whole-file RMS a stem is practically silent (piano on a techno track): the UI collapses it.
+    static let silentThresholdDB = -45.0
+
+    var base: URL = AgentAPI.defaultBase
+
+    /// `POST /stems {path, model}`: enqueue (or return the cached result / the job already running).
+    func separate(path: String, model: String = "roformer") -> URLRequest {
+        var request = URLRequest(url: base.appendingPathComponent("stems"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "model": model])
+        return request
+    }
+
+    /// `GET /stems?path=…`: same answer as `separate`, without ever enqueueing.
+    func status(path: String) -> URLRequest {
+        URLRequest(url: url("stems", ["path": path]))
+    }
+
+    /// `GET /stems/file?key=…&name=…`: one finished stem (audio/flac).
+    func stemFile(key: String, name: String) -> URLRequest {
+        URLRequest(url: url("stems/file", ["key": key, "name": name]))
+    }
+
+    /// `GET /health` → `{ok, queue}`.
+    var health: URLRequest { URLRequest(url: base.appendingPathComponent("health")) }
+
+    private func url(_ path: String, _ query: KeyValuePairs<String, String>) -> URL {
+        var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // URLComponents leaves "+" alone, but the agent (Python parse_qs) reads it as a space: "A+B.mp3" would
+        // never be found. Encode it.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.url!
+    }
+
+    // MARK: Responses
+
+    struct Envelope: Decodable {
+        var status: String?
+        var key: String?
+        var position: Int?
+        var progress: Double?
+        var eta: Double?
+        var stage: String?
+        var manifest: StemManifest?
+        var error: String?
+    }
+
+    struct Health: Decodable, Sendable {
+        var ok: Bool
+        var queue: Int?
+    }
+
+    /// Body of a `/stems` answer (any HTTP code: 200 ready · 202 queued/running · 404 unknown · 400/500 error).
+    static func decodeStatus(_ data: Data) -> AgentStemStatus {
+        guard let e = try? StemManifest.decoder.decode(Envelope.self, from: data) else {
+            return .error("unreadable response")
+        }
+        switch e.status {
+        case "ready":
+            guard let key = e.key, let manifest = e.manifest else { return .error("empty response") }
+            return .ready(key: key, manifest: manifest)
+        case "queued":
+            return .queued(key: e.key, position: e.position ?? 1)
+        case "running":
+            return .running(key: e.key, progress: e.progress ?? 0, eta: e.eta, stage: e.stage ?? "separating")
+        case "unknown":
+            return .unknown
+        default:   // "error", or a 400 like {"error": "path must be an existing file"} (no status)
+            return .error(e.error ?? e.status ?? "unexpected response")
+        }
+    }
+}
