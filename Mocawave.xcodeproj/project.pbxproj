@@ -187,9 +187,6 @@
 					580820332F6CA4260058D909 = {
 						CreatedOnToolsVersion = 26.3;
 						SystemCapabilities = {
-							com.apple.InAppPurchase = {
-								enabled = 1;
-							};
 							com.apple.Sandbox = {
 								enabled = 1;
 							};
