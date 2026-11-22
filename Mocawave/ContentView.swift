@@ -995,13 +995,6 @@ struct ContentView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: Self.mainControlHeight, maxHeight: Self.mainControlHeight)
-                .overlay(alignment: .bottom) {
-                    // Bar numbers under the wave (behind the cue flags), when the track has a beat grid.
-                    if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty, let grid = viewModel.beatGrid {
-                        BarRulerOverlay(grid: grid, duration: viewModel.duration)
-                            .frame(height: 14)
-                    }
-                }
                 .overlay {
                     if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty {
                         CueFlagsOverlay(
@@ -1341,14 +1334,17 @@ struct ContentView: View {
                         }
                     ),
                     engine: viewModel.engineStart,
-                    sections: waveformSections
+                    sections: waveformSections,
+                    grid: viewModel.beatGrid,
+                    duration: viewModel.duration
                 )
             }
         }
     }
 
     private var targetStemsPanelHeight: CGFloat {
-        StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes)
+        StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes,
+                                  hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0)
     }
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
@@ -1463,9 +1459,7 @@ struct ContentView: View {
 
     private func playbackTimeText(viewModel: AudioPlayerViewModel) -> String? {
         guard viewModel.duration > 0 else { return nil }
-        let time = "\(viewModel.formattedCurrentTime) / \(viewModel.formattedDuration)"
-        guard let bar = viewModel.beatGrid?.barBeatText(at: viewModel.currentTime) else { return time }
-        return "\(time) · bar \(bar)"
+        return "\(viewModel.formattedCurrentTime) / \(viewModel.formattedDuration)"
     }
 
     private func bpmDisplayText(viewModel: AudioPlayerViewModel) -> String {

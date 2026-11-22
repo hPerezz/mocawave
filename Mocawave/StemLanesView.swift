@@ -107,6 +107,11 @@ struct StemLanesView: View {
     /// The track's sections (from the cue flags above), tinted behind the lanes so the arrangement reads
     /// across stems.
     var sections: [WaveformSection] = []
+    /// Bar grid for the ruler under the lanes (bar numbers live here, not on the main waveform).
+    var grid: BeatGrid? = nil
+    var duration: Double = 0
+
+    static let rulerHeight: CGFloat = 14
 
     /// How many lanes have been revealed (they come in one by one when separation finishes).
     @State private var revealed: Int
@@ -114,9 +119,11 @@ struct StemLanesView: View {
 
     init(state: StemsState, lanes: [StemLane], progress: Double, hasTrack: Bool, columns: StemLaneColumns,
          actions: StemLaneActions = StemLaneActions(), engine: EngineStartState = .idle,
-         sections: [WaveformSection] = []) {
+         sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0) {
         self.engine = engine
         self.sections = sections
+        self.grid = grid
+        self.duration = duration
         self.state = state
         self.lanes = lanes
         self.progress = progress
@@ -127,10 +134,11 @@ struct StemLanesView: View {
         _revealed = State(initialValue: state == .ready ? lanes.count : 0)
     }
 
-    static func contentHeight(state: StemsState, lanes: [StemLane]) -> CGFloat {
+    static func contentHeight(state: StemsState, lanes: [StemLane], hasGrid: Bool = false) -> CGFloat {
         if state == .ready, !lanes.isEmpty {
             return StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
                 + lanes.reduce(0) { $0 + StemLaneMetrics.height(of: $1) } + StemLaneMetrics.spacing * CGFloat(lanes.count - 1)
+                + (hasGrid ? StemLaneMetrics.spacing + rulerHeight : 0)
         }
         if state.isWorking {
             let n = CGFloat(StemKind.allCases.count)
@@ -139,8 +147,8 @@ struct StemLanesView: View {
         return StemLaneMetrics.messageHeight
     }
 
-    static func panelHeight(state: StemsState, lanes: [StemLane]) -> CGFloat {
-        InspectorDrawer.chromeHeight + contentHeight(state: state, lanes: lanes)
+    static func panelHeight(state: StemsState, lanes: [StemLane], hasGrid: Bool = false) -> CGFloat {
+        InspectorDrawer.chromeHeight + contentHeight(state: state, lanes: lanes, hasGrid: hasGrid)
     }
 
     var body: some View {
@@ -168,6 +176,15 @@ struct StemLanesView: View {
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
                     StemLaneRow(lane: lane, index: index, anySolo: anySolo, isRevealed: index < revealed,
                                 progress: progress, columns: columns, actions: actions)
+                }
+                if FeatureFlags.barRuler, let grid, duration > 0 {
+                    // Bar numbers under the lanes, on the lanes' time axis (same columns as the waveforms).
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: columns.leading)
+                        BarRulerOverlay(grid: grid, duration: duration)
+                        Color.clear.frame(width: columns.trailing)
+                    }
+                    .frame(height: Self.rulerHeight)
                 }
             } else {
                 ForEach(Array(StemKind.allCases.enumerated()), id: \.element) { index, kind in

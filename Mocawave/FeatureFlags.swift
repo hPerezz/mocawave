@@ -14,4 +14,8 @@ enum FeatureFlags {
         return ProcessInfo.processInfo.environment["MOCA_TRACK_INFO"] == "1"
         #endif
     }()
+
+    /// Bar numbers under the stem lanes. Off until the bar grid is calibrated for live / non-electronic
+    /// tracks (a constant-tempo grid drifts across bar lines there). `MOCA_BAR_RULER=1` turns it on to test.
+    static let barRuler: Bool = ProcessInfo.processInfo.environment["MOCA_BAR_RULER"] == "1"
 }
