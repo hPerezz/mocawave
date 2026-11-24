@@ -44,6 +44,8 @@ struct CamelotKey: Hashable, Sendable {
     }
 
     func shifted(by steps: Int) -> CamelotKey { CamelotKey(number: number + steps, isMajor: isMajor) }
+    /// The key `semitones` up (or down): one semitone is 7 steps round the wheel, same ring (Em 9A → Fm 4A).
+    func transposed(semitones: Int) -> CamelotKey { shifted(by: 7 * semitones) }
     var otherRing: CamelotKey { CamelotKey(number: number, isMajor: !isMajor) }
 
     static let all: [CamelotKey] = (1...12).flatMap { [CamelotKey(number: $0, isMajor: false), CamelotKey(number: $0, isMajor: true)] }

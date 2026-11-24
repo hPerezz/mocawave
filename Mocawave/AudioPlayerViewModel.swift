@@ -73,6 +73,29 @@ final class AudioPlayerViewModel: ObservableObject {
     private let debugLogFlushDelayNanoseconds: UInt64 = 250_000_000
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
+    /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at 0.
+    private var pitchUnit: AVAudioUnitTimePitch?
+    /// Playback transposition in semitones (−12…+12); tempo is unchanged. Back to 0 when another file opens.
+    @Published private(set) var pitchSemitones = 0
+    static let pitchRange = -12...12
+
+    /// The analyzed key, transposed like the playback: what the top bar and the Camelot wheel show.
+    var trackCamelot: TrackCamelot { TrackCamelot(keyAnalysisResult).transposed(semitones: pitchSemitones) }
+
+    func transpose(by delta: Int) { setPitch(pitchSemitones + delta) }
+
+    func setPitch(_ semitones: Int) {
+        let clamped = min(max(semitones, Self.pitchRange.lowerBound), Self.pitchRange.upperBound)
+        pitchSemitones = clamped
+        pitchUnit?.pitch = Float(clamped * 100)          // cents
+        pitchUnit?.bypass = clamped == 0
+    }
+
+    /// Extra delay the key shift adds before the speakers (0 when bypassed).
+    private var pitchLatency: TimeInterval {
+        guard let unit = pitchUnit, !unit.bypass else { return 0 }
+        return unit.auAudioUnit.latency
+    }
     private var audioFile: AVAudioFile?
     private var startingFramePosition: AVAudioFramePosition = 0
     private var lufsMeter: LUFSMeter?
@@ -312,6 +335,15 @@ final class AudioPlayerViewModel: ObservableObject {
             let node = AVAudioPlayerNode()
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            // Key shift on the whole mix, so the stems (also into the main mixer) follow it.
+            let pitch = AVAudioUnitTimePitch()
+            engine.attach(pitch)
+            let mixFormat = engine.mainMixerNode.outputFormat(forBus: 0)
+            engine.disconnectNodeOutput(engine.mainMixerNode)
+            engine.connect(engine.mainMixerNode, to: pitch, format: mixFormat)
+            engine.connect(pitch, to: engine.outputNode, format: mixFormat)
+            pitchUnit = pitch
+            setPitch(0)
 
             try engine.start()
             audioEngine = engine
@@ -329,6 +361,7 @@ final class AudioPlayerViewModel: ObservableObject {
             audioFile = nil
             audioEngine = nil
             playerNode = nil
+            pitchUnit = nil
             lufsMeter = nil
             duration = 0
             currentURL = nil
@@ -1168,7 +1201,7 @@ final class AudioPlayerViewModel: ObservableObject {
         else { return }
         firedDrops.insert(armed.id)
         // The tap sees audio when it is rendered; it reaches the speakers one output latency later.
-        let latency = audioEngine.map { $0.outputNode.presentationLatency } ?? 0
+        let latency = (audioEngine.map { $0.outputNode.presentationLatency } ?? 0) + pitchLatency
         dropMomentTask?.cancel()
         dropMomentTask = Task { [weak self] in
             if latency > 0 { try? await Task.sleep(nanoseconds: UInt64(latency * 1_000_000_000)) }
@@ -1615,6 +1648,8 @@ final class AudioPlayerViewModel: ObservableObject {
         audioEngine?.stop()
         audioEngine = nil
         playerNode = nil
+        pitchUnit = nil
+        pitchSemitones = 0
         audioFile = nil
         startingFramePosition = 0
     }

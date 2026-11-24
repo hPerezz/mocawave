@@ -888,7 +888,8 @@ struct ContentView: View {
     init(tab: PlayerTab) {
         self.tab = tab
         _viewModel = StateObject(wrappedValue: tab.viewModel)
-        _openDrawers = State(initialValue: tab.openDrawers)
+        // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
+        _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
         _camelotSelection = State(initialValue: tab.camelotSelection)
         _stemsPanelHeight = State(initialValue: StemLanesView.panelHeight(state: tab.viewModel.stemsState,
                                                                          lanes: tab.viewModel.stemLanes))
@@ -1149,7 +1150,13 @@ struct ContentView: View {
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
         .onChange(of: camelotSelection) { tab.camelotSelection = $0 }
         .onChange(of: viewModel.keyAnalysisResult) { result in
-            camelotSelection = TrackCamelot(result).primary
+            camelotSelection = TrackCamelot(result).transposed(semitones: viewModel.pitchSemitones).primary
+        }
+        .onChange(of: viewModel.pitchSemitones) { semitones in
+            // The wheel follows the transposed key.
+            withAnimation(MocaMotion.state) {
+                camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).transposed(semitones: semitones).primary
+            }
         }
         .onChange(of: targetStemsPanelHeight) { height in
             scheduleStemsResize(to: height)
@@ -1294,7 +1301,10 @@ struct ContentView: View {
         switch drawer {
         case .camelot:
             DrawerPanel(drawer: drawer, height: drawer.height(stems: stemsPanelHeight), onClose: { toggleDrawer(drawer) }) {
-                CamelotWheelView(track: TrackCamelot(viewModel.keyAnalysisResult), selection: $camelotSelection)
+                TransposeControl(semitones: viewModel.pitchSemitones) { viewModel.setPitch($0) }
+            } content: {
+                CamelotWheelView(track: viewModel.trackCamelot, selection: $camelotSelection,
+                                 semitones: viewModel.pitchSemitones)
             }
         case .stems:
             DrawerPanel(drawer: drawer, height: stemsPanelHeight, titleWidth: Self.stemColumns.leading,
@@ -1368,18 +1378,22 @@ struct ContentView: View {
     private func toggleDrawer(_ drawer: InspectorDrawer) {
         let opening = !openDrawers.contains(drawer)
         if opening, drawer == .camelot, camelotSelection == nil {
-            camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).primary
+            camelotSelection = viewModel.trackCamelot.primary
         }
         if drawer == .stems {
             stemsResizeTask?.cancel()
             if opening { stemsPanelHeight = targetStemsPanelHeight }
         }
+        // One drawer at a time: opening one closes the other (the window keeps the height of the one shown).
+        let closing = opening ? openDrawers.subtracting([drawer]) : []
+        if closing.contains(.stems) { stemsResizeTask?.cancel() }
         withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
-            if opening { openDrawers.insert(drawer) } else { openDrawers.remove(drawer) }
+            if opening { openDrawers = [drawer] } else { openDrawers.remove(drawer) }
         }
         resizeWindowForDrawers(opening: opening)
         // The audio follows the mixer: open = stem mix, closed = the file itself.
         if drawer == .stems { viewModel.setStemMixActive(opening) }
+        if closing.contains(.stems) { viewModel.setStemMixActive(false) }
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
@@ -1412,12 +1426,12 @@ struct ContentView: View {
     }
 
     private func rotateCamelotSelection(by steps: Int) {
-        guard let current = camelotSelection ?? TrackCamelot(viewModel.keyAnalysisResult).primary else { return }
+        guard let current = camelotSelection ?? viewModel.trackCamelot.primary else { return }
         withAnimation(MocaMotion.state) { camelotSelection = current.shifted(by: steps) }
     }
 
     private func setCamelotRing(major: Bool) {
-        guard let current = camelotSelection ?? TrackCamelot(viewModel.keyAnalysisResult).primary,
+        guard let current = camelotSelection ?? viewModel.trackCamelot.primary,
               current.isMajor != major else { return }
         withAnimation(MocaMotion.state) { camelotSelection = current.otherRing }
     }
@@ -1493,6 +1507,9 @@ struct ContentView: View {
         if let keyResult = viewModel.keyAnalysisResult, !keyResult.isResolved {
             return "UNCERTAIN"
         }
+        if viewModel.pitchSemitones != 0, let key = viewModel.trackCamelot.primary {
+            return "\(key.shortName) (\(key.code)) \(TransposeControl.label(viewModel.pitchSemitones).replacingOccurrences(of: " st", with: ""))"
+        }
         return "\(keyDisplayText(viewModel: viewModel)) (\(camelotDisplayText(viewModel: viewModel)))"
     }
 
@@ -1561,6 +1578,14 @@ struct ContentView: View {
             viewModel.toggleStemMute(viewModel.stemLanes[lane].kind)
             return true
         }
+        if camelotOpen, flags.isEmpty, [27, 24, 29].contains(Int(event.keyCode)) { // − = 0: transpose
+            switch event.keyCode {
+            case 27: viewModel.transpose(by: -1)
+            case 24: viewModel.transpose(by: 1)
+            default: viewModel.setPitch(0)
+            }
+            return true
+        }
         if camelotOpen, flags.subtracting([.numericPad, .function]) == [.option] { // arrows carry numericPad/function
             switch event.keyCode {
             case 123: rotateCamelotSelection(by: -1); return true
@@ -1575,7 +1600,7 @@ struct ContentView: View {
             return true
         }
         if camelotOpen, event.keyCode == 53 { // esc
-            let trackKey = TrackCamelot(viewModel.keyAnalysisResult).primary
+            let trackKey = viewModel.trackCamelot.primary
             if let trackKey, camelotSelection != trackKey {
                 withAnimation(MocaMotion.state) { camelotSelection = trackKey }
             } else {
