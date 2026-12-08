@@ -49,6 +49,14 @@ final class AudioPlayerViewModel: ObservableObject {
     private var engineTask: Task<Void, Never>?
     private var engineAutoStartURL: URL?
     private var stemsTask: Task<Void, Never>?
+    /// MIDI from the stems (drums + bass), made by the local midi agent (dev builds).
+    @Published private(set) var midiState: MidiState = FeatureFlags.trackInfo ? .idle : .unavailable
+    private var midiTask: Task<Void, Never>?
+    /// Live spectrum + stereo field (Modules/FreqAnalyzer): what is analyzed (several stems overlay), empty = off.
+    @Published private(set) var analyzerTargets: [AnalyzerTarget] = []
+    private let freqAnalyzer = FreqAnalyzerController()
+    /// The analyzer's frames (observed by the analyzer views only, never by the whole window).
+    var analyzerFeed: AnalyzerFeed { freqAnalyzer.feed }
     /// True for `dropMomentDuration` after the playhead crosses a confident drop: the mascot's "CO2" moment.
     @Published private(set) var isDropMoment = false
     static let dropMomentDuration: TimeInterval = 2.5   // about one CO2 burst
@@ -73,6 +81,29 @@ final class AudioPlayerViewModel: ObservableObject {
     private let debugLogFlushDelayNanoseconds: UInt64 = 250_000_000
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
+    /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at 0.
+    private var pitchUnit: AVAudioUnitTimePitch?
+    /// Playback transposition in semitones (−12…+12); tempo is unchanged. Back to 0 when another file opens.
+    @Published private(set) var pitchSemitones = 0
+    static let pitchRange = -12...12
+
+    /// The analyzed key, transposed like the playback: what the top bar and the Camelot wheel show.
+    var trackCamelot: TrackCamelot { TrackCamelot(keyAnalysisResult).transposed(semitones: pitchSemitones) }
+
+    func transpose(by delta: Int) { setPitch(pitchSemitones + delta) }
+
+    func setPitch(_ semitones: Int) {
+        let clamped = min(max(semitones, Self.pitchRange.lowerBound), Self.pitchRange.upperBound)
+        pitchSemitones = clamped
+        pitchUnit?.pitch = Float(clamped * 100)          // cents
+        pitchUnit?.bypass = clamped == 0
+    }
+
+    /// Extra delay the key shift adds before the speakers (0 when bypassed).
+    private var pitchLatency: TimeInterval {
+        guard let unit = pitchUnit, !unit.bypass else { return 0 }
+        return unit.auAudioUnit.latency
+    }
     private var audioFile: AVAudioFile?
     private var startingFramePosition: AVAudioFramePosition = 0
     private var lufsMeter: LUFSMeter?
@@ -312,6 +343,15 @@ final class AudioPlayerViewModel: ObservableObject {
             let node = AVAudioPlayerNode()
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            // Key shift on the whole mix, so the stems (also into the main mixer) follow it.
+            let pitch = AVAudioUnitTimePitch()
+            engine.attach(pitch)
+            let mixFormat = engine.mainMixerNode.outputFormat(forBus: 0)
+            engine.disconnectNodeOutput(engine.mainMixerNode)
+            engine.connect(engine.mainMixerNode, to: pitch, format: mixFormat)
+            engine.connect(pitch, to: engine.outputNode, format: mixFormat)
+            pitchUnit = pitch
+            setPitch(0)
 
             try engine.start()
             audioEngine = engine
@@ -329,6 +369,7 @@ final class AudioPlayerViewModel: ObservableObject {
             audioFile = nil
             audioEngine = nil
             playerNode = nil
+            pitchUnit = nil
             lufsMeter = nil
             duration = 0
             currentURL = nil
@@ -417,6 +458,7 @@ final class AudioPlayerViewModel: ObservableObject {
         startingFramePosition = targetFrame
         lufsMeter?.reset()
         lowEndListener?.reset()
+        freqAnalyzer.resetInput()
         firedDrops = firedDrops.filter { id in cues.first { $0.id == id }.map { $0.time < clamped } ?? false }
         updatePlaybackTelemetry { telemetry in
             telemetry.currentTime = clamped
@@ -1168,7 +1210,7 @@ final class AudioPlayerViewModel: ObservableObject {
         else { return }
         firedDrops.insert(armed.id)
         // The tap sees audio when it is rendered; it reaches the speakers one output latency later.
-        let latency = audioEngine.map { $0.outputNode.presentationLatency } ?? 0
+        let latency = (audioEngine.map { $0.outputNode.presentationLatency } ?? 0) + pitchLatency
         dropMomentTask?.cancel()
         dropMomentTask = Task { [weak self] in
             if latency > 0 { try? await Task.sleep(nanoseconds: UInt64(latency * 1_000_000_000)) }
@@ -1239,12 +1281,18 @@ final class AudioPlayerViewModel: ObservableObject {
     private func resetStems() {
         stemsTask?.cancel()
         stemsTask = nil
+        if analyzerTargets.contains(where: { if case .stem = $0 { return true } else { return false } }) {
+            setAnalyzer([])   // the stem nodes are about to go
+        }
         stemPlayer.detach()
         currentStemSet = nil
         stemLanes = []
         stemsModelName = nil
         stemsState = StemsState.initial
         // The mix mode follows the drawer, which may stay open across tracks.
+        midiTask?.cancel()
+        midiTask = nil
+        midiState = FeatureFlags.trackInfo ? .idle : .unavailable
     }
 
     /// Cached stems come up by themselves (no agent, no network). On a cache miss, dev builds quietly ask the
@@ -1285,7 +1333,54 @@ final class AudioPlayerViewModel: ObservableObject {
         stemLanes = set.files.map { StemLane(kind: $0.kind, peaks: peaks[$0.kind] ?? [], rmsDb: $0.rmsDb) }
         stemsState = .ready
         addDebugLog("Stems: \(set.files.count) from \(set.manifest.modelName), aligned by \(offset) frames")
+        loadExistingMidi(for: url)
         if isStemMixActive, isPlaying { restartForMixChange() }
+    }
+
+    // MARK: MIDI
+
+    /// Already made for this file (installed in ~/Music/Mocawave/MIDI, or ready on the midi agent: GET only)?
+    private func loadExistingMidi(for url: URL) {
+        guard FeatureFlags.trackInfo else { return }
+        let path = agentURL(url).path
+        midiTask?.cancel()
+        midiTask = Task { [weak self] in
+            let set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
+                await self?.applyMidiProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            self.midiState = set.map { .ready($0) } ?? .idle
+        }
+    }
+
+    /// Make the drums + bass MIDI for the open track (needs its stems). Progress lands in `midiState`.
+    func makeMidi() {
+        guard FeatureFlags.trackInfo, let url = currentURL, !midiState.isWorking else { return }
+        let path = agentURL(url).path
+        midiTask?.cancel()
+        midiState = .queued(position: 0)
+        midiTask = Task { [weak self] in
+            let result = await MidiClient.shared.make(sourcePath: path) { [weak self] state in
+                await self?.applyMidiProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            switch result {
+            case .success(let set):
+                self.midiState = .ready(set)
+                self.addDebugLog("MIDI: \(set.manifest.files.count) files in \(set.directory.path)")
+            case .failure(.offline): self.midiState = .offline
+            case .failure(.needsStems): self.midiState = .needsStems
+            case .failure(.cancelled): self.midiState = .idle
+            case .failure(let error):
+                self.midiState = .failed(error.message)
+                self.addDebugLog("MIDI failed: \(error.message)")
+            }
+        }
+    }
+
+    private func applyMidiProgress(_ state: MidiState, for url: URL) {
+        guard currentURL == url, midiTask?.isCancelled == false else { return }
+        midiState = state
     }
 
     /// Separate the open track with the local agent (dev builds). Progress lands in `stemsState`.
@@ -1355,6 +1450,34 @@ final class AudioPlayerViewModel: ObservableObject {
         stemsTask?.cancel()
         stemsTask = nil
         stemsState = StemsState.initial
+    }
+
+    // MARK: Analyzer
+
+    /// Points the analyzer at the mix and / or stems (empty turns it off). A stem works while the stems play
+    /// (mixer drawer open); the mix taps the key-shift unit, i.e. exactly what goes to the speakers.
+    func setAnalyzer(_ targets: [AnalyzerTarget]) {
+        guard FeatureFlags.freqAnalyzer else { return }
+        var sources: [(target: AnalyzerTarget, node: AVAudioNode)] = []
+        for target in targets {
+            let node: AVAudioNode?
+            switch target {
+            case .mix: node = pitchUnit
+            case .stem(let kind): node = stemPlayer.node(for: kind)
+            }
+            if let node, !sources.contains(where: { $0.target == target }) { sources.append((target, node)) }
+        }
+        freqAnalyzer.set(sources)
+        analyzerTargets = freqAnalyzer.targets
+    }
+
+    /// Click: analyze only this (again: off). Shift-click (`adding`): add it to / take it out of the overlay.
+    func toggleAnalyzer(_ target: AnalyzerTarget, adding: Bool = false) {
+        if adding {
+            setAnalyzer(analyzerTargets.contains(target) ? analyzerTargets.filter { $0 != target } : analyzerTargets + [target])
+        } else {
+            setAnalyzer(analyzerTargets == [target] ? [] : [target])
+        }
     }
 
     /// The mixer drawer opened/closed: switch the audio source without stopping playback.
@@ -1610,11 +1733,14 @@ final class AudioPlayerViewModel: ObservableObject {
     }
 
     private func stopEngine() {
+        setAnalyzer([])   // remove its taps before the nodes go away
         disableRealtimeMeters()
         stemPlayer.detach()
         audioEngine?.stop()
         audioEngine = nil
         playerNode = nil
+        pitchUnit = nil
+        pitchSemitones = 0
         audioFile = nil
         startingFramePosition = 0
     }

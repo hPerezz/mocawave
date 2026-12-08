@@ -861,6 +861,8 @@ struct ContentView: View {
     /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
     @State private var stemsPanelHeight: CGFloat = StemLanesView.panelHeight(state: StemsState.initial, lanes: [])
     @State private var stemsResizeTask: Task<Void, Never>?
+    /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
+    @State private var midiViewer: StemKind?
     private let seekStep: TimeInterval = 5
     private static let controlRowSpacing: CGFloat = 12
     private static let topBarHeight: CGFloat = 22
@@ -888,7 +890,8 @@ struct ContentView: View {
     init(tab: PlayerTab) {
         self.tab = tab
         _viewModel = StateObject(wrappedValue: tab.viewModel)
-        _openDrawers = State(initialValue: tab.openDrawers)
+        // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
+        _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
         _camelotSelection = State(initialValue: tab.camelotSelection)
         _stemsPanelHeight = State(initialValue: StemLanesView.panelHeight(state: tab.viewModel.stemsState,
                                                                          lanes: tab.viewModel.stemLanes))
@@ -1139,17 +1142,32 @@ struct ContentView: View {
         }
         .onAppear {
             installKeyMonitor()
+            // A tab restored with the ANALYZER drawer open: listen again.
+            if openDrawers.contains(.analyzer), viewModel.analyzerTargets.isEmpty { viewModel.setAnalyzer([.mix]) }
         }
         .onDisappear {
             removeKeyMonitor()
+            viewModel.setAnalyzer([])   // another tab is in front: no tap, no timer
         }
         .onChange(of: viewModel.fileName) { newName in
             windowRef?.title = newName
+            // A new file means a new audio graph: the ANALYZER drawer follows it.
+            if openDrawers.contains(.analyzer) { viewModel.setAnalyzer([.mix]) }
+            midiViewer = nil
+        }
+        .onChange(of: viewModel.midiState) { state in
+            if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
         .onChange(of: camelotSelection) { tab.camelotSelection = $0 }
         .onChange(of: viewModel.keyAnalysisResult) { result in
-            camelotSelection = TrackCamelot(result).primary
+            camelotSelection = TrackCamelot(result).transposed(semitones: viewModel.pitchSemitones).primary
+        }
+        .onChange(of: viewModel.pitchSemitones) { semitones in
+            // The wheel follows the transposed key.
+            withAnimation(MocaMotion.state) {
+                camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).transposed(semitones: semitones).primary
+            }
         }
         .onChange(of: targetStemsPanelHeight) { height in
             scheduleStemsResize(to: height)
@@ -1294,7 +1312,10 @@ struct ContentView: View {
         switch drawer {
         case .camelot:
             DrawerPanel(drawer: drawer, height: drawer.height(stems: stemsPanelHeight), onClose: { toggleDrawer(drawer) }) {
-                CamelotWheelView(track: TrackCamelot(viewModel.keyAnalysisResult), selection: $camelotSelection)
+                TransposeControl(semitones: viewModel.pitchSemitones) { viewModel.setPitch($0) }
+            } content: {
+                CamelotWheelView(track: viewModel.trackCamelot, selection: $camelotSelection,
+                                 semitones: viewModel.pitchSemitones)
             }
         case .stems:
             DrawerPanel(drawer: drawer, height: stemsPanelHeight, titleWidth: Self.stemColumns.leading,
@@ -1325,23 +1346,47 @@ struct ContentView: View {
                         startEngine: { viewModel.startLocalEngine() },
                         muteAll: { viewModel.toggleMuteAllStems() },
                         clearSolo: { viewModel.clearStemSolos() },
+                        makeMidi: { viewModel.makeMidi() },
                         exportFile: { kind in
                             guard let request = viewModel.stemExportRequest(kind) else { return nil }
                             do { return try StemExport.file(for: request) } catch {
                                 viewModel.addDebugLog("Stem export failed: \(error.localizedDescription)")
                                 return nil
                             }
-                        }
+                        },
+                        toggleAnalyzer: { toggleStemsAnalyzer($0, adding: $1) },
+                        toggleMidiViewer: { toggleMidiViewer(midiViewer == $0 ? nil : $0) }
                     ),
                     engine: viewModel.engineStart,
-                    sections: waveformSections
+                    sections: waveformSections,
+                    grid: viewModel.beatGrid,
+                    duration: viewModel.duration,
+                    midi: viewModel.midiState,
+                    analyzerTargets: viewModel.analyzerTargets,
+                    analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil,
+                    midiViewer: midiViewer
                 )
+            }
+        case .analyzer:
+            DrawerPanel(drawer: drawer, height: drawer.height(stems: stemsPanelHeight),
+                        titleWidth: Self.stemColumns.leading, onClose: { toggleDrawer(drawer) }) {
+                Text("MIX · what goes to the speakers · per stem: the analyzer toggle on each lane (M)")
+                    .font(.system(size: 8, weight: .medium, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.42))
+                    .lineLimit(1)
+            } content: {
+                AnalyzerPanel(targets: [.mix], feed: viewModel.analyzerFeed,
+                              headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap)
             }
         }
     }
 
     private var targetStemsPanelHeight: CGFloat {
-        StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes)
+        StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes,
+                                  hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0,
+                                  // The mix analyzer of the ANALYZER drawer doesn't belong to the stems panel.
+                                  hasAnalyzer: (!viewModel.analyzerTargets.isEmpty && !openDrawers.contains(.analyzer))
+                                      || (midiViewer != nil && viewModel.midiState.set != nil))
     }
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
@@ -1361,22 +1406,63 @@ struct ContentView: View {
         }
     }
 
+    /// Analyzer panel under the lanes: it slides in together with the drawer and the window growing (no
+    /// wait for the settle delay); switching lanes, or adding one to the overlay (⇧-click), keeps the height.
+    private func toggleStemsAnalyzer(_ target: AnalyzerTarget, adding: Bool) {
+        let wasOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
+        changeSlot(wasOpen: wasOpen) {
+            midiViewer = nil
+            viewModel.toggleAnalyzer(target, adding: adding)
+        }
+    }
+
+    /// MIDI piano roll in the same slot (the analyzer closes, and the other way round).
+    private func toggleMidiViewer(_ kind: StemKind?) {
+        let wasOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
+        changeSlot(wasOpen: wasOpen) {
+            if kind != nil { viewModel.setAnalyzer([]) }
+            midiViewer = kind
+        }
+    }
+
+    private func changeSlot(wasOpen: Bool, _ change: () -> Void) {
+        stemsResizeTask?.cancel()
+        var opening = !wasOpen
+        withAnimation(wasOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
+            change()
+            let isOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
+            opening = isOpen && !wasOpen
+            stemsPanelHeight = targetStemsPanelHeight
+        }
+        resizeWindowForDrawers(opening: opening)
+    }
+
     /// Opens with a spring and grows the window downward; closes faster than it opened (exit < enter).
     private func toggleDrawer(_ drawer: InspectorDrawer) {
         let opening = !openDrawers.contains(drawer)
         if opening, drawer == .camelot, camelotSelection == nil {
-            camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).primary
+            camelotSelection = viewModel.trackCamelot.primary
         }
         if drawer == .stems {
             stemsResizeTask?.cancel()
             if opening { stemsPanelHeight = targetStemsPanelHeight }
         }
+        // One drawer at a time: opening one closes the other (the window keeps the height of the one shown).
+        let closing = opening ? openDrawers.subtracting([drawer]) : []
+        if closing.contains(.stems) { stemsResizeTask?.cancel() }
         withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
-            if opening { openDrawers.insert(drawer) } else { openDrawers.remove(drawer) }
+            if opening { openDrawers = [drawer] } else { openDrawers.remove(drawer) }
         }
         resizeWindowForDrawers(opening: opening)
         // The audio follows the mixer: open = stem mix, closed = the file itself.
         if drawer == .stems { viewModel.setStemMixActive(opening) }
+        if closing.contains(.stems) { viewModel.setStemMixActive(false) }
+        // The analyzer lives in its drawer (mix) or in the stems drawer (lanes, mix): it goes with them.
+        if (drawer == .stems && !opening) || closing.contains(.stems) || closing.contains(.analyzer) {
+            viewModel.setAnalyzer([])
+            midiViewer = nil
+        }
+        if drawer == .analyzer { viewModel.setAnalyzer(opening ? [.mix] : []) }
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
@@ -1409,12 +1495,12 @@ struct ContentView: View {
     }
 
     private func rotateCamelotSelection(by steps: Int) {
-        guard let current = camelotSelection ?? TrackCamelot(viewModel.keyAnalysisResult).primary else { return }
+        guard let current = camelotSelection ?? viewModel.trackCamelot.primary else { return }
         withAnimation(MocaMotion.state) { camelotSelection = current.shifted(by: steps) }
     }
 
     private func setCamelotRing(major: Bool) {
-        guard let current = camelotSelection ?? TrackCamelot(viewModel.keyAnalysisResult).primary,
+        guard let current = camelotSelection ?? viewModel.trackCamelot.primary,
               current.isMajor != major else { return }
         withAnimation(MocaMotion.state) { camelotSelection = current.otherRing }
     }
@@ -1490,6 +1576,9 @@ struct ContentView: View {
         if let keyResult = viewModel.keyAnalysisResult, !keyResult.isResolved {
             return "UNCERTAIN"
         }
+        if viewModel.pitchSemitones != 0, let key = viewModel.trackCamelot.primary {
+            return "\(key.shortName) (\(key.code)) \(TransposeControl.label(viewModel.pitchSemitones).replacingOccurrences(of: " st", with: ""))"
+        }
         return "\(keyDisplayText(viewModel: viewModel)) (\(camelotDisplayText(viewModel: viewModel)))"
     }
 
@@ -1552,10 +1641,26 @@ struct ContentView: View {
             toggleDrawer(.stems)
             return true
         }
+        if FeatureFlags.freqAnalyzer, flags.isEmpty, event.keyCode == 0 { // 'a': mix analyzer
+            toggleDrawer(.analyzer)
+            return true
+        }
+        if openDrawers.contains(.analyzer), event.keyCode == 53 { // esc
+            toggleDrawer(.analyzer)
+            return true
+        }
         // 1–6 mute the lanes while the mixer is open (top row digits; nothing else uses them).
         if stemsOpen, flags.isEmpty, viewModel.stemsState == .ready,
            let lane = [18, 19, 20, 21, 23, 22].firstIndex(of: Int(event.keyCode)), lane < viewModel.stemLanes.count {
             viewModel.toggleStemMute(viewModel.stemLanes[lane].kind)
+            return true
+        }
+        if camelotOpen, flags.isEmpty, [27, 24, 29].contains(Int(event.keyCode)) { // − = 0: transpose
+            switch event.keyCode {
+            case 27: viewModel.transpose(by: -1)
+            case 24: viewModel.transpose(by: 1)
+            default: viewModel.setPitch(0)
+            }
             return true
         }
         if camelotOpen, flags.subtracting([.numericPad, .function]) == [.option] { // arrows carry numericPad/function
@@ -1572,7 +1677,7 @@ struct ContentView: View {
             return true
         }
         if camelotOpen, event.keyCode == 53 { // esc
-            let trackKey = TrackCamelot(viewModel.keyAnalysisResult).primary
+            let trackKey = viewModel.trackCamelot.primary
             if let trackKey, camelotSelection != trackKey {
                 withAnimation(MocaMotion.state) { camelotSelection = trackKey }
             } else {
