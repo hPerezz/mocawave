@@ -129,8 +129,8 @@ enum MidiNotesCache {
 
 enum MidiNames {
     static let drums: [UInt8: String] = [
-        35: "KICK 2", 36: "KICK", 37: "RIM", 38: "SNARE", 39: "CLAP", 40: "SNARE 2", 41: "TOM LO", 42: "HH CL",
-        43: "TOM LO", 44: "HH PED", 45: "TOM MID", 46: "HH OP", 47: "TOM MID", 48: "TOM HI", 49: "CRASH",
+        35: "KICK 2", 36: "KICK", 37: "RIM", 38: "SNARE", 39: "CLAP", 40: "SNARE 2", 41: "FLOOR TOM", 42: "HH CL",
+        43: "FLOOR 2", 44: "HH PED", 45: "TOM LO", 46: "HH OP", 47: "TOM MID", 48: "TOM HI", 49: "CRASH",
         50: "TOM HI", 51: "RIDE", 52: "CHINA", 53: "RIDE BL", 54: "TAMB", 55: "SPLASH", 56: "COWBELL",
         57: "CRASH 2", 59: "RIDE 2", 69: "CABASA", 70: "SHAKER", 75: "CLAVES", 76: "BLOCK", 77: "BLOCK LO",
     ]
@@ -167,7 +167,8 @@ struct MidiViewerPanel: View {
                 RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
                 if let notes, !notes.notes.isEmpty {
                     PianoRoll(notes: notes, isDrums: kind == .drums, color: kind.color,
-                              page: page(notes), beat: beat(notes))
+                              page: page(notes), beat: beat(notes),
+                              keyNotes: kind == .drums ? set.manifest.tomNotes : [:])
                 } else {
                     Text(url == nil ? "No MIDI for \(kind.rawValue)" : "Couldn't read \(url!.lastPathComponent)")
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -248,15 +249,17 @@ struct PianoRoll: View {
     let page: Int
     /// Playhead in beats from bar 1.
     let beat: Double
+    /// Drums: the note a piece rings at (toms), shown after its name.
+    var keyNotes: [UInt8: String] = [:]
 
-    private static let labelWidth: CGFloat = 46
+    private var labelWidth: CGFloat { keyNotes.isEmpty ? 46 : 74 }
     private static let rulerHeight: CGFloat = 12
 
     var body: some View {
         Canvas { context, size in
             let rows = rowKeys
             guard !rows.isEmpty else { return }
-            let plot = CGRect(x: Self.labelWidth, y: Self.rulerHeight, width: max(size.width - Self.labelWidth - 2, 1),
+            let plot = CGRect(x: labelWidth, y: Self.rulerHeight, width: max(size.width - labelWidth - 2, 1),
                               height: max(size.height - Self.rulerHeight - 2, 1))
             let rowHeight = plot.height / CGFloat(rows.count)
             let tpq = Double(notes.ticksPerQuarter)
@@ -299,7 +302,7 @@ struct PianoRoll: View {
             var lastLabelY = CGFloat.infinity
             for (i, key) in rows.enumerated() {
                 let label: String?
-                if isDrums { label = MidiNames.drum(key) }
+                if isDrums { label = MidiNames.drum(key) + (keyNotes[key].map { " \($0)" } ?? "") }
                 else if key % 12 == 0 || i == 0 || i == rows.count - 1 { label = MidiNames.pitch(key) }
                 else { label = nil }
                 let labelY = y(i) + rowHeight / 2
@@ -308,7 +311,7 @@ struct PianoRoll: View {
                 context.draw(Text(label)
                                 .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
                                 .foregroundColor(Color.white.opacity(0.5)),
-                             at: CGPoint(x: Self.labelWidth - 4, y: y(i) + rowHeight / 2), anchor: .trailing)
+                             at: CGPoint(x: labelWidth - 4, y: y(i) + rowHeight / 2), anchor: .trailing)
             }
 
             // Notes on this page, brighter with velocity (three steps: three fills).

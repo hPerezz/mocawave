@@ -68,6 +68,27 @@ struct MidiManifest: Codable, Equatable, Sendable {
         var midi: String
         var notes: Int?
         var method: String?
+        /// Drums: the note each tom rings at, by kind ("tom_bass", "tom_low", …; camel-cased by the decoder).
+        var tomPitches: [String: TomPitch]?
+    }
+
+    struct TomPitch: Codable, Equatable, Sendable {
+        var note: String          // most played, e.g. "F1"
+        var hz: Double?
+        var notes: [String: Int]?  // every note it plays ≥ 10 % of the time, with counts
+    }
+
+    /// GM drum key → the note that tom rings at ("F1", or "F1/G1" when it plays two), from the drums part.
+    var tomNotes: [UInt8: String] {
+        let gm: [String: UInt8] = ["tomBass": 41, "tom_bass": 41, "tomLow": 45, "tom_low": 45, "tomMid": 47,
+                                   "tom_mid": 47, "tomHigh": 50, "tom_high": 50]
+        var out: [UInt8: String] = [:]
+        for (kind, pitch) in parts["drums"]?.tomPitches ?? [:] {
+            guard let key = gm[kind] else { continue }
+            let played = (pitch.notes ?? [:]).sorted { $0.value > $1.value }.map(\.key)
+            out[key] = played.count > 1 ? played.prefix(2).joined(separator: "/") : pitch.note
+        }
+        return out
     }
 
     struct File: Codable, Equatable, Sendable {
