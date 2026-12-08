@@ -61,7 +61,8 @@ struct AnalyzerPanel: View {
     var body: some View {
         let frame = feed.frame
         HStack(spacing: 0) {
-            AnalyzerReadouts(target: target, frame: frame)
+            AnalyzerReadouts(target: target, readout: frame.readout)
+                .equatable()   // redrawn ~4× a second, not 30
                 .padding(.horizontal, 6)
                 .padding(.vertical, 5)
                 .frame(width: headerWidth, height: Self.height, alignment: .topLeading)
@@ -83,6 +84,7 @@ struct AnalyzerPanel: View {
     }
 
     private func accessibility(_ frame: AnalyzerFrame) -> String {
+        let frame = frame.readout
         guard !frame.isSilent else { return "Analyzer, \(target.title.lowercased()): silent" }
         var parts = ["Analyzer, \(target.title.lowercased())"]
         if let peak = frame.peakHz { parts.append("peak \(AnalyzerFormat.hz(peak))") }
@@ -94,9 +96,10 @@ struct AnalyzerPanel: View {
 }
 
 /// Numbers next to the views: what the element is, where it peaks, the range it occupies, how wide it is.
-struct AnalyzerReadouts: View {
+struct AnalyzerReadouts: View, Equatable {
     let target: AnalyzerTarget
-    let frame: AnalyzerFrame
+    let readout: AnalyzerReadout
+    private var frame: AnalyzerReadout { readout }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -115,7 +118,7 @@ struct AnalyzerReadouts: View {
                 help: "Strongest frequency right now")
             row("RANGE", frame.range.map { "\(AnalyzerFormat.shortHz($0.lowerBound))–\(AnalyzerFormat.hz($0.upperBound))" } ?? "—",
                 help: "Where this element lives: the bars within \(Int(AnalyzerFrame.rangeDB)) dB of its loudest bar")
-            row("LEVEL", frame.isSilent ? "—" : String(format: "%.1f dB", frame.levelDB), help: "RMS, last 46 ms (dBFS)")
+            row("LEVEL", frame.isSilent ? "—" : String(format: "%.1f dB", frame.levelDB), help: "RMS level, smoothed over about half a second (dBFS)")
             row("WIDTH", frame.isSilent ? "—" : "\(Int((frame.width * 100).rounded())) %",
                 help: "Side share of the energy: 0 % mono, 50 % wide stereo, over 50 % phasey")
             row("BAL", frame.isSilent ? "—" : AnalyzerFormat.balance(frame.balance), help: "Left / right balance")
@@ -235,7 +238,7 @@ struct SpectrumBars: View, Equatable {
             let n = min(frame.spectrum.count, AnalyzerFrame.pointCount)
             guard n > 0 else { return }
 
-            if let range = frame.range {
+            if let range = frame.readout.range {
                 let x0 = rect.minX + AnalyzerFrame.position(of: range.lowerBound) * rect.width
                 let x1 = rect.minX + AnalyzerFrame.position(of: range.upperBound) * rect.width
                 context.fill(Path(CGRect(x: x0, y: rect.minY, width: max(x1 - x0, 1), height: rect.height)),
@@ -363,13 +366,17 @@ struct StereoFieldLayer: View, Equatable {
     var body: some View {
         Canvas { context, size in
             let (center, radius) = StereoFieldView.geometry(size)
-            var cloud = Path()
+            // Recent dots bright, older ones fading (three opacity steps: three fills a frame).
+            var clouds = [Path(), Path(), Path()]
             for dot in frame.dots {
                 let x = center.x + CGFloat(dot.x) * radius
                 let y = center.y - CGFloat(dot.y) * radius
-                cloud.addRect(CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
+                let bucket = dot.z > 0.67 ? 0 : (dot.z > 0.34 ? 1 : 2)
+                clouds[bucket].addRect(CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4))
             }
-            context.fill(cloud, with: .color(color.opacity(0.5)))
+            for (bucket, opacity) in [0.45, 0.24, 0.1].enumerated() {
+                context.fill(clouds[bucket], with: .color(color.opacity(opacity)))
+            }
 
             // Bands: an arc at the band's level, centred on its balance, spread by its width.
             for (i, band) in frame.bands.enumerated() where band.levelDB > -66 {

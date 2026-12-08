@@ -20,6 +20,25 @@ struct StereoBand: Equatable, Sendable {
     ]
 }
 
+/// The analyzer's numbers (and the range shading), refreshed ~4× a second.
+struct AnalyzerReadout: Equatable, Sendable {
+    /// Strongest frequency (interpolated between FFT bins).
+    var peakHz: Float?
+    /// Where the element lives: lowest and highest frequency within `rangeDB` of the loudest bar.
+    var range: ClosedRange<Float>?
+    /// RMS level, dBFS (smoothed over ~½ s).
+    var levelDB: Float
+    /// Side share of the energy, 0 (mono) … 1 (out of phase).
+    var width: Float
+    /// −1 left … +1 right.
+    var balance: Float
+    var correlation: Float
+    var isSilent: Bool
+
+    static let silent = AnalyzerReadout(peakHz: nil, range: nil, levelDB: -120, width: 0, balance: 0,
+                                        correlation: 0, isSilent: true)
+}
+
 /// What the analyzer views draw: one frame, ~30 per second while there is sound.
 struct AnalyzerFrame: Equatable, Sendable {
     /// Bars per octave (Logic's MultiMeter-style band analyzer: 1/6 octave).
@@ -36,31 +55,25 @@ struct AnalyzerFrame: Equatable, Sendable {
     /// Peak hold per band, dB.
     var peaks: [Float]
     var bands: [StereoBand]
-    /// Polar sample cloud: x −1 (left) … +1 (right), y 0 (out of phase) … 1 (mono), radius = level.
-    var dots: [SIMD2<Float>]
-    /// Pearson correlation of L and R, −1…+1 (smoothed).
+    /// Polar sample cloud, the last few frames: x −1 (left) … +1 (right), y 0 (out of phase) … 1 (mono),
+    /// radius = level; z = freshness 1 (this frame) … → 0 (about to fade out).
+    var dots: [SIMD3<Float>]
+    /// Pearson correlation of L and R, −1…+1, smoothed (the meter's needle).
     var correlation: Float
-    /// Side share of the energy, 0 (mono) … 1 (out of phase).
-    var width: Float
-    /// −1 left … +1 right.
-    var balance: Float
-    /// RMS of the last ~46 ms, dBFS.
-    var levelDB: Float
-    /// Strongest frequency (interpolated between FFT bins).
-    var peakHz: Float?
-    /// Where the element lives: lowest and highest frequency within `rangeDB` of the spectrum's top.
-    var range: ClosedRange<Float>?
+    /// The numbers, held: refreshed a few times a second so they can be read, not every frame.
+    var readout: AnalyzerReadout
     var isSilent: Bool
 
     static let rangeDB: Float = 24
+    /// Frames between two readout refreshes (~4 per second).
+    static let readoutEvery = 8
 
     static var silent: AnalyzerFrame {
         AnalyzerFrame(spectrum: Array(repeating: floorDB, count: pointCount),
                       peaks: Array(repeating: floorDB, count: pointCount),
                       bands: StereoBand.layout.map { StereoBand(name: $0.name, lowHz: $0.low, highHz: $0.high,
                                                                  levelDB: -120, balance: 0, width: 0) },
-                      dots: [], correlation: 0, width: 0, balance: 0, levelDB: -120,
-                      peakHz: nil, range: nil, isSilent: true)
+                      dots: [], correlation: 0, readout: .silent, isSilent: true)
     }
 
     /// Lower edge of band `index` (index `pointCount` = the top edge).
@@ -89,7 +102,7 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
     private static let ringSize = 8192
     /// Samples (from the newest) used for the time-domain stats and the dot cloud.
     private static let statsWindow = 2048
-    private static let dotStride = 8
+    private static let dotStride = 16
     /// After this long without audio the input counts as silence (a stopped node stops calling its tap).
     private static let staleAfter: TimeInterval = 0.15
 
@@ -124,6 +137,14 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
     private var bandBins: [ClosedRange<Int>] = []
     private var frame = AnalyzerFrame.silent
     private var peakAge = [Float](repeating: 0, count: AnalyzerFrame.pointCount)
+    /// Smoothed stats behind the held readout.
+    private var levelPower: Float = 0
+    private var width: Float = 0
+    private var balance: Float = 0
+    private var framesSinceReadout = 0
+    /// Dot clouds of the last frames, newest last (they fade out instead of all jumping at once).
+    private var trail: [[SIMD2<Float>]] = []
+    private static let trailLength = 6
     private var settled = true
 
     init() {
@@ -243,14 +264,15 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
                 p[k] = (pL[k] + pR[k]) * 0.5
             }
             slowPower.withUnsafeMutableBufferPointer { sp in
-                for k in 1..<half { sp[k] += 0.25 * (p[k] - sp[k]) }
+                for k in 1..<half { sp[k] += 0.1 * (p[k] - sp[k]) }
             }
         } } } } } } } }
 
         // Bars: energy per 1/6-octave band (bin powers summed, ÷ the Hann window's 1.5-bin noise bandwidth, so
         // a sine reads its level whatever band it falls in), smoothed, with peak hold.
-        let attack: Float = 0.6, release: Float = 0.18
-        let holdSeconds: Float = 1.2, fallPerSecond: Float = 18
+        // Calm ballistics ("RMS slow"): ~100 ms up, ~½ s down; peaks hold 1.5 s, then fall 10 dB/s.
+        let attack: Float = 0.3, release: Float = 0.07
+        let holdSeconds: Float = 1.5, fallPerSecond: Float = 10
         for i in 0..<AnalyzerFrame.pointCount {
             let map = pointBins[i]
             var p: Float
@@ -288,11 +310,13 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
             let total = pl + pr
             var band = frame.bands[b]
             let level = 10 * log10(total / 2 + 1e-14)
-            band.levelDB += (level > band.levelDB ? 0.5 : 0.15) * (level - band.levelDB)
+            band.levelDB += (level > band.levelDB ? 0.2 : 0.06) * (level - band.levelDB)
             if total > 1e-9 {
                 let mid = max(total + 2 * c, 0), side = max(total - 2 * c, 0)
-                band.balance += 0.25 * ((pr - pl) / total - band.balance)
-                band.width += 0.25 * (side / max(mid + side, 1e-12) - band.width)
+                // Weighted by how loud the band is now, so a band's quiet tail doesn't swing its arc around.
+                let weight: Float = level > band.levelDB - 12 ? 0.07 : 0.02
+                band.balance += weight * ((pr - pl) / total - band.balance)
+                band.width += weight * (side / max(mid + side, 1e-12) - band.width)
             }
             frame.bands[b] = band
         }
@@ -308,15 +332,15 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
                 vDSP_dotpr(l.baseAddress! + offset, 1, r.baseAddress! + offset, 1, &lr, vDSP_Length(m))
             }
         }
-        let level = 10 * log10((ll + rr) / Float(2 * m) + 1e-14)
-        frame.levelDB = level
-        let silent = level < -80
+        let meanPower = (ll + rr) / Float(2 * m)
+        let silent = 10 * log10(meanPower + 1e-14) < -80
+        levelPower += 0.1 * (meanPower - levelPower)
         if !silent {
             let corr = lr / max(sqrt(ll * rr), 1e-12)
             let side = max(ll + rr - 2 * lr, 0), mid = max(ll + rr + 2 * lr, 0)
-            frame.correlation += 0.3 * (corr - frame.correlation)
-            frame.width += 0.25 * (side / max(mid + side, 1e-12) - frame.width)
-            frame.balance += 0.25 * ((rr - ll) / max(ll + rr, 1e-12) - frame.balance)
+            frame.correlation += 0.1 * (corr - frame.correlation)
+            width += 0.08 * (side / max(mid + side, 1e-12) - width)
+            balance += 0.08 * ((rr - ll) / max(ll + rr, 1e-12) - balance)
         }
         var dots: [SIMD2<Float>] = []
         dots.reserveCapacity(m / Self.dotStride)
@@ -330,23 +354,41 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
             let radius = min(max((20 * log10(amp) + 48) / 48, 0), 1)
             dots.append(SIMD2(sin(angle) * radius, cos(angle) * radius))
         }
-        frame.dots = dots
+        pushTrail(dots)
 
-        // Readouts from the smoothed spectrum.
         frame.isSilent = silent && frame.peaks.allSatisfy { $0 <= AnalyzerFrame.floorDB + 0.5 }
-        if let top = frame.spectrum.max(), top > -80 {
-            let threshold = top - AnalyzerFrame.rangeDB
-            let first = frame.spectrum.firstIndex { $0 >= threshold }
-            let last = frame.spectrum.lastIndex { $0 >= threshold }
-            if let first, let last {
-                frame.range = AnalyzerFrame.edge(first)...AnalyzerFrame.edge(last + 1)
-            }
-            frame.peakHz = interpolatedPeak(sampleRate: sampleRate)
-        } else {
-            frame.range = nil
-            frame.peakHz = nil
+        framesSinceReadout += 1
+        if framesSinceReadout >= AnalyzerFrame.readoutEvery || frame.readout.isSilent != frame.isSilent {
+            framesSinceReadout = 0
+            frame.readout = makeReadout(sampleRate: sampleRate)
         }
         settled = false
+    }
+
+    /// The numbers, from the smoothed state.
+    private func makeReadout(sampleRate: Double) -> AnalyzerReadout {
+        guard !frame.isSilent, let top = frame.spectrum.max(), top > -80 else { return .silent }
+        let threshold = top - AnalyzerFrame.rangeDB
+        var range: ClosedRange<Float>?
+        if let first = frame.spectrum.firstIndex(where: { $0 >= threshold }),
+           let last = frame.spectrum.lastIndex(where: { $0 >= threshold }) {
+            range = AnalyzerFrame.edge(first)...AnalyzerFrame.edge(last + 1)
+        }
+        return AnalyzerReadout(peakHz: interpolatedPeak(sampleRate: sampleRate), range: range,
+                               levelDB: 10 * log10(levelPower + 1e-14), width: width, balance: balance,
+                               correlation: frame.correlation, isSilent: false)
+    }
+
+    private func pushTrail(_ dots: [SIMD2<Float>]) {
+        trail.append(dots)
+        if trail.count > Self.trailLength { trail.removeFirst(trail.count - Self.trailLength) }
+        var out: [SIMD3<Float>] = []
+        out.reserveCapacity(trail.reduce(0) { $0 + $1.count })
+        for (age, cloud) in trail.reversed().enumerated() {
+            let fresh = 1 - Float(age) / Float(Self.trailLength)
+            for dot in cloud { out.append(SIMD3(dot.x, dot.y, fresh)) }
+        }
+        frame.dots = out
     }
 
     /// Strongest bin from 20 Hz to 20 kHz, refined with a parabola through its neighbours (log power):
@@ -383,22 +425,23 @@ final class FreqAnalyzerEngine: @unchecked Sendable {
         var moving = false
         for i in 0..<AnalyzerFrame.pointCount {
             let floor = AnalyzerFrame.floorDB
-            frame.spectrum[i] = max(floor, frame.spectrum[i] - 60 * dt)
-            frame.peaks[i] = max(frame.spectrum[i], frame.peaks[i] - 60 * dt)
+            frame.spectrum[i] = max(floor, frame.spectrum[i] - 40 * dt)
+            frame.peaks[i] = max(frame.spectrum[i], frame.peaks[i] - 40 * dt)
             if frame.peaks[i] > floor + 0.5 { moving = true }
         }
+        if !trail.allSatisfy(\.isEmpty) { moving = true }
         for b in frame.bands.indices { frame.bands[b].levelDB = max(-120, frame.bands[b].levelDB - 60 * dt) }
-        frame.dots = []
-        frame.correlation *= 0.8
-        frame.width *= 0.8
-        frame.balance *= 0.8
-        frame.levelDB = -120
-        frame.range = nil
-        frame.peakHz = nil
+        pushTrail([])                         // the cloud fades out over a few frames
+        frame.correlation *= 0.85
+        width *= 0.85
+        balance *= 0.85
+        levelPower = 0
+        frame.readout = .silent
         frame.isSilent = true
         for k in slowPower.indices { slowPower[k] = 0 }
         if !moving {
             frame = .silent
+            trail = []
             settled = true
         }
     }

@@ -191,7 +191,8 @@ struct StemLanesView: View {
                 // Under the lanes, on their grid: readouts in the header column, views in the lane column.
                 AnalyzerPanel(target: analyzerTarget, feed: analyzerFeed,
                               headerWidth: columns.leading - StemLaneMetrics.headerGap)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -10)),
+                                            removal: .opacity.combined(with: .offset(y: -6))))
             }
         }
     }

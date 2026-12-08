@@ -1348,7 +1348,7 @@ struct ContentView: View {
                                 return nil
                             }
                         },
-                        toggleAnalyzer: { viewModel.toggleAnalyzer($0) }
+                        toggleAnalyzer: { toggleStemsAnalyzer($0) }
                     ),
                     engine: viewModel.engineStart,
                     sections: waveformSections,
@@ -1395,6 +1395,23 @@ struct ContentView: View {
             withAnimation(growing ? MocaMotion.drawerIn : MocaMotion.drawerOut) { stemsPanelHeight = height }
             resizeWindowForDrawers(opening: growing)
         }
+    }
+
+    /// Analyzer panel under the lanes: it slides in together with the drawer and the window growing (no
+    /// wait for the settle delay); switching from one lane to another keeps the height.
+    private func toggleStemsAnalyzer(_ target: AnalyzerTarget) {
+        let opening = viewModel.analyzerTarget == nil
+        let closing = viewModel.analyzerTarget == target
+        guard opening || closing else {
+            viewModel.toggleAnalyzer(target)
+            return
+        }
+        stemsResizeTask?.cancel()
+        withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
+            viewModel.toggleAnalyzer(target)
+            stemsPanelHeight = targetStemsPanelHeight
+        }
+        resizeWindowForDrawers(opening: opening)
     }
 
     /// Opens with a spring and grows the window downward; closes faster than it opened (exit < enter).
