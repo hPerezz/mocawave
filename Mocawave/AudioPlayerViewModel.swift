@@ -52,8 +52,8 @@ final class AudioPlayerViewModel: ObservableObject {
     /// MIDI from the stems (drums + bass), made by the local midi agent (dev builds).
     @Published private(set) var midiState: MidiState = FeatureFlags.trackInfo ? .idle : .unavailable
     private var midiTask: Task<Void, Never>?
-    /// Live spectrum + stereo field (Modules/FreqAnalyzer): one source at a time, nil when off.
-    @Published private(set) var analyzerTarget: AnalyzerTarget?
+    /// Live spectrum + stereo field (Modules/FreqAnalyzer): what is analyzed (several stems overlay), empty = off.
+    @Published private(set) var analyzerTargets: [AnalyzerTarget] = []
     private let freqAnalyzer = FreqAnalyzerController()
     /// The analyzer's frames (observed by the analyzer views only, never by the whole window).
     var analyzerFeed: AnalyzerFeed { freqAnalyzer.feed }
@@ -1281,7 +1281,9 @@ final class AudioPlayerViewModel: ObservableObject {
     private func resetStems() {
         stemsTask?.cancel()
         stemsTask = nil
-        if case .stem = analyzerTarget { setAnalyzer(nil) }
+        if analyzerTargets.contains(where: { if case .stem = $0 { return true } else { return false } }) {
+            setAnalyzer([])   // the stem nodes are about to go
+        }
         stemPlayer.detach()
         currentStemSet = nil
         stemLanes = []
@@ -1452,25 +1454,30 @@ final class AudioPlayerViewModel: ObservableObject {
 
     // MARK: Analyzer
 
-    /// Points the analyzer at the mix or a stem (nil turns it off). A stem works while the stems play
+    /// Points the analyzer at the mix and / or stems (empty turns it off). A stem works while the stems play
     /// (mixer drawer open); the mix taps the key-shift unit, i.e. exactly what goes to the speakers.
-    func setAnalyzer(_ target: AnalyzerTarget?) {
+    func setAnalyzer(_ targets: [AnalyzerTarget]) {
         guard FeatureFlags.freqAnalyzer else { return }
-        freqAnalyzer.stop()
-        analyzerTarget = nil
-        guard let target else { return }
-        let node: AVAudioNode?
-        switch target {
-        case .mix: node = pitchUnit
-        case .stem(let kind): node = stemPlayer.node(for: kind)
+        var sources: [(target: AnalyzerTarget, node: AVAudioNode)] = []
+        for target in targets {
+            let node: AVAudioNode?
+            switch target {
+            case .mix: node = pitchUnit
+            case .stem(let kind): node = stemPlayer.node(for: kind)
+            }
+            if let node, !sources.contains(where: { $0.target == target }) { sources.append((target, node)) }
         }
-        guard let node else { return }
-        freqAnalyzer.start(target, on: node)
-        analyzerTarget = freqAnalyzer.target
+        freqAnalyzer.set(sources)
+        analyzerTargets = freqAnalyzer.targets
     }
 
-    func toggleAnalyzer(_ target: AnalyzerTarget) {
-        setAnalyzer(analyzerTarget == target ? nil : target)
+    /// Click: analyze only this (again: off). Shift-click (`adding`): add it to / take it out of the overlay.
+    func toggleAnalyzer(_ target: AnalyzerTarget, adding: Bool = false) {
+        if adding {
+            setAnalyzer(analyzerTargets.contains(target) ? analyzerTargets.filter { $0 != target } : analyzerTargets + [target])
+        } else {
+            setAnalyzer(analyzerTargets == [target] ? [] : [target])
+        }
     }
 
     /// The mixer drawer opened/closed: switch the audio source without stopping playback.
@@ -1726,7 +1733,7 @@ final class AudioPlayerViewModel: ObservableObject {
     }
 
     private func stopEngine() {
-        setAnalyzer(nil)   // remove its tap before the nodes go away
+        setAnalyzer([])   // remove its taps before the nodes go away
         disableRealtimeMeters()
         stemPlayer.detach()
         audioEngine?.stop()

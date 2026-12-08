@@ -217,6 +217,10 @@ struct MidiChip: View {
     let kind: StemKind
     let state: MidiState
     let onMake: () -> Void
+    /// The piano roll of this lane is open (chip outlined).
+    var isViewing = false
+    /// Click on a ready chip: show / hide the piano roll under the lanes.
+    var onView: () -> Void = {}
     @State private var hovered = false
 
     private var midiURL: URL? { state.set?.midiURL(for: kind.rawValue) }
@@ -234,7 +238,7 @@ struct MidiChip: View {
                 guard midiURL != nil else { return }
                 if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
             }
-            .onTapGesture { if case .ready = state { reveal() } else if !state.isWorking { onMake() } }
+            .onTapGesture { if case .ready = state { onView() } else if !state.isWorking { onMake() } }
             .onDrag {
                 guard let url = midiURL else { return NSItemProvider() }
                 let provider = NSItemProvider(object: url as NSURL)
@@ -298,7 +302,7 @@ struct MidiChip: View {
     }
 
     private var stroke: Color {
-        if case .ready = state { return .clear }
+        if case .ready = state { return isViewing ? .white.opacity(0.9) : .clear }
         return Color.white.opacity(hovered ? 0.35 : 0.18)
     }
 
@@ -306,7 +310,7 @@ struct MidiChip: View {
         switch state {
         case .ready(let set):
             let notes = set.manifest.parts[kind.rawValue]?.notes.map { "\($0) notes · " } ?? ""
-            return "\(notes)\(Int(set.manifest.bpm.rounded())) BPM, quantized to 1/16 from bar 1. Drag into Ableton (or Finder); click or right-click to show the files."
+            return "\(notes)\(Int(set.manifest.bpm.rounded())) BPM, quantized to 1/16 from bar 1. Click to see the notes; drag into Ableton (or Finder); right-click to show the files."
         case .queued(let p): return p > 1 ? "MIDI queued (#\(p))" : "Making MIDI…"
         case .working(let p, let stage): return "Making MIDI · \(stage) · \(Int(p * 100))%"
         case .downloading: return "Saving MIDI…"

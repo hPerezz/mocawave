@@ -1,0 +1,351 @@
+import AppKit
+import SwiftUI
+
+// MIDI viewer (midi-extractor module): the drums / bass .mid as a piano roll, opened from the lane's MIDI chip
+// in the slot under the stem lanes (where the analyzer opens). Drawn with Canvas only.
+
+// MARK: - File
+
+/// The notes of a Standard MIDI File (format 0 or 1, ticks per quarter note).
+struct MidiNotes: Equatable, Sendable {
+    struct Note: Equatable, Sendable {
+        let key: UInt8
+        let start: Int          // ticks
+        let end: Int
+        let velocity: UInt8
+    }
+
+    let ticksPerQuarter: Int
+    let notes: [Note]
+
+    var keys: [UInt8] { Array(Set(notes.map(\.key))).sorted() }
+    var lastTick: Int { notes.map(\.end).max() ?? 0 }
+
+    /// Parses note on / off pairs from every track; nil for anything that isn't a tick-based SMF.
+    static func parse(_ data: Data) -> MidiNotes? {
+        let bytes = [UInt8](data)
+        var pos = 0
+        func u32() -> Int? {
+            guard pos + 4 <= bytes.count else { return nil }
+            defer { pos += 4 }
+            return Int(bytes[pos]) << 24 | Int(bytes[pos + 1]) << 16 | Int(bytes[pos + 2]) << 8 | Int(bytes[pos + 3])
+        }
+        func u16() -> Int? {
+            guard pos + 2 <= bytes.count else { return nil }
+            defer { pos += 2 }
+            return Int(bytes[pos]) << 8 | Int(bytes[pos + 1])
+        }
+        guard bytes.count >= 14, bytes[0..<4].elementsEqual("MThd".utf8) else { return nil }
+        pos = 4
+        guard let headerLength = u32(), headerLength >= 6, u16() != nil,
+              let trackCount = u16(), let division = u16(), division & 0x8000 == 0, division > 0
+        else { return nil }
+        pos = 8 + headerLength
+
+        var notes: [Note] = []
+        for _ in 0..<trackCount {
+            guard pos + 8 <= bytes.count else { break }
+            let isTrack = bytes[pos..<pos + 4].elementsEqual("MTrk".utf8)
+            pos += 4
+            guard let length = u32() else { break }
+            let end = min(pos + length, bytes.count)
+            defer { pos = end }
+            guard isTrack else { continue }
+
+            var tick = 0
+            var status: UInt8 = 0
+            var open: [Int: (start: Int, velocity: UInt8)] = [:]   // channel << 8 | key
+            func varLen() -> Int {
+                var value = 0
+                while pos < end {
+                    let b = bytes[pos]; pos += 1
+                    value = value << 7 | Int(b & 0x7F)
+                    if b & 0x80 == 0 { break }
+                }
+                return value
+            }
+            while pos < end {
+                tick += varLen()
+                guard pos < end else { break }
+                let byte = bytes[pos]
+                let current: UInt8
+                if byte & 0x80 != 0 {
+                    current = byte
+                    pos += 1
+                    if byte < 0xF0 { status = byte }                // meta / sysex don't set running status
+                } else {
+                    current = status                                 // running status
+                }
+                switch current {
+                case 0xFF:                                           // meta: type, length, data
+                    pos += 1
+                    pos += varLen()
+                case 0xF0, 0xF7:                                     // sysex
+                    pos += varLen()
+                default:
+                    guard current >= 0x80 else { pos = end; break }   // data byte with no status: corrupt
+                    let kind = current & 0xF0
+                    let channel = Int(current & 0x0F)
+                    let dataBytes = (kind == 0xC0 || kind == 0xD0) ? 1 : 2
+                    guard pos + dataBytes <= end else { pos = end; break }
+                    let key = bytes[pos], velocity = dataBytes > 1 ? bytes[pos + 1] : 0
+                    pos += dataBytes
+                    let id = channel << 8 | Int(key)
+                    if kind == 0x90, velocity > 0 {
+                        if let previous = open[id] {               // re-trigger: close the one still ringing
+                            notes.append(Note(key: key, start: previous.start, end: tick, velocity: previous.velocity))
+                        }
+                        open[id] = (tick, velocity)
+                    } else if kind == 0x80 || kind == 0x90, let started = open.removeValue(forKey: id) {
+                        notes.append(Note(key: key, start: started.start, end: max(tick, started.start + 1),
+                                          velocity: started.velocity))
+                    }
+                }
+            }
+            for (id, started) in open {                          // never released: one 16th
+                notes.append(Note(key: UInt8(id & 0xFF), start: started.start, end: started.start + division / 4,
+                                  velocity: started.velocity))
+            }
+        }
+        return MidiNotes(ticksPerQuarter: division, notes: notes.sorted { $0.start < $1.start })
+    }
+}
+
+/// Parsed files by URL + modification date (a re-made MIDI is read again). Files are small (~20 KB).
+@MainActor
+enum MidiNotesCache {
+    private static var entries: [URL: (date: Date?, notes: MidiNotes?)] = [:]
+
+    static func notes(at url: URL) -> MidiNotes? {
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+        if let hit = entries[url], hit.date == date { return hit.notes }
+        let notes = (try? Data(contentsOf: url)).flatMap(MidiNotes.parse)
+        entries[url] = (date, notes)
+        return notes
+    }
+}
+
+// MARK: - Names
+
+enum MidiNames {
+    static let drums: [UInt8: String] = [
+        35: "KICK 2", 36: "KICK", 37: "RIM", 38: "SNARE", 39: "CLAP", 40: "SNARE 2", 41: "TOM LO", 42: "HH CL",
+        43: "TOM LO", 44: "HH PED", 45: "TOM MID", 46: "HH OP", 47: "TOM MID", 48: "TOM HI", 49: "CRASH",
+        50: "TOM HI", 51: "RIDE", 52: "CHINA", 53: "RIDE BL", 54: "TAMB", 55: "SPLASH", 56: "COWBELL",
+        57: "CRASH 2", 59: "RIDE 2", 69: "CABASA", 70: "SHAKER", 75: "CLAVES", 76: "BLOCK", 77: "BLOCK LO",
+    ]
+    private static let pitchNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+    static func pitch(_ key: UInt8) -> String { "\(pitchNames[Int(key) % 12])\(Int(key) / 12 - 1)" }
+    static func isBlack(_ key: UInt8) -> Bool { [1, 3, 6, 8, 10].contains(Int(key) % 12) }
+    static func drum(_ key: UInt8) -> String { drums[key] ?? "#\(key)" }
+}
+
+// MARK: - Panel
+
+/// Header column (what, how many notes, Show in Finder) + the piano roll of the page the playhead is on.
+struct MidiViewerPanel: View {
+    let kind: StemKind
+    let set: MidiSet
+    /// Playhead, seconds into the track.
+    let time: Double
+
+    static let barsPerPage = 8
+
+    var body: some View {
+        let url = set.midiURL(for: kind.rawValue)
+        let notes = url.flatMap(MidiNotesCache.notes(at:))
+        HStack(spacing: 0) {
+            header(url: url, notes: notes)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .frame(width: StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap, height: AnalyzerPanel.height,
+                       alignment: .topLeading)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
+            Color.clear.frame(width: StemLaneMetrics.headerGap)
+            ZStack {
+                RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
+                if let notes, !notes.notes.isEmpty {
+                    PianoRoll(notes: notes, isDrums: kind == .drums, color: kind.color,
+                              page: page(notes), beat: beat(notes))
+                } else {
+                    Text(url == nil ? "No MIDI for \(kind.rawValue)" : "Couldn't read \(url!.lastPathComponent)")
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.42))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+        }
+        .frame(height: AnalyzerPanel.height)
+    }
+
+    /// Playhead in beats from bar 1 (tick 0); negative before bar 1.
+    private func beat(_ notes: MidiNotes) -> Double {
+        (time - set.manifest.tick0Seconds) * set.manifest.bpm / 60
+    }
+
+    /// First bar (0-based) of the page holding the playhead, kept within the notes.
+    private func page(_ notes: MidiNotes) -> Int {
+        let lastBar = notes.lastTick / max(notes.ticksPerQuarter * 4, 1)
+        let bar = max(0, Int(floor(beat(notes) / 4)))
+        return min(bar, lastBar) / Self.barsPerPage * Self.barsPerPage
+    }
+
+    private func header(url: URL?, notes: MidiNotes?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Circle().fill(kind.color).frame(width: 6, height: 6)
+                Text(kind.title)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.92))
+                Spacer(minLength: 2)
+                Text("MIDI")
+                    .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.36))
+            }
+            .padding(.bottom, 3)
+            row("NOTES", notes.map { "\($0.notes.count)" } ?? "—")
+            row(kind == .drums ? "PIECES" : "RANGE", notes.map(rangeText) ?? "—")
+            row("BPM", String(format: "%.1f", set.manifest.bpm))
+            row("GRID", "1/16 · bar 1")
+            Spacer(minLength: 0)
+            if let url {
+                QuietButton(title: "Show in Finder", icon: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+                .help("Reveal \(url.lastPathComponent) (\(kind == .drums ? "the kit" : "the bass samples") sits next to it)")
+            }
+        }
+    }
+
+    private func rangeText(_ notes: MidiNotes) -> String {
+        let keys = notes.keys
+        guard let low = keys.first, let high = keys.last else { return "—" }
+        return kind == .drums ? "\(keys.count)" : "\(MidiNames.pitch(low))–\(MidiNames.pitch(high))"
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 0) {
+            Text(label)
+                .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
+                .foregroundColor(.secondary)
+                .frame(width: 44, alignment: .leading)
+            Text(value)
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.86))
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Eight bars of notes: one row per drum piece (named) or per semitone (piano-roll shading), bar / beat lines,
+/// bar numbers, and the playhead.
+struct PianoRoll: View {
+    let notes: MidiNotes
+    let isDrums: Bool
+    let color: Color
+    /// First bar of the page (0-based).
+    let page: Int
+    /// Playhead in beats from bar 1.
+    let beat: Double
+
+    private static let labelWidth: CGFloat = 46
+    private static let rulerHeight: CGFloat = 12
+
+    var body: some View {
+        Canvas { context, size in
+            let rows = rowKeys
+            guard !rows.isEmpty else { return }
+            let plot = CGRect(x: Self.labelWidth, y: Self.rulerHeight, width: max(size.width - Self.labelWidth - 2, 1),
+                              height: max(size.height - Self.rulerHeight - 2, 1))
+            let rowHeight = plot.height / CGFloat(rows.count)
+            let tpq = Double(notes.ticksPerQuarter)
+            let pageStart = Double(page * 4) * tpq                  // `page` is a bar index
+            let pageTicks = Double(4 * MidiViewerPanel.barsPerPage) * tpq
+            func x(_ tick: Double) -> CGFloat { plot.minX + CGFloat((tick - pageStart) / pageTicks) * plot.width }
+            func y(_ row: Int) -> CGFloat { plot.maxY - CGFloat(row + 1) * rowHeight }   // lowest key at the bottom
+
+            // Rows: piano shading for pitches, alternating bands for drum pieces.
+            var shade = Path()
+            for (i, key) in rows.enumerated() where isDrums ? i % 2 == 1 : MidiNames.isBlack(key) {
+                shade.addRect(CGRect(x: plot.minX, y: y(i), width: plot.width, height: rowHeight))
+            }
+            context.fill(shade, with: .color(Color.white.opacity(0.035)))
+
+            // Beat and bar lines, bar numbers.
+            var beats = Path(), bars = Path()
+            for b in 0...(4 * MidiViewerPanel.barsPerPage) {
+                let px = x(pageStart + Double(b) * tpq)
+                var line = Path()
+                line.move(to: CGPoint(x: px, y: plot.minY))
+                line.addLine(to: CGPoint(x: px, y: plot.maxY))
+                if b % 4 == 0 {
+                    bars.addPath(line)
+                    if b < 4 * MidiViewerPanel.barsPerPage {
+                        context.draw(Text("\(page + b / 4 + 1)")
+                                        .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(AnalyzerPalette.label),
+                                     at: CGPoint(x: px + 3, y: Self.rulerHeight / 2), anchor: .leading)
+                    }
+                } else {
+                    beats.addPath(line)
+                }
+            }
+            context.stroke(beats, with: .color(AnalyzerPalette.grid), lineWidth: 0.5)
+            context.stroke(bars, with: .color(AnalyzerPalette.gridStrong), lineWidth: 0.75)
+
+            // Row labels: every drum piece; for pitches the Cs and the lowest / highest note.
+            let fontSize: CGFloat = min(7, max(rowHeight - 1, 5))
+            var lastLabelY = CGFloat.infinity
+            for (i, key) in rows.enumerated() {
+                let label: String?
+                if isDrums { label = MidiNames.drum(key) }
+                else if key % 12 == 0 || i == 0 || i == rows.count - 1 { label = MidiNames.pitch(key) }
+                else { label = nil }
+                let labelY = y(i) + rowHeight / 2
+                guard let label, lastLabelY - labelY >= 9 else { continue }   // never two labels on top of each other
+                lastLabelY = labelY
+                context.draw(Text(label)
+                                .font(.system(size: fontSize, weight: .semibold, design: .monospaced))
+                                .foregroundColor(Color.white.opacity(0.5)),
+                             at: CGPoint(x: Self.labelWidth - 4, y: y(i) + rowHeight / 2), anchor: .trailing)
+            }
+
+            // Notes on this page, brighter with velocity (three steps: three fills).
+            let index = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1, $0) })
+            var layers = [Path(), Path(), Path()]
+            let pageEnd = pageStart + pageTicks
+            for note in notes.notes where Double(note.end) > pageStart && Double(note.start) < pageEnd {
+                guard let row = index[note.key] else { continue }
+                let x0 = max(x(Double(note.start)), plot.minX)
+                // Drum hits are drawn short (a hit, not a length) so fast patterns stay readable.
+                let end = isDrums ? min(Double(note.end), Double(note.start) + tpq / 4 * 0.6) : Double(note.end)
+                let x1 = min(x(end), plot.maxX)
+                let rect = CGRect(x: x0, y: y(row) + 0.5, width: max(x1 - x0 - 0.5, 1.5), height: max(rowHeight - 1, 1))
+                layers[note.velocity > 100 ? 0 : (note.velocity > 64 ? 1 : 2)]
+                    .addRoundedRect(in: rect, cornerSize: CGSize(width: 1, height: 1))
+            }
+            for (layer, opacity) in [1.0, 0.78, 0.55].enumerated() {
+                context.fill(layers[layer], with: .color(color.opacity(opacity)))
+            }
+
+            // Playhead.
+            let head = beat * tpq
+            if head >= pageStart, head <= pageEnd {
+                let px = x(head)
+                context.fill(Path(CGRect(x: px - 0.5, y: 0, width: 1, height: plot.maxY)), with: .color(.white))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Drums: the pieces played. Pitches: every semitone from the lowest to the highest note (±1).
+    private var rowKeys: [UInt8] {
+        let keys = notes.keys
+        guard isDrums else {
+            guard let low = keys.first, let high = keys.last else { return [] }
+            return Array(max(Int(low) - 1, 0)...min(Int(high) + 1, 127)).map(UInt8.init)
+        }
+        return keys
+    }
+}

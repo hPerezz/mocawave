@@ -49,19 +49,19 @@ enum AnalyzerFormat {
 // MARK: - Panel
 
 /// The analyzer strip: readouts in the lane-header column, then the spectrum and the stereo field, on the
-/// stems drawer's grid.
+/// stems drawer's grid. Several sources (⇧-click) overlay in their own colours.
 struct AnalyzerPanel: View {
     static let height: CGFloat = 132
     static let fieldWidth: CGFloat = 200
 
-    let target: AnalyzerTarget
+    let targets: [AnalyzerTarget]
     @ObservedObject var feed: AnalyzerFeed
     var headerWidth: CGFloat = StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap
 
     var body: some View {
-        let frame = feed.frame
+        let layers = targets.map { AnalyzerLayer(target: $0, frame: feed.frame(for: $0)) }
         HStack(spacing: 0) {
-            AnalyzerReadouts(target: target, readout: frame.readout)
+            AnalyzerReadouts(items: layers.map { .init(target: $0.target, readout: $0.frame.readout) })
                 .equatable()   // redrawn ~4× a second, not 30
                 .padding(.horizontal, 6)
                 .padding(.vertical, 5)
@@ -71,22 +71,23 @@ struct AnalyzerPanel: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
                 SpectrumGrid()
-                SpectrumBars(frame: frame, color: target.color)
+                SpectrumMarks(layers: layers)
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
             Color.clear.frame(width: StemLaneMetrics.headerGap)
-            StereoFieldView(frame: frame, color: target.color)
+            StereoFieldView(layers: layers)
                 .frame(width: Self.fieldWidth)
         }
         .frame(height: Self.height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibility(frame))
+        .accessibilityLabel(layers.map(accessibility).joined(separator: "; "))
     }
 
-    private func accessibility(_ frame: AnalyzerFrame) -> String {
-        let frame = frame.readout
-        guard !frame.isSilent else { return "Analyzer, \(target.title.lowercased()): silent" }
-        var parts = ["Analyzer, \(target.title.lowercased())"]
+    private func accessibility(_ layer: AnalyzerLayer) -> String {
+        let frame = layer.frame.readout
+        let name = layer.target.title.lowercased()
+        guard !frame.isSilent else { return "Analyzer, \(name): silent" }
+        var parts = ["Analyzer, \(name)"]
         if let peak = frame.peakHz { parts.append("peak \(AnalyzerFormat.hz(peak))") }
         if let r = frame.range { parts.append("range \(AnalyzerFormat.hz(r.lowerBound)) to \(AnalyzerFormat.hz(r.upperBound))") }
         parts.append("width \(Int((frame.width * 100).rounded())) percent")
@@ -96,28 +97,47 @@ struct AnalyzerPanel: View {
 }
 
 /// Numbers next to the views: what the element is, where it peaks, the range it occupies, how wide it is.
+/// One source: the full list. Several: a compact block each, in its colour.
 struct AnalyzerReadouts: View, Equatable {
-    let target: AnalyzerTarget
-    let readout: AnalyzerReadout
-    private var frame: AnalyzerReadout { readout }
+    struct Item: Equatable {
+        let target: AnalyzerTarget
+        let readout: AnalyzerReadout
+    }
+
+    let items: [Item]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Circle().fill(target.color).frame(width: 6, height: 6)
-                Text(target.title)
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.92))
-                Spacer(minLength: 2)
-                Text("ANALYZER")
-                    .font(.system(size: 7, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.36))
+        if items.count == 1, let item = items.first {
+            single(item)
+        } else {
+            VStack(alignment: .leading, spacing: items.count > 2 ? 4 : 7) {
+                ForEach(items, id: \.target) { compact($0, lines: items.count > 2 ? 1 : 2) }
             }
-            .padding(.bottom, 3)
+        }
+    }
+
+    private func title(_ target: AnalyzerTarget, trailing: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(target.color).frame(width: 6, height: 6)
+            Text(target.title)
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.92))
+            Spacer(minLength: 2)
+            Text(trailing)
+                .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.36))
+        }
+    }
+
+    private func single(_ item: Item) -> some View {
+        let frame = item.readout
+        return VStack(alignment: .leading, spacing: 3) {
+            title(item.target, trailing: "ANALYZER")
+                .padding(.bottom, 3)
             row("PEAK", frame.peakHz.map(AnalyzerFormat.hz) ?? "—",
                 help: "Strongest frequency right now")
-            row("RANGE", frame.range.map { "\(AnalyzerFormat.shortHz($0.lowerBound))–\(AnalyzerFormat.hz($0.upperBound))" } ?? "—",
-                help: "Where this element lives: the bars within \(Int(AnalyzerFrame.rangeDB)) dB of its loudest bar")
+            row("RANGE", rangeText(frame),
+                help: "Where this element lives: the bands within \(Int(AnalyzerFrame.rangeDB)) dB of its loudest band")
             row("LEVEL", frame.isSilent ? "—" : String(format: "%.1f dB", frame.levelDB), help: "RMS level, smoothed over about half a second (dBFS)")
             row("WIDTH", frame.isSilent ? "—" : "\(Int((frame.width * 100).rounded())) %",
                 help: "Side share of the energy: 0 % mono, 50 % wide stereo, over 50 % phasey")
@@ -126,6 +146,30 @@ struct AnalyzerReadouts: View, Equatable {
                 warn: !frame.isSilent && frame.correlation < 0,
                 help: "Phase correlation: +1 mono, 0 wide, below 0 cancels in mono")
         }
+    }
+
+    /// Name + peak, then range (and width · balance · correlation when there is room).
+    private func compact(_ item: Item, lines: Int) -> some View {
+        let frame = item.readout
+        return VStack(alignment: .leading, spacing: 2) {
+            title(item.target, trailing: frame.peakHz.map(AnalyzerFormat.hz) ?? "—")
+            Text(rangeText(frame))
+                .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.8))
+                .padding(.leading, 11)
+            if lines > 1 {
+                Text(frame.isSilent ? "—" : "W \(Int((frame.width * 100).rounded()))% · \(AnalyzerFormat.balance(frame.balance)) · \(AnalyzerFormat.signed(frame.correlation))")
+                    .font(.system(size: 8, weight: .medium, design: .monospaced))
+                    .foregroundColor(!frame.isSilent && frame.correlation < 0 ? MocaTheme.Cue.drop : .white.opacity(0.5))
+                    .padding(.leading, 11)
+            }
+        }
+        .lineLimit(1)
+        .help("\(item.target.title): peak, range (bands within \(Int(AnalyzerFrame.rangeDB)) dB of the loudest), width · balance · correlation")
+    }
+
+    private func rangeText(_ frame: AnalyzerReadout) -> String {
+        frame.range.map { "\(AnalyzerFormat.shortHz($0.lowerBound))–\(AnalyzerFormat.hz($0.upperBound))" } ?? "—"
     }
 
     private func row(_ label: String, _ value: String, warn: Bool = false, help: String) -> some View {
@@ -226,49 +270,56 @@ struct SpectrumGrid: View {
     }
 }
 
-/// The live bars (Logic MultiMeter-style): one rectangle per 1/6 octave, a peak-hold cap on each, and the
-/// element's range shaded behind.
-struct SpectrumBars: View, Equatable {
-    let frame: AnalyzerFrame
-    let color: Color
+/// The live spectrum, light: per 1/6 octave a thin mark at the level over a faint wash, and a small peak-hold
+/// tick. Several sources overlay, each in its colour; one source also shades the range it occupies.
+struct SpectrumMarks: View, Equatable {
+    let layers: [AnalyzerLayer]
 
     var body: some View {
         Canvas { context, size in
             let rect = SpectrumScale.plot(in: size)
-            let n = min(frame.spectrum.count, AnalyzerFrame.pointCount)
-            guard n > 0 else { return }
+            let overlay = layers.count > 1
 
-            if let range = frame.readout.range {
+            if !overlay, let layer = layers.first, let range = layer.frame.readout.range {
+                let color = layer.target.color
                 let x0 = rect.minX + AnalyzerFrame.position(of: range.lowerBound) * rect.width
                 let x1 = rect.minX + AnalyzerFrame.position(of: range.upperBound) * rect.width
                 context.fill(Path(CGRect(x: x0, y: rect.minY, width: max(x1 - x0, 1), height: rect.height)),
-                             with: .color(color.opacity(0.05)))
+                             with: .color(color.opacity(0.04)))
                 var edges = Path()
                 for x in [x0, x1] {
                     edges.move(to: CGPoint(x: x, y: rect.minY))
                     edges.addLine(to: CGPoint(x: x, y: rect.maxY))
                 }
-                context.stroke(edges, with: .color(color.opacity(0.35)),
+                context.stroke(edges, with: .color(color.opacity(0.3)),
                                style: StrokeStyle(lineWidth: 0.75, dash: [2, 2]))
             }
 
-            // One path per layer (all bars, all caps): two fills a frame, whatever the bar count.
-            var bars = Path(), caps = Path()
-            for i in 0..<n {
-                let (x, width) = SpectrumScale.bar(i, in: rect)
-                let top = SpectrumScale.y(frame.spectrum[i], in: rect)
-                if top < rect.maxY - 0.5 {
-                    bars.addRect(CGRect(x: x, y: top, width: width, height: rect.maxY - top))
+            // Per layer: wash, level marks, peak ticks (three fills a layer, whatever the band count).
+            for layer in layers {
+                let frame = layer.frame
+                let color = layer.target.color
+                let n = min(frame.spectrum.count, AnalyzerFrame.pointCount)
+                var wash = Path(), marks = Path(), peaks = Path()
+                for i in 0..<n {
+                    let (x, width) = SpectrumScale.bar(i, in: rect)
+                    let top = SpectrumScale.y(frame.spectrum[i], in: rect)
+                    if top < rect.maxY - 0.5 {
+                        wash.addRect(CGRect(x: x, y: top, width: width, height: rect.maxY - top))
+                        marks.addRect(CGRect(x: x, y: top - 0.75, width: width, height: 1.5))
+                    }
+                    let peak = SpectrumScale.y(frame.peaks[i], in: rect)
+                    if peak < top - 2 {
+                        let inset = width * 0.3
+                        peaks.addRect(CGRect(x: x + inset, y: peak - 0.5, width: max(width - 2 * inset, 1), height: 1))
+                    }
                 }
-                let peak = SpectrumScale.y(frame.peaks[i], in: rect)
-                if peak < rect.maxY - 1 {
-                    caps.addRect(CGRect(x: x, y: peak - 0.75, width: width, height: 1.5))
-                }
+                context.fill(wash, with: .linearGradient(
+                    Gradient(colors: [color.opacity(overlay ? 0.16 : 0.2), color.opacity(0)]),
+                    startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+                context.fill(marks, with: .color(color.opacity(0.95)))
+                context.fill(peaks, with: .color(overlay ? color.opacity(0.55) : Color.white.opacity(0.35)))
             }
-            context.fill(bars, with: .linearGradient(Gradient(colors: [color.opacity(0.95), color.opacity(0.55)]),
-                                                     startPoint: CGPoint(x: 0, y: rect.minY),
-                                                     endPoint: CGPoint(x: 0, y: rect.maxY)))
-            context.fill(caps, with: .color(Color.white.opacity(0.7)))
         }
         .allowsHitTesting(false)
     }
@@ -280,17 +331,18 @@ struct SpectrumBars: View, Equatable {
 /// and the horizon is out of phase. The dots are the samples (distance = level); the arcs are the bands,
 /// centred on their balance, as wide as their stereo width.
 struct StereoFieldView: View {
-    let frame: AnalyzerFrame
-    let color: Color
+    let layers: [AnalyzerLayer]
 
     var body: some View {
         VStack(spacing: 3) {
             ZStack {
                 StereoFieldGrid()
-                StereoFieldLayer(frame: frame, color: color)
+                StereoFieldLayer(layers: layers)
             }
-            CorrelationMeter(value: frame.isSilent ? nil : frame.correlation)
-                .frame(height: 16)
+            CorrelationMeter(needles: layers.map {
+                .init(value: $0.frame.isSilent ? nil : $0.frame.correlation, color: $0.target.color)
+            })
+            .frame(height: 16)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
@@ -360,43 +412,48 @@ struct StereoFieldGrid: View {
 }
 
 struct StereoFieldLayer: View, Equatable {
-    let frame: AnalyzerFrame
-    let color: Color
+    let layers: [AnalyzerLayer]
 
     var body: some View {
         Canvas { context, size in
             let (center, radius) = StereoFieldView.geometry(size)
-            // Recent dots bright, older ones fading (three opacity steps: three fills a frame).
-            var clouds = [Path(), Path(), Path()]
-            for dot in frame.dots {
-                let x = center.x + CGFloat(dot.x) * radius
-                let y = center.y - CGFloat(dot.y) * radius
-                let bucket = dot.z > 0.67 ? 0 : (dot.z > 0.34 ? 1 : 2)
-                clouds[bucket].addRect(CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4))
-            }
-            for (bucket, opacity) in [0.45, 0.24, 0.1].enumerated() {
-                context.fill(clouds[bucket], with: .color(color.opacity(opacity)))
-            }
-
-            // Bands: an arc at the band's level, centred on its balance, spread by its width.
-            for (i, band) in frame.bands.enumerated() where band.levelDB > -66 {
-                let level = CGFloat(min(max((band.levelDB + 66) / 66, 0), 1))
-                let r = radius * (0.12 + 0.88 * level)
-                let centre = Double(min(max(band.balance, -1), 1)) * 45
-                let spread = max(3, Double(min(max(band.width, 0), 1)) * 90)
-                var arc = Path()
-                let from = max(centre - spread, -90), to = min(centre + spread, 90)
-                arc.move(to: StereoFieldView.point(angle: from, radius: r, center: center))
-                for angle in stride(from: from, through: to, by: 2) {
-                    arc.addLine(to: StereoFieldView.point(angle: angle, radius: r, center: center))
+            let overlay = layers.count > 1
+            for layer in layers {
+                let frame = layer.frame
+                let color = layer.target.color
+                // Recent dots bright, older ones fading (three opacity steps: three fills a frame).
+                var clouds = [Path(), Path(), Path()]
+                for dot in frame.dots {
+                    let x = center.x + CGFloat(dot.x) * radius
+                    let y = center.y - CGFloat(dot.y) * radius
+                    let bucket = dot.z > 0.67 ? 0 : (dot.z > 0.34 ? 1 : 2)
+                    clouds[bucket].addRect(CGRect(x: x - 0.7, y: y - 0.7, width: 1.4, height: 1.4))
                 }
-                arc.addLine(to: StereoFieldView.point(angle: to, radius: r, center: center))
-                let tint = AnalyzerPalette.bands[i % AnalyzerPalette.bands.count]
-                context.stroke(arc, with: .color(tint.opacity(0.9)),
-                               style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                let mark = StereoFieldView.point(angle: centre, radius: r, center: center)
-                context.fill(Path(ellipseIn: CGRect(x: mark.x - 2, y: mark.y - 2, width: 4, height: 4)),
-                             with: .color(tint))
+                for (bucket, opacity) in [0.45, 0.24, 0.1].enumerated() {
+                    context.fill(clouds[bucket], with: .color(color.opacity(overlay ? opacity * 0.7 : opacity)))
+                }
+
+                // Bands: an arc at the band's level, centred on its balance, spread by its width. One source:
+                // each band in its own colour; several: every arc in the source's colour.
+                for (i, band) in frame.bands.enumerated() where band.levelDB > -66 {
+                    let level = CGFloat(min(max((band.levelDB + 66) / 66, 0), 1))
+                    let r = radius * (0.12 + 0.88 * level)
+                    let centre = Double(min(max(band.balance, -1), 1)) * 45
+                    let spread = max(3, Double(min(max(band.width, 0), 1)) * 90)
+                    var arc = Path()
+                    let from = max(centre - spread, -90), to = min(centre + spread, 90)
+                    arc.move(to: StereoFieldView.point(angle: from, radius: r, center: center))
+                    for angle in stride(from: from, through: to, by: 2) {
+                        arc.addLine(to: StereoFieldView.point(angle: angle, radius: r, center: center))
+                    }
+                    arc.addLine(to: StereoFieldView.point(angle: to, radius: r, center: center))
+                    let tint = overlay ? color : AnalyzerPalette.bands[i % AnalyzerPalette.bands.count]
+                    context.stroke(arc, with: .color(tint.opacity(overlay ? 0.75 : 0.9)),
+                                   style: StrokeStyle(lineWidth: overlay ? 2 : 2.5, lineCap: .round))
+                    let mark = StereoFieldView.point(angle: centre, radius: r, center: center)
+                    context.fill(Path(ellipseIn: CGRect(x: mark.x - 2, y: mark.y - 2, width: 4, height: 4)),
+                                 with: .color(tint))
+                }
             }
         }
         .allowsHitTesting(false)
@@ -405,7 +462,13 @@ struct StereoFieldLayer: View, Equatable {
 
 /// −1 … +1 bar under the field. Negative (cancels in mono) is red.
 struct CorrelationMeter: View {
-    let value: Float?
+    struct Needle {
+        let value: Float?
+        let color: Color
+    }
+
+    /// One needle per source; with one source the bar fills from 0 to the value.
+    let needles: [Needle]
 
     var body: some View {
         Canvas { context, size in
@@ -422,17 +485,22 @@ struct CorrelationMeter: View {
             let mid = track.midX
             context.fill(Path(CGRect(x: mid - 0.5, y: track.minY - 2, width: 1, height: track.height + 4)),
                          with: .color(Color.white.opacity(0.3)))
-            guard let value else { return }
-            let v = CGFloat(min(max(value, -1), 1))
-            let x = mid + v * track.width / 2
-            let tint = v < 0 ? MocaTheme.Cue.drop : Color.white.opacity(0.8)
-            context.fill(Path(CGRect(x: min(mid, x), y: track.minY, width: abs(x - mid), height: track.height)),
-                         with: .color(tint.opacity(0.75)))
-            context.fill(Path(roundedRect: CGRect(x: x - 1.5, y: track.minY - 2, width: 3, height: track.height + 4),
-                              cornerRadius: 1), with: .color(tint))
+            for needle in needles {
+                guard let value = needle.value else { continue }
+                let v = CGFloat(min(max(value, -1), 1))
+                let x = mid + v * track.width / 2
+                let tint = needles.count > 1 ? needle.color : (v < 0 ? MocaTheme.Cue.drop : Color.white.opacity(0.8))
+                if needles.count == 1 {
+                    context.fill(Path(CGRect(x: min(mid, x), y: track.minY, width: abs(x - mid), height: track.height)),
+                                 with: .color(tint.opacity(0.75)))
+                }
+                context.fill(Path(roundedRect: CGRect(x: x - 1.5, y: track.minY - 2, width: 3, height: track.height + 4),
+                                  cornerRadius: 1), with: .color(tint))
+            }
         }
         .allowsHitTesting(false)
-        .accessibilityLabel(value.map { "Correlation \(String(format: "%.2f", $0))" } ?? "Correlation, no signal")
+        .accessibilityLabel(needles.compactMap(\.value).map { "Correlation \(String(format: "%.2f", $0))" }
+            .joined(separator: ", ").ifEmpty("Correlation, no signal"))
     }
 }
 
@@ -444,11 +512,14 @@ struct AnalyzerToggle: View {
     let color: Color
     var small = false
     let help: String
-    let action: () -> Void
+    /// `adding` = ⇧ held: overlay this source on the ones already analyzed.
+    let action: (_ adding: Bool) -> Void
     @State private var hovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            action(NSEvent.modifierFlags.contains(.shift))
+        } label: {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: small ? 6 : 7, weight: .bold))
                 .foregroundColor(isOn ? .black.opacity(0.85) : .white.opacity(hovered ? 0.9 : 0.55))
@@ -464,4 +535,8 @@ struct AnalyzerToggle: View {
         .accessibilityLabel(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
+}
+
+private extension String {
+    func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
 }

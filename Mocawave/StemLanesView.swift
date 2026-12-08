@@ -27,8 +27,10 @@ struct StemLaneActions {
     var makeMidi: () -> Void = {}
     /// The stem as a WAV for a DAW (exported on first use); nil if it can't be made.
     var exportFile: (StemKind) -> URL? = { _ in nil }
-    /// Analyzer on / off for a lane or the mix (Modules/FreqAnalyzer).
-    var toggleAnalyzer: (AnalyzerTarget) -> Void = { _ in }
+    /// Analyzer on / off for a lane or the mix (Modules/FreqAnalyzer); `adding` (⇧-click) overlays it.
+    var toggleAnalyzer: (AnalyzerTarget, _ adding: Bool) -> Void = { _, _ in }
+    /// MIDI piano roll for a lane, in the analyzer's slot (click on a ready MIDI chip).
+    var toggleMidiViewer: (StemKind) -> Void = { _ in }
 }
 
 enum StemLaneMetrics {
@@ -116,9 +118,11 @@ struct StemLanesView: View {
     var duration: Double = 0
     /// MIDI from the drums / bass stems (chip on those lanes).
     var midi: MidiState = .unavailable
-    /// What the analyzer listens to (nil = off) and its frames; a nil feed hides the analyzer toggles.
-    var analyzerTarget: AnalyzerTarget? = nil
+    /// What the analyzer listens to (empty = off) and its frames; a nil feed hides the analyzer toggles.
+    var analyzerTargets: [AnalyzerTarget] = []
     var analyzerFeed: AnalyzerFeed? = nil
+    /// The lane whose MIDI is shown under the lanes (instead of the analyzer).
+    var midiViewer: StemKind? = nil
 
     static let rulerHeight: CGFloat = 14
 
@@ -129,11 +133,13 @@ struct StemLanesView: View {
     init(state: StemsState, lanes: [StemLane], progress: Double, hasTrack: Bool, columns: StemLaneColumns,
          actions: StemLaneActions = StemLaneActions(), engine: EngineStartState = .idle,
          sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0,
-         midi: MidiState = .unavailable, analyzerTarget: AnalyzerTarget? = nil, analyzerFeed: AnalyzerFeed? = nil) {
+         midi: MidiState = .unavailable, analyzerTargets: [AnalyzerTarget] = [], analyzerFeed: AnalyzerFeed? = nil,
+         midiViewer: StemKind? = nil) {
         self.engine = engine
         self.midi = midi
-        self.analyzerTarget = analyzerTarget
+        self.analyzerTargets = analyzerTargets
         self.analyzerFeed = analyzerFeed
+        self.midiViewer = midiViewer
         self.sections = sections
         self.grid = grid
         self.duration = duration
@@ -187,12 +193,14 @@ struct StemLanesView: View {
         let anySolo = lanes.contains { $0.isSoloed }
         return VStack(spacing: StemLaneMetrics.spacing) {
             laneRows(ready: ready, anySolo: anySolo)
-            if ready, let analyzerTarget, let analyzerFeed {
-                // Under the lanes, on their grid: readouts in the header column, views in the lane column.
-                AnalyzerPanel(target: analyzerTarget, feed: analyzerFeed,
+            // The slot under the lanes, on their grid: the MIDI of a lane, or the analyzer.
+            if ready, let midiViewer, let set = midi.set {
+                MidiViewerPanel(kind: midiViewer, set: set, time: progress * duration)
+                    .transition(Self.slotTransition)
+            } else if ready, !analyzerTargets.isEmpty, let analyzerFeed {
+                AnalyzerPanel(targets: analyzerTargets, feed: analyzerFeed,
                               headerWidth: columns.leading - StemLaneMetrics.headerGap)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -10)),
-                                            removal: .opacity.combined(with: .offset(y: -6))))
+                    .transition(Self.slotTransition)
             }
         }
     }
@@ -203,11 +211,12 @@ struct StemLanesView: View {
             if ready {
                 StemGlobalRow(allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections,
                               columns: columns, actions: actions,
-                              analyzerOn: analyzerFeed == nil ? nil : analyzerTarget == .mix)
+                              analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix))
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
                     StemLaneRow(lane: lane, index: index, anySolo: anySolo, isRevealed: index < revealed,
                                 progress: progress, columns: columns, actions: actions, midi: midi,
-                                analyzerOn: analyzerFeed == nil ? nil : analyzerTarget == .stem(lane.kind))
+                                analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.stem(lane.kind)),
+                                isViewingMidi: midiViewer == lane.kind)
                 }
                 if FeatureFlags.barRuler, let grid, duration > 0 {
                     // Bar numbers under the lanes, on the lanes' time axis (same columns as the waveforms).
@@ -237,6 +246,9 @@ struct StemLanesView: View {
             }
         }
     }
+
+    private static let slotTransition = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity.combined(with: .offset(y: -6)))
 
     private struct RevealKey: Equatable {
         var ready: Bool
@@ -597,6 +609,8 @@ struct StemLaneRow: View {
     var midi: MidiState = .unavailable
     /// Analyzer toggle state; nil hides the toggle (feature off).
     var analyzerOn: Bool? = nil
+    /// This lane's MIDI is open in the slot under the lanes.
+    var isViewingMidi = false
 
     private var isAudible: Bool { lane.gain(anySolo: anySolo) > 0 }
     private var collapsed: Bool { lane.isNearlySilent }
@@ -633,13 +647,14 @@ struct StemLaneRow: View {
                     dragHandle(small: false)
                     Spacer(minLength: 4)
                     if midi != .unavailable, MidiState.supports(lane.kind) {
-                        MidiChip(kind: lane.kind, state: midi, onMake: actions.makeMidi)
+                        MidiChip(kind: lane.kind, state: midi, onMake: actions.makeMidi,
+                                 isViewing: isViewingMidi, onView: { actions.toggleMidiViewer(lane.kind) })
                     }
                     if let analyzerOn {
                         AnalyzerToggle(isOn: analyzerOn, color: lane.kind.color,
-                                       help: analyzerOn ? "Close the \(lane.kind.rawValue) analyzer"
-                                           : "Analyze \(lane.kind.rawValue): spectrum + stereo field (pre-fader)") {
-                            actions.toggleAnalyzer(.stem(lane.kind))
+                                       help: analyzerOn ? "Close the \(lane.kind.rawValue) analyzer (⇧-click: take it out of the overlay)"
+                                           : "Analyze \(lane.kind.rawValue): spectrum + stereo field, pre-fader (⇧-click: overlay it on the others)") { adding in
+                            actions.toggleAnalyzer(.stem(lane.kind), adding)
                         }
                     }
                     toggles(small: false)
@@ -995,8 +1010,8 @@ struct StemGlobalRow: View {
                 Spacer(minLength: 4)
                 if let analyzerOn {
                     AnalyzerToggle(isOn: analyzerOn, color: AnalyzerTarget.mix.color,
-                                   help: analyzerOn ? "Close the mix analyzer" : "Analyze the mix: spectrum + stereo field") {
-                        actions.toggleAnalyzer(.mix)
+                                   help: analyzerOn ? "Close the mix analyzer" : "Analyze the mix: spectrum + stereo field (⇧-click: overlay it on the stems)") { adding in
+                        actions.toggleAnalyzer(.mix, adding)
                     }
                 }
                 MixToggle(letter: "M", isOn: allMuted, color: MocaTheme.Mix.mute, small: false,

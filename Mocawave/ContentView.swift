@@ -861,6 +861,8 @@ struct ContentView: View {
     /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
     @State private var stemsPanelHeight: CGFloat = StemLanesView.panelHeight(state: StemsState.initial, lanes: [])
     @State private var stemsResizeTask: Task<Void, Never>?
+    /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
+    @State private var midiViewer: StemKind?
     private let seekStep: TimeInterval = 5
     private static let controlRowSpacing: CGFloat = 12
     private static let topBarHeight: CGFloat = 22
@@ -1141,16 +1143,20 @@ struct ContentView: View {
         .onAppear {
             installKeyMonitor()
             // A tab restored with the ANALYZER drawer open: listen again.
-            if openDrawers.contains(.analyzer), viewModel.analyzerTarget == nil { viewModel.setAnalyzer(.mix) }
+            if openDrawers.contains(.analyzer), viewModel.analyzerTargets.isEmpty { viewModel.setAnalyzer([.mix]) }
         }
         .onDisappear {
             removeKeyMonitor()
-            viewModel.setAnalyzer(nil)   // another tab is in front: no tap, no timer
+            viewModel.setAnalyzer([])   // another tab is in front: no tap, no timer
         }
         .onChange(of: viewModel.fileName) { newName in
             windowRef?.title = newName
             // A new file means a new audio graph: the ANALYZER drawer follows it.
-            if openDrawers.contains(.analyzer) { viewModel.setAnalyzer(.mix) }
+            if openDrawers.contains(.analyzer) { viewModel.setAnalyzer([.mix]) }
+            midiViewer = nil
+        }
+        .onChange(of: viewModel.midiState) { state in
+            if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
         .onChange(of: camelotSelection) { tab.camelotSelection = $0 }
@@ -1348,15 +1354,17 @@ struct ContentView: View {
                                 return nil
                             }
                         },
-                        toggleAnalyzer: { toggleStemsAnalyzer($0) }
+                        toggleAnalyzer: { toggleStemsAnalyzer($0, adding: $1) },
+                        toggleMidiViewer: { toggleMidiViewer(midiViewer == $0 ? nil : $0) }
                     ),
                     engine: viewModel.engineStart,
                     sections: waveformSections,
                     grid: viewModel.beatGrid,
                     duration: viewModel.duration,
                     midi: viewModel.midiState,
-                    analyzerTarget: viewModel.analyzerTarget,
-                    analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil
+                    analyzerTargets: viewModel.analyzerTargets,
+                    analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil,
+                    midiViewer: midiViewer
                 )
             }
         case .analyzer:
@@ -1367,7 +1375,7 @@ struct ContentView: View {
                     .foregroundColor(.white.opacity(0.42))
                     .lineLimit(1)
             } content: {
-                AnalyzerPanel(target: .mix, feed: viewModel.analyzerFeed,
+                AnalyzerPanel(targets: [.mix], feed: viewModel.analyzerFeed,
                               headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap)
             }
         }
@@ -1377,7 +1385,8 @@ struct ContentView: View {
         StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes,
                                   hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0,
                                   // The mix analyzer of the ANALYZER drawer doesn't belong to the stems panel.
-                                  hasAnalyzer: viewModel.analyzerTarget != nil && !openDrawers.contains(.analyzer))
+                                  hasAnalyzer: (!viewModel.analyzerTargets.isEmpty && !openDrawers.contains(.analyzer))
+                                      || (midiViewer != nil && viewModel.midiState.set != nil))
     }
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
@@ -1398,17 +1407,31 @@ struct ContentView: View {
     }
 
     /// Analyzer panel under the lanes: it slides in together with the drawer and the window growing (no
-    /// wait for the settle delay); switching from one lane to another keeps the height.
-    private func toggleStemsAnalyzer(_ target: AnalyzerTarget) {
-        let opening = viewModel.analyzerTarget == nil
-        let closing = viewModel.analyzerTarget == target
-        guard opening || closing else {
-            viewModel.toggleAnalyzer(target)
-            return
+    /// wait for the settle delay); switching lanes, or adding one to the overlay (⇧-click), keeps the height.
+    private func toggleStemsAnalyzer(_ target: AnalyzerTarget, adding: Bool) {
+        let wasOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
+        changeSlot(wasOpen: wasOpen) {
+            midiViewer = nil
+            viewModel.toggleAnalyzer(target, adding: adding)
         }
+    }
+
+    /// MIDI piano roll in the same slot (the analyzer closes, and the other way round).
+    private func toggleMidiViewer(_ kind: StemKind?) {
+        let wasOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
+        changeSlot(wasOpen: wasOpen) {
+            if kind != nil { viewModel.setAnalyzer([]) }
+            midiViewer = kind
+        }
+    }
+
+    private func changeSlot(wasOpen: Bool, _ change: () -> Void) {
         stemsResizeTask?.cancel()
-        withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
-            viewModel.toggleAnalyzer(target)
+        var opening = !wasOpen
+        withAnimation(wasOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
+            change()
+            let isOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
+            opening = isOpen && !wasOpen
             stemsPanelHeight = targetStemsPanelHeight
         }
         resizeWindowForDrawers(opening: opening)
@@ -1436,9 +1459,10 @@ struct ContentView: View {
         if closing.contains(.stems) { viewModel.setStemMixActive(false) }
         // The analyzer lives in its drawer (mix) or in the stems drawer (lanes, mix): it goes with them.
         if (drawer == .stems && !opening) || closing.contains(.stems) || closing.contains(.analyzer) {
-            viewModel.setAnalyzer(nil)
+            viewModel.setAnalyzer([])
+            midiViewer = nil
         }
-        if drawer == .analyzer { viewModel.setAnalyzer(opening ? .mix : nil) }
+        if drawer == .analyzer { viewModel.setAnalyzer(opening ? [.mix] : []) }
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
