@@ -18,4 +18,9 @@ enum FeatureFlags {
     /// Bar numbers under the stem lanes. Off until the bar grid is calibrated for live / non-electronic
     /// tracks (a constant-tempo grid drifts across bar lines there). `MOCA_BAR_RULER=1` turns it on to test.
     static let barRuler: Bool = ProcessInfo.processInfo.environment["MOCA_BAR_RULER"] == "1"
+
+    /// Live spectrum + stereo field (Modules/FreqAnalyzer): a toggle on each stem lane and on the ALL row
+    /// (mix), and the ANALYZER drawer (A) for the file itself. Offline and local (taps on the player), so on
+    /// by default; `MOCA_FREQ_ANALYZER=0` hides it.
+    static let freqAnalyzer: Bool = ProcessInfo.processInfo.environment["MOCA_FREQ_ANALYZER"] != "0"
 }

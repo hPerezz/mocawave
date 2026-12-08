@@ -1140,12 +1140,17 @@ struct ContentView: View {
         }
         .onAppear {
             installKeyMonitor()
+            // A tab restored with the ANALYZER drawer open: listen again.
+            if openDrawers.contains(.analyzer), viewModel.analyzerTarget == nil { viewModel.setAnalyzer(.mix) }
         }
         .onDisappear {
             removeKeyMonitor()
+            viewModel.setAnalyzer(nil)   // another tab is in front: no tap, no timer
         }
         .onChange(of: viewModel.fileName) { newName in
             windowRef?.title = newName
+            // A new file means a new audio graph: the ANALYZER drawer follows it.
+            if openDrawers.contains(.analyzer) { viewModel.setAnalyzer(.mix) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
         .onChange(of: camelotSelection) { tab.camelotSelection = $0 }
@@ -1342,21 +1347,37 @@ struct ContentView: View {
                                 viewModel.addDebugLog("Stem export failed: \(error.localizedDescription)")
                                 return nil
                             }
-                        }
+                        },
+                        toggleAnalyzer: { viewModel.toggleAnalyzer($0) }
                     ),
                     engine: viewModel.engineStart,
                     sections: waveformSections,
                     grid: viewModel.beatGrid,
                     duration: viewModel.duration,
-                    midi: viewModel.midiState
+                    midi: viewModel.midiState,
+                    analyzerTarget: viewModel.analyzerTarget,
+                    analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil
                 )
+            }
+        case .analyzer:
+            DrawerPanel(drawer: drawer, height: drawer.height(stems: stemsPanelHeight),
+                        titleWidth: Self.stemColumns.leading, onClose: { toggleDrawer(drawer) }) {
+                Text("MIX · what goes to the speakers · per stem: the analyzer toggle on each lane (M)")
+                    .font(.system(size: 8, weight: .medium, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.42))
+                    .lineLimit(1)
+            } content: {
+                AnalyzerPanel(target: .mix, feed: viewModel.analyzerFeed,
+                              headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap)
             }
         }
     }
 
     private var targetStemsPanelHeight: CGFloat {
         StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes,
-                                  hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0)
+                                  hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0,
+                                  // The mix analyzer of the ANALYZER drawer doesn't belong to the stems panel.
+                                  hasAnalyzer: viewModel.analyzerTarget != nil && !openDrawers.contains(.analyzer))
     }
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
@@ -1396,6 +1417,11 @@ struct ContentView: View {
         // The audio follows the mixer: open = stem mix, closed = the file itself.
         if drawer == .stems { viewModel.setStemMixActive(opening) }
         if closing.contains(.stems) { viewModel.setStemMixActive(false) }
+        // The analyzer lives in its drawer (mix) or in the stems drawer (lanes, mix): it goes with them.
+        if (drawer == .stems && !opening) || closing.contains(.stems) || closing.contains(.analyzer) {
+            viewModel.setAnalyzer(nil)
+        }
+        if drawer == .analyzer { viewModel.setAnalyzer(opening ? .mix : nil) }
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
@@ -1572,6 +1598,14 @@ struct ContentView: View {
         let stemsOpen = openDrawers.contains(.stems)
         if flags.isEmpty, event.keyCode == 46, viewModel.stemsState != .unavailable { // 'm'
             toggleDrawer(.stems)
+            return true
+        }
+        if FeatureFlags.freqAnalyzer, flags.isEmpty, event.keyCode == 0 { // 'a': mix analyzer
+            toggleDrawer(.analyzer)
+            return true
+        }
+        if openDrawers.contains(.analyzer), event.keyCode == 53 { // esc
+            toggleDrawer(.analyzer)
             return true
         }
         // 1–6 mute the lanes while the mixer is open (top row digits; nothing else uses them).
