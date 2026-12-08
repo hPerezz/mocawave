@@ -15,10 +15,15 @@ USAGE
   mocawave stems get    <file>... --out DIR [--stems vocals,drums] [--skip-silent] [--force]
                                                                 copy finished stems to DIR/<track>/<stem>.flac
   mocawave engine status | start                                is the agent up · start it (LaunchAgent)
+  mocawave midi make   <file>...                                drums + bass MIDI from the stems (midi agent)
+  mocawave midi status <file>...                                queued | running | ready | needs_stems | unknown
+  mocawave midi get    <file>... --out DIR                      DIR/<track>/: drums.mid, bass.mid, drums_kit/,
+                                                                loops/, bass_samples/, manifest.json
 
 OPTIONS
   --json / --human   output format (default: JSON when piped, a table on a terminal)
   --agent URL        agent address (default $MOCAWAVE_AGENT or \(AgentAPI.defaultBase.absoluteString))
+  --midi-agent URL   midi agent address (default $MOCAWAVE_MIDI_AGENT or \(AgentAPI.defaultMidiBase.absoluteString))
 
 OUTPUT
   JSON: an array with one object per file, in argument order (engine: one object).
@@ -35,6 +40,7 @@ EXAMPLE (20 tracks)
 struct Options {
     var json = isatty(STDOUT_FILENO) == 0
     var agent = ProcessInfo.processInfo.environment["MOCAWAVE_AGENT"].flatMap(URL.init(string:)) ?? AgentAPI.defaultBase
+    var midiAgent = ProcessInfo.processInfo.environment["MOCAWAVE_MIDI_AGENT"].flatMap(URL.init(string:)) ?? AgentAPI.defaultMidiBase
     var model = "roformer"
     var out: String?
     var stems: [String]?
@@ -65,6 +71,9 @@ func parse(_ args: [String]) -> Options {
         switch a {
         case "--json": o.json = true
         case "--human": o.json = false
+        case "--midi-agent":
+            guard let url = URL(string: value(a)), url.scheme != nil else { fail("--midi-agent must be a URL") }
+            o.midiAgent = url
         case "--agent":
             guard let url = URL(string: value(a)), url.scheme != nil else { fail("--agent must be a URL") }
             o.agent = url
@@ -266,6 +275,109 @@ func trackFolder(for path: String, key: String, in out: URL) -> URL {
     return out.appendingPathComponent("\(name) [\(key.prefix(8))]", isDirectory: true)
 }
 
+// MARK: - MIDI
+
+struct MidiReport: Encodable {
+    var path: String
+    var status: String
+    var key: String?
+    var position: Int?
+    var progress: Double?
+    var eta: Double?
+    var stage: String?
+    var error: String?
+    var bpm: Double?
+    var tick0Seconds: Double?
+    var dir: String?
+    var midi: [String: String]?
+    var files: Int?
+
+    init(path: String, _ status: AgentMidiStatus) {
+        self.path = path
+        switch status {
+        case .queued(let key, let position): self.status = "queued"; self.key = key; self.position = position
+        case .running(let key, let p, let eta, let stage):
+            self.status = "running"; self.key = key; progress = p; self.eta = eta; self.stage = stage
+        case .ready(let key, let m):
+            self.status = "ready"; self.key = key; bpm = m.bpm; tick0Seconds = m.tick0Seconds; files = m.files.count
+        case .unknown: self.status = "unknown"
+        case .needsStems: self.status = "needs_stems"; error = "separate the stems first (mocawave stems split)"
+        case .error(let message): self.status = "error"; error = message
+        }
+    }
+
+    init(path: String, error: String) { self.path = path; status = "error"; self.error = error }
+
+    var humanLine: String {
+        let name = (path as NSString).lastPathComponent
+        let detail: String
+        switch status {
+        case "queued": detail = "#\(position ?? 0) in queue"
+        case "running": detail = "\(Int(((progress ?? 0) * 100).rounded(.down)))% \(stage ?? "")" + (eta.map { " · eta \(Int($0))s" } ?? "")
+        case "ready": detail = dir.map { "→ \($0)" } ?? "\(files ?? 0) files · \(Int((bpm ?? 0).rounded())) BPM"
+        case "error", "needs_stems": detail = error ?? ""
+        default: detail = "not made (mocawave midi make)"
+        }
+        return "\(status.padding(toLength: 11, withPad: " ", startingAt: 0)) \(name)  \(detail)"
+    }
+}
+
+func midiQuery(_ o: Options, enqueue: Bool) async -> ExitCode {
+    guard !o.positional.isEmpty else { fail("give one or more audio files") }
+    let client = AgentClient(base: o.agent, midiBase: o.midiAgent)
+    var reports: [MidiReport] = []
+    for arg in o.positional {
+        guard let path = trackPath(arg) else { reports.append(MidiReport(path: arg, error: "file not found")); continue }
+        do {
+            reports.append(MidiReport(path: path, enqueue ? try await client.makeMidi(path: path) : try await client.midiStatus(path: path)))
+        } catch let failure as AgentClient.Failure {
+            if case .offline = failure { fail(failure.description, .offline) }
+            reports.append(MidiReport(path: path, error: failure.description))
+        } catch {
+            reports.append(MidiReport(path: path, error: error.localizedDescription))
+        }
+    }
+    emit(reports, human: { reports.map(\.humanLine).joined(separator: "\n") }, json: o.json)
+    return reports.contains { $0.status == "error" || $0.status == "needs_stems" } && enqueue ? .partial : .ok
+}
+
+func midiGet(_ o: Options) async -> ExitCode {
+    guard !o.positional.isEmpty else { fail("give one or more audio files") }
+    guard let outArg = o.out else { fail("midi get needs --out DIR") }
+    let outDir = URL(fileURLWithPath: (outArg as NSString).expandingTildeInPath).standardizedFileURL
+    let fm = FileManager.default
+    let client = AgentClient(base: o.agent, midiBase: o.midiAgent)
+    var reports: [MidiReport] = []
+    for arg in o.positional {
+        guard let path = trackPath(arg) else { reports.append(MidiReport(path: arg, error: "file not found")); continue }
+        do {
+            let status = try await client.midiStatus(path: path)
+            var report = MidiReport(path: path, status)
+            guard case .ready(let key, let manifest) = status else { reports.append(report); continue }
+            let dir = outDir.appendingPathComponent(((path as NSString).lastPathComponent as NSString).deletingPathExtension, isDirectory: true)
+            for file in manifest.files where !file.name.contains("..") {
+                let dest = dir.appendingPathComponent(file.name)
+                try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let have = (try? fm.attributesOfItem(atPath: dest.path)[.size] as? Int) ?? nil
+                if o.force || have == nil || (file.bytes != nil && have != file.bytes) {
+                    try await client.downloadMidi(key: key, name: file.name, to: dest)
+                }
+            }
+            try StemManifest.encoder.encode(manifest).write(to: dir.appendingPathComponent("manifest.json"))
+            report.dir = dir.path
+            report.midi = Dictionary(uniqueKeysWithValues: manifest.parts.map { ($0.key, dir.appendingPathComponent($0.value.midi).path) })
+            reports.append(report)
+        } catch let failure as AgentClient.Failure {
+            if case .offline = failure { fail(failure.description, .offline) }
+            reports.append(MidiReport(path: path, error: failure.description))
+        } catch {
+            reports.append(MidiReport(path: path, error: error.localizedDescription))
+        }
+    }
+    emit(reports, human: { reports.map(\.humanLine).joined(separator: "\n") }, json: o.json)
+    return reports.allSatisfy { $0.status == "ready" } ? .ok : .partial
+}
+
 struct EngineReport: Encodable {
     var running: Bool
     var agent: String
@@ -333,6 +445,15 @@ case "stems":
     }
 case "engine":
     code = await engine(parse(args))
+case "midi":
+    guard let sub = args.first else { fail("midi takes make, status or get") }
+    let options = parse(Array(args.dropFirst()))
+    switch sub {
+    case "make": code = await midiQuery(options, enqueue: true)
+    case "status": code = await midiQuery(options, enqueue: false)
+    case "get": code = await midiGet(options)
+    default: fail("midi takes make, status or get")
+    }
 case "-h", "--help", "help":
     print(usage); code = .ok
 case "--version":

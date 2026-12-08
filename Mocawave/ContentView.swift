@@ -1335,6 +1335,7 @@ struct ContentView: View {
                         startEngine: { viewModel.startLocalEngine() },
                         muteAll: { viewModel.toggleMuteAllStems() },
                         clearSolo: { viewModel.clearStemSolos() },
+                        makeMidi: { viewModel.makeMidi() },
                         exportFile: { kind in
                             guard let request = viewModel.stemExportRequest(kind) else { return nil }
                             do { return try StemExport.file(for: request) } catch {
@@ -1346,7 +1347,8 @@ struct ContentView: View {
                     engine: viewModel.engineStart,
                     sections: waveformSections,
                     grid: viewModel.beatGrid,
-                    duration: viewModel.duration
+                    duration: viewModel.duration,
+                    midi: viewModel.midiState
                 )
             }
         }

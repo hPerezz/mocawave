@@ -48,6 +48,50 @@ struct StemManifest: Codable, Equatable, Sendable {
     }
 }
 
+/// `manifest.json` of a MIDI result (midi-agent, docs in midi-agent/midi_agent.py): MIDI per part, drum kit
+/// one-shots, top loops and bass samples, on the track's grid (tick 0 = bar 1).
+struct MidiManifest: Codable, Equatable, Sendable {
+    var version: Int
+    var bpm: Double
+    var tick0Seconds: Double
+    var gridConstant: Bool?
+    var source: Source
+    var parts: [String: Part]
+    var files: [File]
+
+    struct Source: Codable, Equatable, Sendable {
+        var path: String?
+        var size: Int?
+    }
+
+    struct Part: Codable, Equatable, Sendable {
+        var midi: String
+        var notes: Int?
+        var method: String?
+    }
+
+    struct File: Codable, Equatable, Sendable {
+        var name: String
+        var kind: String          // midi · one_shot · loop · sample · …
+        var part: String          // drums · bass
+        var bytes: Int?
+    }
+
+    /// The parts a MIDI result covers, as stem names ("drums", "bass").
+    static let parts = ["drums", "bass"]
+}
+
+/// Where one track's MIDI stands on the midi agent.
+enum AgentMidiStatus: Equatable, Sendable {
+    case queued(key: String?, position: Int)
+    case running(key: String?, progress: Double, eta: Double?, stage: String)
+    case ready(key: String, manifest: MidiManifest)
+    case unknown
+    /// The stems agent hasn't separated this file yet (MIDI is made from the stems).
+    case needsStems
+    case error(String)
+}
+
 /// Where one track stands on the agent. Transport problems (agent not running) are the caller's to map.
 enum AgentStemStatus: Equatable, Sendable {
     case queued(key: String?, position: Int)
@@ -69,6 +113,9 @@ struct AgentAPI: Sendable {
     static let silentThresholdDB = -45.0
 
     var base: URL = AgentAPI.defaultBase
+    /// The MIDI agent (a sibling service: drums/bass MIDI, kit and samples from the stems).
+    static let defaultMidiBase = URL(string: "http://127.0.0.1:47322")!
+    var midiBase: URL = AgentAPI.defaultMidiBase
 
     /// `POST /stems {path, model}`: enqueue (or return the cached result / the job already running).
     func separate(path: String, model: String = "roformer") -> URLRequest {
@@ -89,11 +136,30 @@ struct AgentAPI: Sendable {
         URLRequest(url: url("stems/file", ["key": key, "name": name]))
     }
 
+    /// `POST /midi {path}`: make the MIDI (or return it / the job already queued or running).
+    func makeMidi(path: String) -> URLRequest {
+        var request = URLRequest(url: midiBase.appendingPathComponent("midi"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path])
+        return request
+    }
+
+    /// `GET /midi?path=…`: same answer as `makeMidi`, never enqueues.
+    func midiStatus(path: String) -> URLRequest { URLRequest(url: url("midi", ["path": path], base: midiBase)) }
+
+    /// `GET /midi/file?key=…&name=…`: one file listed in that result's manifest.
+    func midiFile(key: String, name: String) -> URLRequest {
+        URLRequest(url: url("midi/file", ["key": key, "name": name], base: midiBase))
+    }
+
+    var midiHealth: URLRequest { URLRequest(url: midiBase.appendingPathComponent("health")) }
+
     /// `GET /health` → `{ok, queue}`.
     var health: URLRequest { URLRequest(url: base.appendingPathComponent("health")) }
 
-    private func url(_ path: String, _ query: KeyValuePairs<String, String>) -> URL {
-        var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+    private func url(_ path: String, _ query: KeyValuePairs<String, String>, base: URL? = nil) -> URL {
+        var components = URLComponents(url: (base ?? self.base).appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         // URLComponents leaves "+" alone, but the agent (Python parse_qs) reads it as a space: "A+B.mp3" would
         // never be found. Encode it.
@@ -117,6 +183,33 @@ struct AgentAPI: Sendable {
     struct Health: Decodable, Sendable {
         var ok: Bool
         var queue: Int?
+    }
+
+    /// Body of a `/midi` answer (200 ready · 202 queued/running · 404 unknown · 409 needs_stems · 400/500 error).
+    static func decodeMidiStatus(_ data: Data) -> AgentMidiStatus {
+        struct Envelope: Decodable {
+            var status: String?
+            var key: String?
+            var position: Int?
+            var progress: Double?
+            var eta: Double?
+            var stage: String?
+            var manifest: MidiManifest?
+            var error: String?
+        }
+        guard let e = try? StemManifest.decoder.decode(Envelope.self, from: data) else {
+            return .error("unreadable response")
+        }
+        switch e.status {
+        case "ready":
+            guard let key = e.key, let manifest = e.manifest else { return .error("empty response") }
+            return .ready(key: key, manifest: manifest)
+        case "queued": return .queued(key: e.key, position: e.position ?? 1)
+        case "running": return .running(key: e.key, progress: e.progress ?? 0, eta: e.eta, stage: e.stage ?? "working")
+        case "unknown": return .unknown
+        case "needs_stems": return .needsStems
+        default: return .error(e.error ?? e.status ?? "unexpected response")
+        }
     }
 
     /// Body of a `/stems` answer (any HTTP code: 200 ready · 202 queued/running · 404 unknown · 400/500 error).

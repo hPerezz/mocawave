@@ -49,6 +49,9 @@ final class AudioPlayerViewModel: ObservableObject {
     private var engineTask: Task<Void, Never>?
     private var engineAutoStartURL: URL?
     private var stemsTask: Task<Void, Never>?
+    /// MIDI from the stems (drums + bass), made by the local midi agent (dev builds).
+    @Published private(set) var midiState: MidiState = FeatureFlags.trackInfo ? .idle : .unavailable
+    private var midiTask: Task<Void, Never>?
     /// True for `dropMomentDuration` after the playhead crosses a confident drop: the mascot's "CO2" moment.
     @Published private(set) var isDropMoment = false
     static let dropMomentDuration: TimeInterval = 2.5   // about one CO2 burst
@@ -1278,6 +1281,9 @@ final class AudioPlayerViewModel: ObservableObject {
         stemsModelName = nil
         stemsState = StemsState.initial
         // The mix mode follows the drawer, which may stay open across tracks.
+        midiTask?.cancel()
+        midiTask = nil
+        midiState = FeatureFlags.trackInfo ? .idle : .unavailable
     }
 
     /// Cached stems come up by themselves (no agent, no network). On a cache miss, dev builds quietly ask the
@@ -1318,7 +1324,54 @@ final class AudioPlayerViewModel: ObservableObject {
         stemLanes = set.files.map { StemLane(kind: $0.kind, peaks: peaks[$0.kind] ?? [], rmsDb: $0.rmsDb) }
         stemsState = .ready
         addDebugLog("Stems: \(set.files.count) from \(set.manifest.modelName), aligned by \(offset) frames")
+        loadExistingMidi(for: url)
         if isStemMixActive, isPlaying { restartForMixChange() }
+    }
+
+    // MARK: MIDI
+
+    /// Already made for this file (installed in ~/Music/Mocawave/MIDI, or ready on the midi agent: GET only)?
+    private func loadExistingMidi(for url: URL) {
+        guard FeatureFlags.trackInfo else { return }
+        let path = agentURL(url).path
+        midiTask?.cancel()
+        midiTask = Task { [weak self] in
+            let set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
+                await self?.applyMidiProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            self.midiState = set.map { .ready($0) } ?? .idle
+        }
+    }
+
+    /// Make the drums + bass MIDI for the open track (needs its stems). Progress lands in `midiState`.
+    func makeMidi() {
+        guard FeatureFlags.trackInfo, let url = currentURL, !midiState.isWorking else { return }
+        let path = agentURL(url).path
+        midiTask?.cancel()
+        midiState = .queued(position: 0)
+        midiTask = Task { [weak self] in
+            let result = await MidiClient.shared.make(sourcePath: path) { [weak self] state in
+                await self?.applyMidiProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            switch result {
+            case .success(let set):
+                self.midiState = .ready(set)
+                self.addDebugLog("MIDI: \(set.manifest.files.count) files in \(set.directory.path)")
+            case .failure(.offline): self.midiState = .offline
+            case .failure(.needsStems): self.midiState = .needsStems
+            case .failure(.cancelled): self.midiState = .idle
+            case .failure(let error):
+                self.midiState = .failed(error.message)
+                self.addDebugLog("MIDI failed: \(error.message)")
+            }
+        }
+    }
+
+    private func applyMidiProgress(_ state: MidiState, for url: URL) {
+        guard currentURL == url, midiTask?.isCancelled == false else { return }
+        midiState = state
     }
 
     /// Separate the open track with the local agent (dev builds). Progress lands in `stemsState`.

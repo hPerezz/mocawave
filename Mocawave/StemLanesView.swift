@@ -23,6 +23,8 @@ struct StemLaneActions {
     var startEngine: () -> Void = {}
     var muteAll: () -> Void = {}
     var clearSolo: () -> Void = {}
+    /// Make the drums + bass MIDI (midi agent).
+    var makeMidi: () -> Void = {}
     /// The stem as a WAV for a DAW (exported on first use); nil if it can't be made.
     var exportFile: (StemKind) -> URL? = { _ in nil }
 }
@@ -110,6 +112,8 @@ struct StemLanesView: View {
     /// Bar grid for the ruler under the lanes (bar numbers live here, not on the main waveform).
     var grid: BeatGrid? = nil
     var duration: Double = 0
+    /// MIDI from the drums / bass stems (chip on those lanes).
+    var midi: MidiState = .unavailable
 
     static let rulerHeight: CGFloat = 14
 
@@ -119,8 +123,10 @@ struct StemLanesView: View {
 
     init(state: StemsState, lanes: [StemLane], progress: Double, hasTrack: Bool, columns: StemLaneColumns,
          actions: StemLaneActions = StemLaneActions(), engine: EngineStartState = .idle,
-         sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0) {
+         sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0,
+         midi: MidiState = .unavailable) {
         self.engine = engine
+        self.midi = midi
         self.sections = sections
         self.grid = grid
         self.duration = duration
@@ -175,7 +181,7 @@ struct StemLanesView: View {
                               columns: columns, actions: actions)
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
                     StemLaneRow(lane: lane, index: index, anySolo: anySolo, isRevealed: index < revealed,
-                                progress: progress, columns: columns, actions: actions)
+                                progress: progress, columns: columns, actions: actions, midi: midi)
                 }
                 if FeatureFlags.barRuler, let grid, duration > 0 {
                     // Bar numbers under the lanes, on the lanes' time axis (same columns as the waveforms).
@@ -562,6 +568,7 @@ struct StemLaneRow: View {
     let progress: Double
     let columns: StemLaneColumns
     let actions: StemLaneActions
+    var midi: MidiState = .unavailable
 
     private var isAudible: Bool { lane.gain(anySolo: anySolo) > 0 }
     private var collapsed: Bool { lane.isNearlySilent }
@@ -597,6 +604,9 @@ struct StemLaneRow: View {
                 HStack(spacing: 4) {
                     dragHandle(small: false)
                     Spacer(minLength: 4)
+                    if midi != .unavailable, MidiState.supports(lane.kind) {
+                        MidiChip(kind: lane.kind, state: midi, onMake: actions.makeMidi)
+                    }
                     toggles(small: false)
                 }
                 HStack(spacing: 6) {
