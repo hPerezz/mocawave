@@ -38,10 +38,22 @@ struct TrackCamelot: Equatable {
     }
 }
 
+extension TrackCamelot {
+    /// The same analysis with the playback transposed by `semitones`.
+    func transposed(semitones: Int) -> TrackCamelot {
+        guard semitones != 0 else { return self }
+        return TrackCamelot(primary: primary?.transposed(semitones: semitones),
+                            runnerUp: runnerUp?.transposed(semitones: semitones),
+                            isUncertain: isUncertain, uncertaintyNote: uncertaintyNote)
+    }
+}
+
 /// Two-ring Camelot wheel. Clicking a slice repaints every other slice by how well it mixes from it.
 struct CamelotWheelView: View {
     let track: TrackCamelot
     @Binding var selection: CamelotKey?
+    /// Playback transposition in semitones: `track` is already shifted; this only labels it ("TRACK +2").
+    var semitones: Int = 0
 
     @State private var appeared = false
     @State private var litKeys: Set<CamelotKey> = []
@@ -53,8 +65,9 @@ struct CamelotWheelView: View {
     private let sidePanelWidth: CGFloat = 400
 
     /// `revealed: true` starts in the final state (no entry animation): for previews and snapshot tests.
-    init(track: TrackCamelot, selection: Binding<CamelotKey?>, revealed: Bool = false) {
+    init(track: TrackCamelot, selection: Binding<CamelotKey?>, semitones: Int = 0, revealed: Bool = false) {
         self.track = track
+        self.semitones = semitones
         _selection = selection
         _appeared = State(initialValue: revealed)
         _litAll = State(initialValue: revealed)
@@ -191,7 +204,10 @@ struct CamelotWheelView: View {
 
     private var centerCaption: String {
         guard let selection else { return "PICK A KEY" }
-        if selection == track.primary { return track.isUncertain ? "BEST GUESS" : "TRACK" }
+        if selection == track.primary {
+            let base = track.isUncertain ? "BEST GUESS" : "TRACK"
+            return semitones == 0 ? base : "\(base) \(TransposeControl.label(semitones))"
+        }
         return "SELECTED"
     }
 

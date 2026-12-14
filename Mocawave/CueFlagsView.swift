@@ -234,6 +234,9 @@ struct CueInfoLabel: View {
         HStack(spacing: 4) {
             Text(cue.kind.title.uppercased())
                 .foregroundColor(cue.kind.color)
+            if let label = cue.label, !label.isEmpty {
+                Text("· \(label)")
+            }
             if let grid {
                 Text("· bar \(grid.displayBar(at: time))")
             }

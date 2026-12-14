@@ -62,28 +62,69 @@ struct Cue: Codable, Identifiable, Equatable, Sendable {
     var confidence: Float
     /// Placed or moved by the user. Manual cues always count as confident.
     var isManual: Bool = false
+    /// Why the marker is there ("vocals in", "harmony change"…), shown on hover. Optional: older cues have none.
+    var label: String? = nil
 
     static let suggestionThreshold: Float = 0.5
     var isSuggestion: Bool { !isManual && confidence < Self.suggestionThreshold }
 }
 
-/// Constant-tempo grid fitted over the whole track (electronic music is effectively fixed-tempo).
+/// Bar grid. Constant tempo (`bpm` + one `downbeat`) as fitted over the whole track — electronic music is
+/// effectively fixed-tempo — or, when `downbeats` is set, the real bar lines of a track whose tempo moves (a live
+/// band): bar i starts at `downbeats[i]`, and the grid extends past both ends at the bar period.
 struct BeatGrid: Codable, Equatable, Sendable {
     var bpm: Double
     /// Time of a downbeat (beat 1 of a bar); any bar can be reached from it.
     var downbeat: Double
     var beatsPerBar: Int = 4
+    /// Real bar lines in seconds, ascending, the first one being bar 1 (first downbeat at or after 0 s).
+    /// nil = constant tempo. Optional so older caches decode unchanged.
+    var downbeats: [Double]? = nil
 
     var beatPeriod: Double { 60 / bpm }
     var barPeriod: Double { beatPeriod * Double(beatsPerBar) }
 
-    func time(ofBar bar: Int) -> Double { downbeat + Double(bar) * barPeriod }
-    func bar(at time: Double) -> Int { Int(((time - downbeat) / barPeriod).rounded(.down)) }
-    func nearestBarTime(to time: Double) -> Double { self.time(ofBar: Int(((time - downbeat) / barPeriod).rounded())) }
+    /// Start of grid bar `bar` (an index: 0 = `downbeat`, or `downbeats[0]` with a tempo map).
+    func time(ofBar bar: Int) -> Double {
+        guard let map = downbeats, let first = map.first, let last = map.last else {
+            return downbeat + Double(bar) * barPeriod
+        }
+        if bar < 0 { return first + Double(bar) * barPeriod }
+        if bar >= map.count { return last + Double(bar - map.count + 1) * barPeriod }
+        return map[bar]
+    }
+
+    /// Index of the grid bar containing `time` (same numbering as `time(ofBar:)`).
+    func bar(at time: Double) -> Int {
+        guard let map = downbeats, let first = map.first, let last = map.last else {
+            return Int(((time - downbeat) / barPeriod).rounded(.down))
+        }
+        if time < first { return Int(((time - first) / barPeriod).rounded(.down)) }
+        if time >= last { return map.count - 1 + Int(((time - last) / barPeriod).rounded(.down)) }
+        var lo = 0, hi = map.count - 1                    // last index with map[i] <= time
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2
+            if map[mid] <= time { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
+    }
+
+    func nearestBarTime(to time: Double) -> Double {
+        let b = bar(at: time)
+        let start = self.time(ofBar: b), next = self.time(ofBar: b + 1)
+        return time - start <= next - time ? start : next
+    }
+
     /// 1-based bar number as DJs count it (bar 1 starts at the first downbeat at or after 0 s).
     func displayBar(at time: Double) -> Int {
+        if downbeats?.isEmpty == false { return bar(at: time + 0.001) + 1 }
         let firstBar = Int((-downbeat / barPeriod).rounded(.up))
         return bar(at: time + 0.001) - firstBar + 1
+    }
+
+    /// Grid index of bar 1.
+    var firstDisplayBarIndex: Int {
+        downbeats?.isEmpty == false ? 0 : Int((-downbeat / barPeriod).rounded(.up))
     }
 }
 

@@ -4,6 +4,8 @@ import SwiftUI
 enum InspectorDrawer: String, CaseIterable, Identifiable {
     case stems
     case camelot
+    /// Spectrum + stereo field of the mix (Modules/FreqAnalyzer); per-stem analysis lives in the stems drawer.
+    case analyzer
 
     var id: String { rawValue }
 
@@ -11,6 +13,7 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
         switch self {
         case .stems: return "STEMS"
         case .camelot: return "CAMELOT"
+        case .analyzer: return "ANALYZER"
         }
     }
 
@@ -18,6 +21,7 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
         switch self {
         case .stems: return "M"
         case .camelot: return "K"
+        case .analyzer: return "A"
         }
     }
 
@@ -27,6 +31,7 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
         switch self {
         case .stems: return stems
         case .camelot: return 276
+        case .analyzer: return Self.chromeHeight + AnalyzerPanel.height
         }
     }
 

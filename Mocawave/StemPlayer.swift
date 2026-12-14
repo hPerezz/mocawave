@@ -15,6 +15,9 @@ final class StemPlayer {
 
     var isAttached: Bool { !nodes.isEmpty }
 
+    /// The stem's player node (pre-fader: the analyzer taps it, so a muted stem can still be read).
+    func node(for kind: StemKind) -> AVAudioPlayerNode? { nodes[kind] }
+
     /// Attaches one node per stem. Returns false (and attaches nothing) if a file can't be opened.
     @discardableResult
     func attach(_ set: StemSet, to engine: AVAudioEngine, offsetFrames: Int = 0) -> Bool {
