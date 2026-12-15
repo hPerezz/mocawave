@@ -859,7 +859,25 @@ struct ContentView: View {
     @State private var camelotSelection: CamelotKey?
     /// Applied stems panel height: follows the content (state, collapsed lanes) a beat later, together with
     /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
-    @State private var stemsPanelHeight: CGFloat = StemLanesView.panelHeight(state: StemsState.initial, lanes: [])
+    @State private var stemsLayout: StemsLayout
+    private var stemsPanelHeight: CGFloat { stemsLayout.height }
+    private var usesCompactTransport: Bool { openDrawers.contains(.stems) && stemsLayout.compact }
+    private static let compactRowHeight: CGFloat = 40
+    private var stripHeight: CGFloat {
+        usesCompactTransport ? Self.titleBarInset + Self.topBarHeight + MocaSpace.s + Self.compactRowHeight + MocaSpace.xs
+                             : Self.windowContentHeight
+    }
+
+    // Apply the transport and the lanes together, including a cached tab's first layout.
+    private struct StemsLayout: Equatable {
+        let height: CGFloat
+        let compact: Bool
+
+        init(state: StemsState, lanes: [StemLane], hasGrid: Bool, hasAnalyzer: Bool = false) {
+            compact = state == .ready && !lanes.isEmpty
+            height = StemLanesView.panelHeight(state: state, lanes: lanes, hasGrid: hasGrid, hasAnalyzer: hasAnalyzer)
+        }
+    }
     @State private var stemsResizeTask: Task<Void, Never>?
     /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
     @State private var midiViewer: StemKind?
@@ -893,17 +911,15 @@ struct ContentView: View {
         // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
         _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
         _camelotSelection = State(initialValue: tab.camelotSelection)
-        _stemsPanelHeight = State(initialValue: StemLanesView.panelHeight(state: tab.viewModel.stemsState,
-                                                                         lanes: tab.viewModel.stemLanes))
+        _stemsLayout = State(initialValue: StemsLayout(
+            state: tab.viewModel.stemsState, lanes: tab.viewModel.stemLanes,
+            hasGrid: FeatureFlags.barRuler && tab.viewModel.beatGrid != nil && tab.viewModel.duration > 0
+        ))
     }
 
-    var body: some View {
+    private var mixControls: some View {
         let isSleepMode = viewModel.duration > 0 && !viewModel.isPlaying
-
-        VStack(spacing: 0) {
-        VStack(alignment: .leading, spacing: 8) {
-            topBar
-
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: Self.controlRowSpacing) {
                 PlayPauseButton(isPlaying: viewModel.isPlaying, isDisabled: viewModel.duration == 0) {
                     viewModel.togglePlay()
@@ -1103,10 +1119,22 @@ struct ContentView: View {
             }
 
         }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: MocaSpace.s) {
+            topBar
+            if usesCompactTransport {
+                compactTransport
+            } else {
+                mixControls
+            }
+        }
         // Anchored under the title bar with a bottom margin equal to the side margins (the content used to be
         // centred, leaving a double gap under the footer).
         .padding(.top, Self.titleBarInset)
-        .frame(height: Self.windowContentHeight, alignment: .top)
+        .frame(height: stripHeight, alignment: .top)
         // The strip never inherits the drawer's spring: without this the waveform bars re-laid out with
         // the drawer animation every time the Camelot opened or closed.
         .transaction { $0.animation = nil }
@@ -1169,8 +1197,8 @@ struct ContentView: View {
                 camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).transposed(semitones: semitones).primary
             }
         }
-        .onChange(of: targetStemsPanelHeight) { height in
-            scheduleStemsResize(to: height)
+        .onChange(of: targetStemsLayout) { layout in
+            scheduleStemsResize(to: layout)
         }
         .fileImporter(
             isPresented: $isImportingAudio,
@@ -1181,6 +1209,60 @@ struct ContentView: View {
         .sheet(isPresented: $showDebugWindow) {
             DebugWindow(viewModel: viewModel)
         }
+    }
+
+    private var compactTransport: some View {
+        HStack(spacing: MocaSpace.m) {
+            HStack(spacing: MocaSpace.xs) {
+                Button { viewModel.jumpToCue(forward: false) } label: {
+                    Image(systemName: "backward.end.fill").frame(width: 28, height: 32)
+                }
+                .disabled(!viewModel.cues.contains { $0.time < viewModel.currentTime - 0.6 })
+                .accessibilityLabel("Previous marker")
+                .help("Previous marker")
+                Button { viewModel.togglePlay() } label: {
+                    Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.black)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.white))
+                }
+                .disabled(viewModel.duration == 0)
+                .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
+                Button { viewModel.jumpToCue(forward: true) } label: {
+                    Image(systemName: "forward.end.fill").frame(width: 28, height: 32)
+                }
+                .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
+                .accessibilityLabel("Next marker")
+                .help("Next marker")
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: MocaSpace.xs) {
+                Text(viewModel.formattedCurrentTime)
+                Text("/ " + viewModel.formattedDuration).foregroundColor(.secondary)
+            }
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+
+            TopBarDividerView().frame(height: 24)
+            if let message = viewModel.errorMessage {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).lineLimit(1).truncationMode(.middle).help(message)
+            } else if FeatureFlags.trackInfo {
+                TrackInfoFooter(state: viewModel.trackInfo, onRetry: { viewModel.retryTrackInfo() },
+                                engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
+            }
+            Spacer(minLength: 0)
+            VolumeFaceView(expression: viewModel.isDropMoment ? 1 : viewModel.faceExpression,
+                           isDisabled: false, isSleeping: !viewModel.isPlaying, isAngry: false,
+                           isDropping: viewModel.isDropMoment)
+                .frame(width: VolumeFaceView.preferredWidth, height: VolumeFaceView.preferredHeight)
+        }
+        .padding(.horizontal, MocaSpace.s)
+        .frame(height: Self.compactRowHeight)
+        .background(RoundedRectangle(cornerRadius: MocaTheme.panelRadius).fill(MocaTheme.barBackground))
     }
 
     private var topBar: some View {
@@ -1201,11 +1283,17 @@ struct ContentView: View {
             TopBarDividerView()
             TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel))
             TopBarDividerView()
-            TopBarWaveformToggleCell(
-                isOn: viewModel.showColoredWaveform,
-                action: { viewModel.toggleColoredWaveform() }
-            )
-            .frame(minWidth: 103)
+            if usesCompactTransport {
+                let bar = viewModel.beatGrid?.displayBar(at: viewModel.currentTime) ?? 0
+                TopBarValueCell(title: "BAR", value: bar > 0 ? String(bar) : "–")
+                    .frame(minWidth: 103)
+            } else {
+                TopBarWaveformToggleCell(
+                    isOn: viewModel.showColoredWaveform,
+                    action: { viewModel.toggleColoredWaveform() }
+                )
+                .frame(minWidth: 103)
+            }
             TopBarDividerView()
             TopBarValueCell(title: "BPM", value: bpmDisplayText(viewModel: viewModel))
                 .frame(width: 68)
@@ -1304,7 +1392,7 @@ struct ContentView: View {
     }
 
     private var currentContentHeight: CGFloat {
-        Self.windowContentHeight + InspectorDrawer.extraHeight(for: orderedOpenDrawers, stemsHeight: stemsPanelHeight)
+        stripHeight + InspectorDrawer.extraHeight(for: orderedOpenDrawers, stemsHeight: stemsPanelHeight)
     }
 
     @ViewBuilder
@@ -1381,8 +1469,8 @@ struct ContentView: View {
         }
     }
 
-    private var targetStemsPanelHeight: CGFloat {
-        StemLanesView.panelHeight(state: viewModel.stemsState, lanes: viewModel.stemLanes,
+    private var targetStemsLayout: StemsLayout {
+        StemsLayout(state: viewModel.stemsState, lanes: viewModel.stemLanes,
                                   hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0,
                                   // The mix analyzer of the ANALYZER drawer doesn't belong to the stems panel.
                                   hasAnalyzer: (!viewModel.analyzerTargets.isEmpty && !openDrawers.contains(.analyzer))
@@ -1391,17 +1479,17 @@ struct ContentView: View {
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
     /// settle, panel and window together, top edge fixed like every drawer.
-    private func scheduleStemsResize(to height: CGFloat) {
+    private func scheduleStemsResize(to layout: StemsLayout) {
         stemsResizeTask?.cancel()
         guard openDrawers.contains(.stems) else {
-            stemsPanelHeight = height
+            stemsLayout = layout
             return
         }
         stemsResizeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
-            guard !Task.isCancelled, openDrawers.contains(.stems), stemsPanelHeight != height else { return }
-            let growing = height > stemsPanelHeight
-            withAnimation(growing ? MocaMotion.drawerIn : MocaMotion.drawerOut) { stemsPanelHeight = height }
+            guard !Task.isCancelled, openDrawers.contains(.stems), stemsLayout != layout else { return }
+            let growing = layout.height > stemsPanelHeight
+            withAnimation(growing ? MocaMotion.drawerIn : MocaMotion.drawerOut) { stemsLayout = layout }
             resizeWindowForDrawers(opening: growing)
         }
     }
@@ -1432,7 +1520,7 @@ struct ContentView: View {
             change()
             let isOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
             opening = isOpen && !wasOpen
-            stemsPanelHeight = targetStemsPanelHeight
+            stemsLayout = targetStemsLayout
         }
         resizeWindowForDrawers(opening: opening)
     }
@@ -1445,7 +1533,7 @@ struct ContentView: View {
         }
         if drawer == .stems {
             stemsResizeTask?.cancel()
-            if opening { stemsPanelHeight = targetStemsPanelHeight }
+            if opening { stemsLayout = targetStemsLayout }
         }
         // One drawer at a time: opening one closes the other (the window keeps the height of the one shown).
         let closing = opening ? openDrawers.subtracting([drawer]) : []

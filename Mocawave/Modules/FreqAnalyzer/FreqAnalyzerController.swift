@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 /// What the analyzer listens to: the whole mix (what goes to the speakers) or one stem (pre-fader, so a
@@ -31,6 +32,9 @@ struct AnalyzerLayer: Equatable, Sendable {
 /// The frames, published on the main queue. Only the analyzer views observe it, so 30 frames a second
 /// never redraw the rest of the window.
 final class AnalyzerFeed: ObservableObject {
+    // See StemPlayer for the isolated deinit back-deployment workaround.
+    nonisolated deinit {}
+
     /// One layer per analyzed source, in the order they were added (drawn back to front).
     @Published fileprivate(set) var layers: [AnalyzerLayer] = []
     /// Bumped on every change of sources, so frames still in flight from a removed source are dropped.
@@ -49,6 +53,9 @@ final class AnalyzerFeed: ObservableObject {
 /// is zero: no tap and no timer when off, and nothing published once the sources have decayed to silence.
 @MainActor
 final class FreqAnalyzerController {
+    // See StemPlayer for the isolated deinit back-deployment workaround.
+    nonisolated deinit {}
+
     static let framesPerSecond = 30.0
 
     let feed = AnalyzerFeed()

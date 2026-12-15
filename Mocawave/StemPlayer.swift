@@ -7,6 +7,10 @@ import AVFoundation
 /// nodes, main included, start on the same host time, so they never drift (same device clock).
 @MainActor
 final class StemPlayer {
+    // No custom cleanup. Avoid the back-deployed isolated deinit trampoline
+    // that aborts when a player is released on older macOS runtimes.
+    nonisolated deinit {}
+
     private weak var engine: AVAudioEngine?
     private var nodes: [StemKind: AVAudioPlayerNode] = [:]
     private var files: [StemKind: AVAudioFile] = [:]

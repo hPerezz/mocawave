@@ -92,9 +92,11 @@ final class StemTests: XCTestCase {
     func testPanelHeightFollowsLanes() {
         let lanes = StemKind.allCases.map { StemLane(kind: $0, peaks: [], rmsDb: $0 == .guitar ? -64.5 : -20) }
         let ready = StemLanesView.contentHeight(state: .ready, lanes: lanes)
-        XCTAssertEqual(ready, 5 * StemLaneMetrics.laneHeight + StemLaneMetrics.collapsedHeight + 5 * StemLaneMetrics.spacing)
+        let global = StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
+        let rows = 5 * StemLaneMetrics.laneHeight + StemLaneMetrics.collapsedHeight + 5 * StemLaneMetrics.spacing
+        XCTAssertEqual(ready, global + rows)
         let working = StemLanesView.contentHeight(state: .separating(progress: 0.5, eta: nil, stage: "separating"), lanes: [])
-        XCTAssertGreaterThan(working, ready)
+        XCTAssertEqual(working, 6 * StemLaneMetrics.laneHeight + 5 * StemLaneMetrics.spacing)
         XCTAssertEqual(StemLanesView.contentHeight(state: .idle, lanes: []), StemLaneMetrics.messageHeight)
         XCTAssertEqual(InspectorDrawer.allCases.first, .stems)                         // stacks above Camelot
         XCTAssertEqual(InspectorDrawer.extraHeight(for: [.stems], stemsHeight: 100), 100 + InspectorDrawer.bottomInset)
@@ -147,7 +149,7 @@ final class StemTests: XCTestCase {
         XCTAssertEqual(installed.files.map(\.kind), [.vocals, .drums])     // lane order, not manifest order
         let cached = await store.cached(for: source)
         XCTAssertEqual(cached, installed)
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: store.root.path).filter { $0.hasPrefix(".staging") }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: await store.root.path).filter { $0.hasPrefix(".staging") }
         XCTAssertEqual(leftovers, [])
 
         let peaks = await store.peaks(for: installed)

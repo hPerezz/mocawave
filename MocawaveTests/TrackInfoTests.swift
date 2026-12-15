@@ -1,6 +1,16 @@
 import XCTest
 @testable import Mocawave
 
+// Simulate an absent agent even in sandboxed builds without network access.
+private final class RefusedConnection: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+    }
+    override func stopLoading() {}
+}
+
 final class TrackInfoTests: XCTestCase {
     /// Real response from the dj-stack agent for "Rafael Cerato - Distain" (mood/why trimmed).
     static let distain = #"""
@@ -53,7 +63,11 @@ final class TrackInfoTests: XCTestCase {
     }
 
     func testOfflineWhenNoAgentListens() async {
-        let client = TrackInfoClient(base: URL(string: "http://127.0.0.1:9")!)   // discard port: nothing listens
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [RefusedConnection.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = TrackInfoClient(session: session)
         let state = await client.fetch(URL(fileURLWithPath: "/tmp/x.mp3")) { _ in }
         XCTAssertEqual(state, .offline)
     }

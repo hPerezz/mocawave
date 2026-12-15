@@ -114,12 +114,16 @@ actor TrackInfoClient {
         return d
     }()
 
-    init(base: URL = URL(string: "http://127.0.0.1:47321")!) {
+    init(base: URL = URL(string: "http://127.0.0.1:47321")!, session: URLSession? = nil) {
         self.base = base
+        if let session {
+            self.session = session
+            return
+        }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.waitsForConnectivity = false
-        session = URLSession(configuration: config)
+        self.session = URLSession(configuration: config)
     }
 
     /// Asks for `url`'s info, reporting progress, until ready / offline / failed (or the task is cancelled).
