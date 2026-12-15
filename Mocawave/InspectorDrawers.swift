@@ -3,22 +3,17 @@ import SwiftUI
 /// Panels that open below the player strip. Order of `allCases` = stacking order.
 enum InspectorDrawer: String, CaseIterable, Identifiable {
     case stems
-    /// Spectrum + stereo field of the mix (Modules/FreqAnalyzer); per-stem analysis lives in the stems drawer.
-    case analyzer
-
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .stems: return "STEMS"
-        case .analyzer: return "ANALYZER"
         }
     }
 
     var shortcutHint: String {
         switch self {
         case .stems: return "M"
-        case .analyzer: return "A"
         }
     }
 
@@ -27,7 +22,6 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
     func height(stems: CGFloat) -> CGFloat {
         switch self {
         case .stems: return stems
-        case .analyzer: return Self.chromeHeight + AnalyzerPanel.height
         }
     }
 
@@ -238,5 +232,65 @@ struct TopBarStemsCell: View {
             if let p = state.displayProgress { return "\(state.stageLabel), \(Int(p * 100)) percent" }
             return state.isWorking ? state.stageLabel : "Not separated"
         }
+    }
+}
+
+enum InspectorSize {
+    static func fit(_ proposed: CGFloat, available: CGFloat) -> CGFloat {
+        min(max(0, available), max(available < 156 ? 88 : 156, proposed))
+    }
+}
+
+struct FloatingInspector<Panel: View>: View {
+    let available: CGFloat
+    let title: String
+    let close: () -> Void
+    @ViewBuilder var panel: (CGFloat) -> Panel
+    @AppStorage("stemInspectorHeight") private var large = 184.0
+    @AppStorage("mixInspectorHeight") private var small = 116.0
+    @State private var origin: CGFloat?
+    @State private var dragging: CGFloat?
+
+    var body: some View {
+        let compact = available < 156
+        let height = InspectorSize.fit(dragging ?? (compact ? small : large), available: available)
+        VStack(spacing: 0) {
+            ZStack {
+                Capsule().fill(Color.white.opacity(0.36)).frame(width: 42, height: 4)
+                Text(title).font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    if origin == nil { origin = height }
+                    dragging = InspectorSize.fit((origin ?? height) - value.translation.height, available: available)
+                }
+                .onEnded { _ in
+                    if compact { small = dragging ?? height } else { large = dragging ?? height }
+                    origin = nil
+                    dragging = nil
+                })
+            .accessibilityLabel("Inspector height")
+            .accessibilityAdjustableAction { direction in
+                let next = InspectorSize.fit(height + (direction == .increment ? 12 : -12), available: available)
+                if compact { small = next } else { large = next }
+            }
+            .overlay(alignment: .trailing) {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Close (Esc)")
+            }
+            panel(max(0, height - 32)).clipped()
+        }
+        .padding(.horizontal, 26).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(Color(white: 0.115))
+        .contentShape(Rectangle())
+        .overlay(alignment: .top) { Rectangle().fill(MocaTheme.chromeHairline).frame(height: 1) }
+        .shadow(color: .black.opacity(0.45), radius: 12, y: -4)
     }
 }

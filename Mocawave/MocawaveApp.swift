@@ -80,6 +80,20 @@ struct MocawaveApp: App {
     var body: some Scene {
         // No SwiftUI-managed windows (see AppDelegate); this scene only carries the menu commands.
         Settings { EmptyView() }
-            .commands { TabCommands(store: TabStore.shared) }
+            .commands {
+                TabCommands(store: TabStore.shared)
+                CommandGroup(replacing: .appInfo) {
+                    Button("About Mocawave") {
+                        let credit = NSAttributedString(string: "@PEREZDJJ", attributes: [
+                            .link: URL(string: "https://instagram.com/perezdjj")!
+                        ])
+                        var version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+                        #if MOCA_LIVE_DEV
+                        version += " DEV"
+                        #endif
+                        NSApp.orderFrontStandardAboutPanel(options: [.credits: credit, .applicationVersion: version])
+                    }
+                }
+            }
     }
 }

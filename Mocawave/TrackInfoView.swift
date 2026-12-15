@@ -4,7 +4,7 @@ import SwiftUI
 /// Footer line under the waveform. The header says what is *measured in the file* (level, peak, real quality,
 /// BPM, key); the footer says *what the track is* (genre, energy, year, label, and which sources say so), in the
 /// same visual language as the header cells: icon + value, monospaced 10 pt semibold, a meter like LUFS/dB.
-/// Click a source icon for a small dropdown with what it said (✓ = agrees with the consensus).
+/// Click the sources icon for a list with what it said (✓ = agrees with the consensus).
 struct TrackInfoFooter: View {
     let state: TrackInfoState
     let onRetry: () -> Void
@@ -44,7 +44,7 @@ struct TrackInfoFooter: View {
         .animation(MocaMotion.state, value: state)
     }
 
-    /// [genre · energy] ……… [sources] │ ℗ year label
+    /// [genre · energy] ……… [sources] │ label · year
     /// Left = what the track is; right, flush with the waveform's right edge = who says so and the release
     /// credit, separated by the same thin divider the header uses.
     @ViewBuilder
@@ -57,17 +57,7 @@ struct TrackInfoFooter: View {
         }
         Spacer(minLength: MocaSpace.m)
         HStack(spacing: MocaSpace.s) {
-            HStack(spacing: MocaSpace.xxs) {
-                ForEach(info.sources) { source in
-                    SourceIconButton(source: source,
-                                     agrees: info.labels.style?.agree.contains(source.name) ?? false,
-                                     beatportURL: source.name == "Beatport" ? info.labels.beatportUrl.flatMap(URL.init(string:)) : nil)
-                }
-            }
-            .padding(.horizontal, MocaSpace.xxs)
-            .background(Capsule().fill(Color.white.opacity(0.05)))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Sources")
+            if !info.storeSources.isEmpty { SourcesButton(info: info) }
             if info.storesOffline == true {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 9, weight: .semibold))
@@ -75,25 +65,19 @@ struct TrackInfoFooter: View {
                     .help("No internet: showing our own analysis only. Store labels load when you're back online.")
                     .accessibilityLabel("Stores offline")
             }
-            if let copy = copyLine(info) {
+            if let release = info.labels.releaseLine {
                 Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 12).accessibilityHidden(true)
-                // Release credit, like the ℗ line on a record sleeve: year + label, quiet.
-                Text(copy)
-                    .font(.system(size: 9, weight: .medium))
+
+                Text(release)
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help([info.labels.year.map { "year · \($0.source)" }, info.labels.label.map { "label · \($0.source)" }]
+                    .help([release, info.labels.year.map { "year · \($0.source)" }, info.labels.label.map { "label · \($0.source)" }]
                             .compactMap { $0 }.joined(separator: "\n"))
-                    .accessibilityLabel("Released \(copy.dropFirst(2))")
+                    .accessibilityLabel("Release \(release)")
             }
         }
-    }
-
-    /// "℗ 2017 Einmusika Recordings" (either part may be missing).
-    private func copyLine(_ info: TrackInfo) -> String? {
-        let parts = [info.labels.year?.value.description, info.labels.label?.value.description].compactMap { $0 }
-        return parts.isEmpty ? nil : "℗ " + parts.joined(separator: " ")
     }
 
     /// Most specific genre a store gives (e.g. "Organic House"), else our consensus style.
@@ -192,53 +176,75 @@ private struct SourceIcon: View {
     }
 }
 
-/// Icon + agreement mark; click opens a compact dropdown with what the source said.
-private struct SourceIconButton: View {
-    let source: TrackInfo.Source
-    let agrees: Bool
-    let beatportURL: URL?
-
+private struct SourcesButton: View {
+    let info: TrackInfo
     @State private var open = false
-    @State private var hovered = false
 
     var body: some View {
         Button { open.toggle() } label: {
-            HStack(spacing: 1) {
-                SourceIcon(source: source)
-                if source.genre != nil || source.style != nil {
-                    Image(systemName: agrees ? "checkmark" : "minus")
-                        .font(.system(size: 6, weight: .heavy))
-                        .foregroundColor(agrees ? MocaTheme.color(for: .perfect) : .secondary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, 3)
-            .frame(height: 18)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(hovered || open ? 0.1 : 0)))
-            .contentShape(Rectangle())
+            Image(systemName: NSImage(systemSymbolName: "storefront", accessibilityDescription: nil) == nil ? "bag" : "storefront")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 22)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .help(source.name)
-        .accessibilityLabel("\(source.name)\(agrees ? ", agrees" : "")")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            SourceDropdown(source: source, beatportURL: beatportURL)
+        .help("Stores")
+        .accessibilityLabel("Stores")
+        .popover(isPresented: $open, arrowEdge: .top) {
+            SourceList(info: info, sources: info.storeSources)
+                .frame(width: 238)
+                .padding(8)
         }
     }
 }
 
-/// Small fixed-width card: one line per field the source knows.
+struct SourceList: View {
+    let info: TrackInfo
+    let sources: [TrackInfo.Source]
+    @State private var selected: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(sources) { source in
+                let expanded = selected == source.id
+                Button {
+                    withAnimation(MocaMotion.state) { selected = expanded ? nil : source.id }
+                } label: {
+                    HStack(spacing: 8) {
+                        SourceIcon(source: source)
+                        Text(source.name).font(.system(size: 12, weight: .medium))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                    }
+                    .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if expanded {
+                    SourceDropdown(source: source,
+                                   beatportURL: source.name == "Beatport" ? info.labels.beatportUrl.flatMap(URL.init(string:)) : nil,
+                                   agrees: info.labels.style?.agree.contains(source.name) ?? false)
+                }
+                if source.id != sources.last?.id { Divider() }
+            }
+        }
+        .onDisappear { selected = nil }
+    }
+}
+
 private struct SourceDropdown: View {
     let source: TrackInfo.Source
     let beatportURL: URL?
+    let agrees: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: MocaSpace.xs) {
-            HStack(spacing: 6) {
-                SourceIcon(source: source)
-                Text(source.name).font(.system(size: 11, weight: .bold))
+            if agrees {
+                Label("Matches the consensus style", systemImage: "checkmark")
+                    .font(.system(size: 10)).foregroundColor(MocaTheme.color(for: .perfect))
             }
-            .padding(.bottom, 2)
             ForEach(rows, id: \.0) { title, value in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(title.uppercased())
@@ -258,8 +264,8 @@ private struct SourceDropdown: View {
             }
         }
         .padding(MocaSpace.m)
-        .frame(width: 240, alignment: .leading)
-        .fixedSize()   // ideal size on both axes: the popover hugs its content
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var rows: [(String, String)] {

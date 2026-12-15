@@ -52,6 +52,7 @@ enum AnalyzerFormat {
 /// stems drawer's grid. Several sources (⇧-click) overlay in their own colours.
 struct AnalyzerPanel: View {
     static let height: CGFloat = 132
+    var panelHeight: CGFloat = Self.height
     static let fieldWidth: CGFloat = 200
 
     let targets: [AnalyzerTarget]
@@ -61,13 +62,15 @@ struct AnalyzerPanel: View {
     var body: some View {
         let layers = targets.map { AnalyzerLayer(target: $0, frame: feed.frame(for: $0)) }
         HStack(spacing: 0) {
-            AnalyzerReadouts(items: layers.map { .init(target: $0.target, readout: $0.frame.readout) })
-                .equatable()   // redrawn ~4× a second, not 30
-                .padding(.horizontal, 6)
-                .padding(.vertical, 5)
-                .frame(width: headerWidth, height: Self.height, alignment: .topLeading)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
-            Color.clear.frame(width: StemLaneMetrics.headerGap)
+            if panelHeight >= 112 {
+                AnalyzerReadouts(items: layers.map { .init(target: $0.target, readout: $0.frame.readout) })
+                    .equatable()   // redrawn ~4× a second, not 30
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 5)
+                    .frame(width: headerWidth, height: panelHeight, alignment: .topLeading)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
+                Color.clear.frame(width: StemLaneMetrics.headerGap)
+            }
             ZStack {
                 RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
                 SpectrumGrid()
@@ -78,7 +81,7 @@ struct AnalyzerPanel: View {
             StereoFieldView(layers: layers)
                 .frame(width: Self.fieldWidth)
         }
-        .frame(height: Self.height)
+        .frame(height: panelHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(layers.map(accessibility).joined(separator: "; "))
     }

@@ -3,6 +3,41 @@ import XCTest
 @testable import Mocawave
 
 final class StemTests: XCTestCase {
+    func testBottomInspectorBounds() {
+        XCTAssertEqual(InspectorSize.fit(50, available: 400), 156)
+        XCTAssertEqual(InspectorSize.fit(250, available: 400), 250)
+        XCTAssertEqual(InspectorSize.fit(600, available: 400), 400)
+        XCTAssertEqual(InspectorSize.fit(210, available: 118), 118)
+        XCTAssertEqual(InspectorSize.fit(10, available: 118), 88)
+    }
+
+    func testMeterTintFollowsSignal() {
+        XCTAssertEqual(PlayerLevel.band(-.infinity), .quiet)
+        XCTAssertEqual(PlayerLevel.band(-24), .normal)
+        XCTAssertEqual(PlayerLevel.band(-4), .normal)
+        XCTAssertEqual(PlayerLevel.band(-3), .nearLimit)
+        XCTAssertEqual(PlayerLevel.band(-0.1), .nearLimit)
+        XCTAssertEqual(PlayerLevel.band(0), .clip)
+        XCTAssertEqual(PlayerLevel.band(1), .clip)
+    }
+
+    func testMasterGainAndPeakHold() throws {
+        XCTAssertEqual(PlayerLevel.gain(at: -1), 0)
+        XCTAssertEqual(PlayerLevel.gain(at: 0.5), 0.25)
+        XCTAssertEqual(PlayerLevel.gain(at: 1.2), 1)
+        let meter = LUFSMeter(sampleRate: 48000, channelCount: 1, computeLUFS: false)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        buffer.frameLength = 1024
+        buffer.floatChannelData![0].update(repeating: 1, count: 1024)
+        meter.process(buffer: buffer)
+        buffer.floatChannelData![0].update(repeating: 0.5, count: 1024)
+        meter.process(buffer: buffer)
+        XCTAssertEqual(meter.takePeakDB(), 0)
+        meter.process(buffer: buffer)
+        XCTAssertEqual(try XCTUnwrap(meter.takePeakDB()), -6.02, accuracy: 0.01)
+    }
+
     /// The agent's ready envelope, shaped like docs/stems-contract.md (snake_case all the way down).
     static let readyEnvelope = #"""
 {"status":"ready","key":"0123456789abcdef","manifest":{"version":1,"model":"BS-Roformer-SW.ckpt",

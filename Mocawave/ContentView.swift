@@ -712,53 +712,78 @@ struct TopBarValueCell: View {
     }
 }
 
-struct TopBarMeterCell: View {
-    let label: String
-    let value: String
-    let normalizedLevel: Double?
+private struct OutputMeter<Cup: View>: View {
+    @ViewBuilder let cup: () -> Cup
+    let showDetails: Bool
+    @ObservedObject var model: AudioPlayerViewModel
+    @ObservedObject private var volume = PlayerVolume.shared
+    @State private var hovering = false
+    @State private var dragging = false
 
-    private var displayLevel: Double {
-        guard let normalizedLevel else { return 0 }
-        return min(max(normalizedLevel, 0), 1)
+    private func tint(_ peak: Float) -> Color {
+        switch PlayerLevel.band(peak) {
+        case .quiet: return Color(white: 0.67)
+        case .normal: return Color(red: 0.51, green: 0.78, blue: 0.65)
+        case .nearLimit: return Color(red: 0.92, green: 0.71, blue: 0.41)
+        case .clip: return MocaTheme.Cue.drop
+        }
+    }
+
+    private func reading(_ value: Float?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return String(format: "%.1f", value)
     }
 
     var body: some View {
-        HStack {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.black.opacity(0.26))
-
-                GeometryReader { proxy in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.white.opacity(0.52))
-                        .frame(width: proxy.size.width * displayLevel)
-                }
-
-                HStack(spacing: 4) {
-                    Text(label)
-                        .font(.system(size: 7, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.72))
-                        .lineLimit(1)
-
-                    Spacer(minLength: 0)
-
-                    Text(value)
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.68)
-                }
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let peak = model.isPlaying ? model.realtimeAmplitudeDB ?? -.infinity : -.infinity
+        let level = min(1, max(0, (Double(peak) + 48) / 48))
+        let gain = PlayerLevel.gain(at: volume.position)
+        let gainText = gain > 0 ? reading(20 * log10f(gain)) + " dB" : "Mute"
+        HStack(spacing: 0) {
+            cup()
+            ZStack(alignment: .bottom) {
+                Capsule().fill(Color.black.opacity(0.38)).frame(width: 7)
+                Capsule().fill(tint(peak))
+                    .frame(width: 7, height: 52 * level)
+                    .animation(MocaMotion.reduceMotion || peak >= 0 ? nil : .easeOut(duration: 0.12), value: level)
+                Capsule().fill(Color.white).frame(width: 15, height: 3)
+                    .shadow(radius: 1).offset(y: -49 * volume.position)
             }
-            .frame(height: 14)
-            .overlay(
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
-            )
+            .frame(width: 26, height: 52)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                dragging = true
+                volume.position = min(1, max(0, 1 - (Double(drag.location.y) - 1.5) / 49))
+            }.onEnded { _ in dragging = false })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Player volume")
+            .accessibilityValue(gainText)
+            .accessibilityAdjustableAction { direction in
+                volume.position = min(1, max(0, volume.position + (direction == .increment ? 0.05 : -0.05)))
+            }
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .frame(height: 90)
+        .overlay(alignment: .topTrailing) {
+            if showDetails && (hovering || dragging) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Volume   \(gainText)")
+                    Divider()
+                    Text("Peak     \(reading(model.realtimeAmplitudeDB)) dBFS")
+                    Text("3 s      \(reading(model.realtimeLUFS)) LUFS")
+                }
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .padding(12).frame(width: 170)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .fixedSize()
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                // Keep the entire drag path free, even beyond the lower end of the fader.
+                .offset(x: -34, y: 98)
+                .allowsHitTesting(false)
+            }
+        }
+
     }
 }
 
@@ -821,33 +846,6 @@ struct TopBarWaveformToggleCell: View {
     }
 }
 
-struct TopBarInstagramCell: View {
-    private let url = URL(string: "https://instagram.com/perezdjj")!
-
-    var body: some View {
-        Button {
-            NSWorkspace.shared.open(url)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "camera")
-                    .font(.system(size: 7, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.92))
-
-                Text("@PEREZDJJ")
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Open instagram.com/perezdjj")
-    }
-}
-
 struct ContentView: View {
     @StateObject private var viewModel: AudioPlayerViewModel
     @State private var isDropTargeted = false
@@ -873,14 +871,15 @@ struct ContentView: View {
     private struct StemsLayout: Equatable {
         let height: CGFloat
 
-        init(state: StemsState, lanes: [StemLane], hasGrid: Bool, hasAnalyzer: Bool = false) {
-            height = StemLanesView.panelHeight(state: state, lanes: lanes, hasGrid: hasGrid, hasAnalyzer: hasAnalyzer)
+        init(state: StemsState, lanes: [StemLane], hasGrid: Bool) {
+            height = StemLanesView.panelHeight(state: state, lanes: lanes, hasGrid: hasGrid)
         }
     }
     @State private var stemsResizeTask: Task<Void, Never>?
     /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
     @State private var midiViewer: StemKind?
     private let seekStep: TimeInterval = 5
+    private static let footerHeight: CGFloat = FeatureFlags.trackInfo ? 34 : 0
     private static let topBarHeight: CGFloat = 90
     private static let mainControlHeight: CGFloat = 78
     private static let stripHorizontalPadding: CGFloat = 14
@@ -1040,6 +1039,14 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, Self.stripHorizontalPadding)
         .background(MocaTheme.canvas)
+        .overlay(alignment: .bottom) {
+            playerFooter.allowsHitTesting(!inspectorOpen).accessibilityHidden(inspectorOpen)
+        }
+        .overlay(alignment: .bottom) {
+            if inspectorOpen {
+                inspector.transition(MocaMotion.reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+        }
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
                 if showTabs { TabStrip(store: tabStore) }
@@ -1068,8 +1075,6 @@ struct ContentView: View {
         }
         .onAppear {
             installKeyMonitor()
-            // A tab restored with the ANALYZER drawer open: listen again.
-            if openDrawers.contains(.analyzer), viewModel.analyzerTargets.isEmpty { viewModel.setAnalyzer([.mix]) }
         }
         .onDisappear {
             removeKeyMonitor()
@@ -1078,8 +1083,7 @@ struct ContentView: View {
         .onChange(of: viewModel.fileName) { newName in
             windowRef?.title = newName
             adjustment = nil
-            // A new file means a new audio graph: the ANALYZER drawer follows it.
-            if openDrawers.contains(.analyzer) { viewModel.setAnalyzer([.mix]) }
+            viewModel.setAnalyzer([])
             midiViewer = nil
         }
         .onChange(of: viewModel.midiState) { state in
@@ -1124,15 +1128,6 @@ struct ContentView: View {
                     Text(viewModel.errorMessage ?? identity.artist)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
-                    #if MOCA_LIVE_DEV
-                    Text("1.4 DEV")
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.68))
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
-                        .fixedSize()
-                        .help("Local Debug build")
-                    #endif
                 }
             }
             .lineLimit(1)
@@ -1168,25 +1163,16 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Track details and meters")
-        .accessibilityLabel("Track details and meters")
+        .accessibilityLabel("Track details and options")
     }
 
     private var trackOptions: some View {
         VStack(alignment: .leading, spacing: MocaSpace.m) {
             Text(viewModel.fileName).font(.headline).lineLimit(1).truncationMode(.middle)
             if let message = viewModel.errorMessage { Text(message).font(.caption).textSelection(.enabled) }
-            HStack(spacing: 0) {
-                TopBarMeterCell(label: "LUFS", value: lufsDisplayText(viewModel: viewModel),
-                                normalizedLevel: normalizedLUFSLevel(viewModel: viewModel))
-                TopBarMeterCell(label: "dB", value: volumeDisplayText(viewModel: viewModel),
-                                normalizedLevel: normalizedVolumeLevel(viewModel: viewModel))
-                TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel))
-            }
-            .frame(height: 22)
-            if FeatureFlags.trackInfo {
-                TrackInfoFooter(state: viewModel.trackInfo, onRetry: { viewModel.retryTrackInfo() },
-                                engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
+            TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel)).frame(height: 22)
+            if case .ready(let info) = viewModel.trackInfo, !info.localSources.isEmpty {
+                SourceList(info: info, sources: info.localSources)
             }
             Divider()
             HStack {
@@ -1196,9 +1182,9 @@ struct ContentView: View {
                                                     set: { _ in viewModel.toggleSpectrogram() }))
                 Spacer()
                 if FeatureFlags.freqAnalyzer {
-                    Button(openDrawers.contains(.analyzer) ? "Close spectrum" : "Mix spectrum") {
+                    Button(viewModel.analyzerTargets == [.mix] ? "Close spectrum" : "Mix spectrum") {
                         adjustment = nil
-                        toggleDrawer(.analyzer)
+                        toggleStemsAnalyzer(.mix, adding: false)
                     }
                 }
             }
@@ -1211,7 +1197,6 @@ struct ContentView: View {
                     Text("Bar \(grid.displayBar(at: viewModel.currentTime))").monospacedDigit()
                 }
                 Spacer()
-                TopBarInstagramCell().frame(width: 90, height: 22)
             }
         }
         .controlSize(.small)
@@ -1304,6 +1289,16 @@ struct ContentView: View {
         .disabled(viewModel.duration <= 0)
     }
 
+    @ViewBuilder
+    private var playerFooter: some View {
+        if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
+            TrackInfoFooter(state: viewModel.trackInfo, onRetry: { viewModel.retryTrackInfo() },
+                            engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
+                .padding(.horizontal, 24)
+                .frame(height: Self.footerHeight)
+        }
+    }
+
     private var transportHeader: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
@@ -1312,24 +1307,32 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 playbackButton
                 trackButton
-                    .frame(width: max(116, width * 0.34 - leading - 62))
+                    .frame(width: max(116, width * 0.34 - leading - 80))
                     .padding(.leading, tight ? 14 : 20)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(viewModel.formattedCurrentTime)
-                    Text(viewModel.formattedDuration).foregroundColor(MocaTheme.secondaryText)
+                if viewModel.loadedURL == nil && !viewModel.isPreparingAudio {
+                    Spacer(minLength: 6)
+                    CoffeeMessageArrowView()
+                        .padding(.trailing, 6)
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(viewModel.formattedCurrentTime)
+                        Text(viewModel.formattedDuration).foregroundColor(MocaTheme.secondaryText)
+                    }
+                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .accessibilityElement(children: .combine)
+                    .fixedSize()
+                    .padding(.leading, tight ? 12 : 17)
+                    .frame(minWidth: tight ? 70 : 103, alignment: .leading)
+                    Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 36)
+                    transportValues(tight: tight).padding(.leading, tight ? 12 : 24)
+                    Spacer(minLength: 6)
+                    if viewModel.stemsState != .unavailable {
+                        modeSelector.frame(width: tight ? 148 : 186)
+                    }
                 }
-                .font(.system(size: 13, weight: .medium, design: .monospaced))
-                .accessibilityElement(children: .combine)
-                .fixedSize()
-                .padding(.leading, tight ? 12 : 17)
-                .frame(minWidth: tight ? 70 : 103, alignment: .leading)
-                Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 36)
-                transportValues(tight: tight).padding(.leading, tight ? 12 : 24)
-                Spacer(minLength: 6)
-                if viewModel.stemsState != .unavailable {
-                    modeSelector.frame(width: tight ? 148 : 186)
-                }
-                animatedCup.padding(.leading, tight ? 10 : 18)
+                OutputMeter(cup: { animatedCup }, showDetails: adjustment == nil, model: viewModel)
+                    .padding(.leading, tight ? 6 : 14)
+                    .zIndex(1)
             }
             .padding(.leading, leading)
             .padding(.trailing, tight ? 16 : 24)
@@ -1400,7 +1403,7 @@ struct ContentView: View {
     }
 
     private var currentContentHeight: CGFloat {
-        stripHeight + InspectorDrawer.extraHeight(for: orderedOpenDrawers, stemsHeight: stemsPanelHeight)
+        stripHeight + Self.footerHeight + InspectorDrawer.extraHeight(for: orderedOpenDrawers, stemsHeight: stemsPanelHeight)
     }
 
     @ViewBuilder
@@ -1456,26 +1459,12 @@ struct ContentView: View {
                     midiViewer: midiViewer
                 )
             }
-        case .analyzer:
-            DrawerPanel(drawer: drawer, height: drawer.height(stems: stemsPanelHeight),
-                        titleWidth: Self.stemColumns.leading, onClose: { toggleDrawer(drawer) }) {
-                Text("MIX · what goes to the speakers · per stem: the analyzer toggle on each lane (M)")
-                    .font(.system(size: 8, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.42))
-                    .lineLimit(1)
-            } content: {
-                AnalyzerPanel(targets: [.mix], feed: viewModel.analyzerFeed,
-                              headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap)
-            }
         }
     }
 
     private var targetStemsLayout: StemsLayout {
         StemsLayout(state: viewModel.stemsState, lanes: viewModel.visibleStemLanes,
-                                  hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0,
-                                  // The mix analyzer of the ANALYZER drawer doesn't belong to the stems panel.
-                                  hasAnalyzer: (!viewModel.analyzerTargets.isEmpty && !openDrawers.contains(.analyzer))
-                                      || (midiViewer != nil && viewModel.midiState.set != nil))
+                    hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0)
     }
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
@@ -1495,57 +1484,54 @@ struct ContentView: View {
         }
     }
 
-    /// Analyzer panel under the lanes: it slides in together with the drawer and the window growing (no
-    /// wait for the settle delay); switching lanes, or adding one to the overlay (⇧-click), keeps the height.
+    private var inspectorOpen: Bool {
+        (midiViewer != nil && viewModel.midiState.set != nil) || !viewModel.analyzerTargets.isEmpty
+    }
+
+    private var inspector: some View {
+        let available = Self.footerHeight + (openDrawers.contains(.stems) ? max(0, stemsPanelHeight - 32) : Self.mainControlHeight + 40)
+        return FloatingInspector(available: available, title: midiViewer == nil ? "Spectrum" : "MIDI",
+                                 close: closeInspector) { height in
+            if let kind = midiViewer, let set = viewModel.midiState.set {
+                MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
+            } else {
+                AnalyzerPanel(panelHeight: height, targets: viewModel.analyzerTargets, feed: viewModel.analyzerFeed,
+                              headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap)
+            }
+        }
+    }
+
+    private func closeInspector() {
+        withAnimation(MocaMotion.drawerOut) {
+            midiViewer = nil
+            viewModel.setAnalyzer([])
+        }
+    }
+
     private func toggleStemsAnalyzer(_ target: AnalyzerTarget, adding: Bool) {
-        let wasOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
-        changeSlot(wasOpen: wasOpen) {
+        withAnimation(inspectorOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
             midiViewer = nil
             viewModel.toggleAnalyzer(target, adding: adding)
         }
     }
 
-    /// MIDI piano roll in the same slot (the analyzer closes, and the other way round).
     private func toggleMidiViewer(_ kind: StemKind?) {
-        let wasOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
-        changeSlot(wasOpen: wasOpen) {
-            if kind != nil { viewModel.setAnalyzer([]) }
+        withAnimation(kind == nil ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
+            viewModel.setAnalyzer([])
             midiViewer = kind
         }
     }
 
-    private func changeSlot(wasOpen: Bool, _ change: () -> Void) {
-        stemsResizeTask?.cancel()
-        withAnimation(wasOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
-            change()
-            stemsLayout = targetStemsLayout
-        }
-        resizeWindowForDrawers()
-    }
-
-    /// Opens with a spring and grows the window downward; closes faster than it opened (exit < enter).
     private func toggleDrawer(_ drawer: InspectorDrawer) {
         let opening = !openDrawers.contains(drawer)
-        if drawer == .stems {
-            stemsResizeTask?.cancel()
-            if opening { stemsLayout = targetStemsLayout }
-        }
-        // One drawer at a time: opening one closes the other (the window keeps the height of the one shown).
-        let closing = opening ? openDrawers.subtracting([drawer]) : []
-        if closing.contains(.stems) { stemsResizeTask?.cancel() }
+        stemsResizeTask?.cancel()
+        if opening { stemsLayout = targetStemsLayout }
+        closeInspector()
         withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
-            if opening { openDrawers = [drawer] } else { openDrawers.remove(drawer) }
+            openDrawers = opening ? [drawer] : []
         }
         resizeWindowForDrawers()
-        // The audio follows the mixer: open = stem mix, closed = the file itself.
-        if drawer == .stems { viewModel.setStemMixActive(opening) }
-        if closing.contains(.stems) { viewModel.setStemMixActive(false) }
-        // The analyzer lives in its drawer (mix) or in the stems drawer (lanes, mix): it goes with them.
-        if (drawer == .stems && !opening) || closing.contains(.stems) || closing.contains(.analyzer) {
-            viewModel.setAnalyzer([])
-            midiViewer = nil
-        }
-        if drawer == .analyzer { viewModel.setAnalyzer(opening ? [.mix] : []) }
+        viewModel.setStemMixActive(opening)
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
@@ -1640,28 +1626,6 @@ struct ContentView: View {
         return keyDisplayText(viewModel: viewModel)
     }
 
-    private func lufsDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        guard let lufs = viewModel.realtimeLUFS else { return "--" }
-        return String(format: "%.1f", lufs)
-    }
-
-    private func volumeDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        guard let ampDB = viewModel.realtimeAmplitudeDB, ampDB.isFinite else { return "--" }
-        return String(format: "%.1f", ampDB)
-    }
-
-    private func normalizedLUFSLevel(viewModel: AudioPlayerViewModel) -> Double? {
-        guard let lufs = viewModel.realtimeLUFS else { return nil }
-        let clamped = min(max(Double(lufs), -36), 0)
-        return (clamped + 36) / 36
-    }
-
-    private func normalizedVolumeLevel(viewModel: AudioPlayerViewModel) -> Double? {
-        guard let ampDB = viewModel.realtimeAmplitudeDB, ampDB.isFinite else { return nil }
-        let clamped = min(max(Double(ampDB), -48), 0)
-        return (clamped + 48) / 48
-    }
-
     private func qualityDisplayText(viewModel: AudioPlayerViewModel) -> String {
         if let quality = viewModel.audioQuality {
             return formattedBitrate(quality.estimatedBitrate)
@@ -1709,11 +1673,11 @@ struct ContentView: View {
             return true
         }
         if FeatureFlags.freqAnalyzer, flags.isEmpty, event.keyCode == 0 { // 'a': mix analyzer
-            toggleDrawer(.analyzer)
+            toggleStemsAnalyzer(.mix, adding: false)
             return true
         }
-        if openDrawers.contains(.analyzer), event.keyCode == 53 { // esc
-            toggleDrawer(.analyzer)
+        if inspectorOpen, event.keyCode == 53 {
+            closeInspector()
             return true
         }
         // 1–6 mute the lanes while the mixer is open (top row digits; nothing else uses them).

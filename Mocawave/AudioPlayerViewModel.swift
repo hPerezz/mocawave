@@ -5,6 +5,29 @@ import CoreGraphics
 import Foundation
 import UniformTypeIdentifiers
 
+nonisolated enum PlayerLevel {
+    enum Band { case quiet, normal, nearLimit, clip }
+
+    static func band(_ peak: Float) -> Band {
+        if peak >= 0 { return .clip }
+        if peak >= -3 { return .nearLimit }
+        return peak >= -24 ? .normal : .quiet
+    }
+
+    static func gain(at position: Double) -> Float {
+        let p = Float(min(1, max(0, position)))
+        return p * p
+    }
+}
+
+@MainActor
+final class PlayerVolume: ObservableObject {
+    static let shared = PlayerVolume()
+    @Published var position: Double = UserDefaults.standard.object(forKey: "playerVolumePosition") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(position, forKey: "playerVolumePosition") }
+    }
+}
+
 @MainActor
 final class AudioPlayerViewModel: ObservableObject {
     private static let coloredWaveformPreferenceKey = "showColoredWaveform"
@@ -82,6 +105,7 @@ final class AudioPlayerViewModel: ObservableObject {
     private let faceReleaseAlpha: Double = 0.12
     private let playbackLoopIntervalNanoseconds: UInt64 = 50_000_000
     private let debugLogFlushDelayNanoseconds: UInt64 = 250_000_000
+    private var volumeSubscription: AnyCancellable?
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
     /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at unity speed and zero transposition.
@@ -413,6 +437,9 @@ final class AudioPlayerViewModel: ObservableObject {
             setPlaybackRate(1)
             resetKey()
 
+            volumeSubscription = PlayerVolume.shared.$position.sink { [weak engine] position in
+                engine?.mainMixerNode.outputVolume = PlayerLevel.gain(at: position)
+            }
             try engine.start()
             audioEngine = engine
             playerNode = node
@@ -842,16 +869,10 @@ final class AudioPlayerViewModel: ObservableObject {
 
     private func configureRealtimeMetersIfNeeded() {
         guard lufsMeter == nil else { return }
-        guard let engine = audioEngine, let audioFile else { return }
-
-        let meter = LUFSMeter(
-            sampleRate: audioFile.processingFormat.sampleRate,
-            channelCount: Int(audioFile.processingFormat.channelCount),
-            computeLUFS: true
-        )
-        lufsMeter = meter
-
+        guard let engine = audioEngine else { return }
         let tapFormat = engine.mainMixerNode.outputFormat(forBus: 0)
+        let meter = LUFSMeter(sampleRate: tapFormat.sampleRate, channelCount: Int(tapFormat.channelCount))
+        lufsMeter = meter
         let listener = LowEndListener(sampleRate: tapFormat.sampleRate)
         lowEndListener = listener
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { buffer, _ in
@@ -1231,7 +1252,7 @@ final class AudioPlayerViewModel: ObservableObject {
                 }
                 if let meter = self.lufsMeter {
                     nextTelemetry.realtimeLUFS = meter.shortTermLUFS
-                    nextTelemetry.realtimeAmplitudeDB = meter.peakAmplitudeDB
+                    if let peak = meter.takePeakDB() { nextTelemetry.realtimeAmplitudeDB = peak }
                 } else {
                     nextTelemetry.realtimeLUFS = nil
                     nextTelemetry.realtimeAmplitudeDB = nil

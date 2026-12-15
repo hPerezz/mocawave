@@ -169,13 +169,11 @@ struct StemLanesView: View {
         _revealed = State(initialValue: state == .ready ? lanes.count : 0)
     }
 
-    static func contentHeight(state: StemsState, lanes: [StemLane], hasGrid: Bool = false,
-                              hasAnalyzer: Bool = false) -> CGFloat {
+    static func contentHeight(state: StemsState, lanes: [StemLane], hasGrid: Bool = false) -> CGFloat {
         if state == .ready, !lanes.isEmpty {
             return StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
                 + CGFloat(lanes.count) * StemLaneMetrics.laneHeight + StemLaneMetrics.spacing * CGFloat(lanes.count - 1)
                 + (hasGrid ? StemLaneMetrics.spacing + rulerHeight : 0)
-                + (hasAnalyzer ? StemLaneMetrics.spacing + AnalyzerPanel.height : 0)
         }
         if state.isWorking {
             let n = CGFloat(StemKind.allCases.count)
@@ -184,9 +182,8 @@ struct StemLanesView: View {
         return StemLaneMetrics.messageHeight
     }
 
-    static func panelHeight(state: StemsState, lanes: [StemLane], hasGrid: Bool = false,
-                            hasAnalyzer: Bool = false) -> CGFloat {
-        InspectorDrawer.chromeHeight + contentHeight(state: state, lanes: lanes, hasGrid: hasGrid, hasAnalyzer: hasAnalyzer)
+    static func panelHeight(state: StemsState, lanes: [StemLane], hasGrid: Bool = false) -> CGFloat {
+        InspectorDrawer.chromeHeight + contentHeight(state: state, lanes: lanes, hasGrid: hasGrid)
     }
 
     var body: some View {
@@ -209,15 +206,7 @@ struct StemLanesView: View {
         let anySolo = lanes.contains { $0.isSoloed }
         return VStack(spacing: StemLaneMetrics.spacing) {
             laneRows(ready: ready, anySolo: anySolo)
-            // The slot under the lanes, on their grid: the MIDI of a lane, or the analyzer.
-            if ready, let midiViewer, let set = midi.set {
-                MidiViewerPanel(kind: midiViewer, set: set, time: progress * duration)
-                    .transition(Self.slotTransition)
-            } else if ready, !analyzerTargets.isEmpty, let analyzerFeed {
-                AnalyzerPanel(targets: analyzerTargets, feed: analyzerFeed,
-                              headerWidth: columns.leading - StemLaneMetrics.headerGap)
-                    .transition(Self.slotTransition)
-            }
+
         }
     }
 
@@ -265,9 +254,6 @@ struct StemLanesView: View {
             }
         }
     }
-
-    private static let slotTransition = AnyTransition.asymmetric(
-        insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity.combined(with: .offset(y: -6)))
 
     private struct RevealKey: Equatable {
         var ready: Bool

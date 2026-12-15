@@ -9,6 +9,8 @@ struct TrackInfo: Codable, Equatable, Sendable {
     var mix: String?
     var labels: Labels
     var sources: [Source]
+    var storeSources: [Source] { sources.filter { $0.kind == "store" } }
+    var localSources: [Source] { sources.filter { $0.kind != "store" } }
     /// The agent had no internet: only our own analysis is in; store labels come once back online.
     var storesOffline: Bool?
 
@@ -22,6 +24,12 @@ struct TrackInfo: Codable, Equatable, Sendable {
         var year: Pick?
         var label: Pick?
         var beatportUrl: String?
+
+        var releaseLine: String? {
+            let parts = [label, year].compactMap { $0?.value.description.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
     }
 
     /// The style domain voted across sources: `agree` are the sources that voted for `value`, out of `of`.

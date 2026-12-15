@@ -150,6 +150,7 @@ struct MidiViewerPanel: View {
     /// Playhead, seconds into the track.
     let time: Double
 
+    var panelHeight: CGFloat = AnalyzerPanel.height
     static let barsPerPage = 8
 
     var body: some View {
@@ -159,7 +160,7 @@ struct MidiViewerPanel: View {
             header(url: url, notes: notes)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 5)
-                .frame(width: StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap, height: AnalyzerPanel.height,
+                .frame(width: StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap, height: panelHeight,
                        alignment: .topLeading)
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
             Color.clear.frame(width: StemLaneMetrics.headerGap)
@@ -177,7 +178,7 @@ struct MidiViewerPanel: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
         }
-        .frame(height: AnalyzerPanel.height)
+        .frame(height: panelHeight)
     }
 
     /// Playhead in beats from bar 1 (tick 0); negative before bar 1.

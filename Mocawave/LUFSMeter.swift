@@ -5,7 +5,8 @@ import Foundation
 /// Thread-safe real-time LUFS and peak amplitude meter.
 /// Processes AVAudioPCMBuffer from an audio engine tap.
 /// Implements ITU-R BS.1770-4 K-weighting and short-term (3s) LUFS.
-final class LUFSMeter {
+nonisolated final class LUFSMeter {
+    private let filterLock = NSLock()
     private let lock = NSLock()
     private let computeLUFS: Bool
 
@@ -39,9 +40,11 @@ final class LUFSMeter {
         return _shortTermLUFS
     }
 
-    var peakAmplitudeDB: Float? {
+    // Preserve transients between UI refreshes without holding a peak forever.
+    func takePeakDB() -> Float? {
         lock.lock()
         defer { lock.unlock() }
+        defer { _peakAmplitudeDB = nil }
         return _peakAmplitudeDB
     }
 
@@ -88,11 +91,14 @@ final class LUFSMeter {
 
         guard computeLUFS else {
             lock.lock()
-            _peakAmplitudeDB = peakDB
+            _peakAmplitudeDB = max(_peakAmplitudeDB ?? -.infinity, peakDB)
             lock.unlock()
             return
         }
 
+        // A seek can reset the filter history while the audio tap is running.
+        filterLock.lock()
+        defer { filterLock.unlock() }
         // Apply K-weighting and accumulate mean square for LUFS
         // Process sample-by-sample to maintain filter state
         var newLUFS: Float? = nil
@@ -149,7 +155,7 @@ final class LUFSMeter {
         }
 
         lock.lock()
-        _peakAmplitudeDB = peakDB
+        _peakAmplitudeDB = max(_peakAmplitudeDB ?? -.infinity, peakDB)
         if let lufs = newLUFS {
             _shortTermLUFS = lufs
         }
@@ -157,6 +163,8 @@ final class LUFSMeter {
     }
 
     func reset() {
+        filterLock.lock()
+        defer { filterLock.unlock() }
         lock.lock()
         _shortTermLUFS = nil
         _peakAmplitudeDB = nil
