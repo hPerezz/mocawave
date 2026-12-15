@@ -48,10 +48,10 @@ enum StemLaneMetrics {
 }
 
 private enum LanePalette {
-    static let neutral = Color(red: 0.392, green: 0.447, blue: 0.549)
-    static let rail = Color(red: 0.192, green: 0.231, blue: 0.314)
-    static let divider = Color(red: 0.125, green: 0.149, blue: 0.216)
-    static let selected = Color(red: 0.078, green: 0.098, blue: 0.165)
+    static let neutral = Color(white: 0.68)
+    static let rail = Color.white.opacity(0.22)
+    static let divider = Color.white.opacity(0.09)
+    static let selected = Color.white.opacity(0.075)
 }
 
 extension StemsState {
@@ -947,8 +947,8 @@ struct SectionBackdrop: View, Equatable {
     let sections: [WaveformSection]
     let columns: StemLaneColumns
 
-    static let washOpacity = 0.018
-    static let lineOpacity = 0.25
+    static let washOpacity = 0.045
+    static let lineOpacity = 0.42
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1059,12 +1059,15 @@ private struct SectionRuler: View {
                     let title = CueKind.allCases.first(where: { $0.letter == label })?.title ?? label
                     Text(width >= 46 ? title : label)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(current ? .white : MocaTheme.secondaryText)
+                        .foregroundColor(.white.opacity(current ? 1 : 0.93))
                         .lineLimit(1)
                         .padding(.horizontal, width >= 46 ? 6 : 2)
                         .frame(width: width, height: 20, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 4)
-                            .fill(current ? section.color.opacity(0.24) : LanePalette.rail.opacity(0.50)))
+                            .fill(section.color.opacity(current ? 0.54 : 0.22)))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(section.color).frame(width: 2, height: 14)
+                        }
                         .offset(x: geo.size.width * CGFloat(section.start),
                                 y: (geo.size.height - 20) / 2)
                 }

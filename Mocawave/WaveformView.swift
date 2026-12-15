@@ -214,8 +214,10 @@ struct WaveformView: View {
                         let previousSection = sectionIndex
                         while sectionIndex + 1 < sections.count, sections[sectionIndex + 1].start <= fraction { sectionIndex += 1 }
                         let boundary = sectionIndex > 0 && sectionIndex != previousSection
-                        let color = (fraction <= clampedProgress ? MocaTheme.wavePlayed : MocaTheme.waveRemaining)
-                            .opacity(boundary ? 0.45 : 1)
+                        let played = fraction <= clampedProgress
+                        let color = sectionIndex >= 0
+                            ? sections[sectionIndex].color.opacity(boundary ? 0.25 : (played ? 1 : 0.56))
+                            : (played ? MocaTheme.wavePlayed : MocaTheme.waveRemaining)
                         context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
                     }
 

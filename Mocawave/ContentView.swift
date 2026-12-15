@@ -1022,13 +1022,11 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                transportHeader
-                if !openDrawers.contains(.stems) {
-                    mixControls.transaction { $0.animation = nil }
-                }
+            // The transport lives outside the changing Mix / Stems layout.
+            Color.clear.frame(height: Self.topBarHeight + (showTabs ? TabStripMetrics.height : 0))
+            if !openDrawers.contains(.stems) {
+                mixControls.frame(height: Self.mainControlHeight + 40).transition(.opacity)
             }
-            .frame(height: stripHeight, alignment: .top)
 
             ForEach(orderedOpenDrawers) { drawer in
                 drawerPanel(drawer)
@@ -1043,10 +1041,14 @@ struct ContentView: View {
         .padding(.horizontal, Self.stripHorizontalPadding)
         .background(MocaTheme.canvas)
         .overlay(alignment: .top) {
-            if showTabs { TabStrip(store: tabStore) }
+            VStack(spacing: 0) {
+                if showTabs { TabStrip(store: tabStore) }
+                transportHeader
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
         }
-        .onChange(of: showTabs) { showing in
-            resizeWindowForDrawers(opening: showing, animated: false)
+        .onChange(of: showTabs) { _ in
+            resizeWindowForDrawers()
         }
         .background(
             Group {
@@ -1113,40 +1115,50 @@ struct ContentView: View {
         return Button {
             if viewModel.loadedURL == nil { requestAudioImport() } else { toggleAdjustment(.details) }
         } label: {
-            HStack(spacing: 15) {
-                ZStack {
-                    if let mascot = NSImage(named: "MocaMascot") {
-                        RadialGradient(colors: [
-                            Color(red: 0.094, green: 0.86, blue: 0.95),
-                            Color(red: 0.215, green: 0.50, blue: 1.0),
-                            Color(red: 0.35, green: 0.24, blue: 0.85)
-                        ], center: UnitPoint(x: 0.47, y: 0.66), startRadius: 0, endRadius: 40)
-                        Image(nsImage: mascot).resizable().scaledToFit().padding(1)
-                    } else {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
-                            .resizable().scaledToFit()
-                    }
-                }
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: MocaTheme.panelRadius, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(identity.title)
-                        .font(.system(size: 19, weight: .semibold))
-                        .minimumScaleFactor(0.82)
-                        .truncationMode(.tail)
-                    Text(viewModel.errorMessage ?? identity.artist)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
-                }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(identity.title)
+                    .font(.system(size: 19, weight: .semibold))
+                    .minimumScaleFactor(0.82)
+                    .truncationMode(.tail)
+                Text(viewModel.errorMessage ?? identity.artist)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
             }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(viewModel.errorMessage ?? (viewModel.loadedURL == nil ? "Open audio" : "\(viewModel.fileName) · Track details and options"))
         .accessibilityHint("Open track details and options")
         .popover(isPresented: adjustmentBinding(.details), arrowEdge: .bottom) { trackOptions }
+    }
+
+    private var animatedCup: some View {
+        let expression = viewModel.isDropMoment ? 1 : viewModel.faceExpression
+        let cupHeight = VolumeFaceView.preferredHeight * 1.6
+        return Button {
+            if viewModel.loadedURL == nil { requestAudioImport() } else { toggleAdjustment(.details) }
+        } label: {
+            ZStack(alignment: .bottom) {
+                if viewModel.duration > 0 && !MocaMotion.reduceMotion {
+                    CoffeeSteamView(expression: expression, isDisabled: false, cupHeight: cupHeight,
+                                    style: viewModel.isDropMoment ? .co2 : (viewModel.isPlaying ? .steam : .sleep))
+                        .frame(height: 78)
+                }
+                VolumeFaceView(expression: expression, isDisabled: false,
+                               isSleeping: viewModel.duration > 0 && !viewModel.isPlaying,
+                               isAngry: viewModel.duration == 0, isDropping: viewModel.isDropMoment)
+                    .frame(height: cupHeight)
+                    .animation(MocaMotion.reduceMotion ? nil : .easeOut(duration: viewModel.isDropMoment ? 0.12 : 0.4),
+                               value: viewModel.isDropMoment)
+            }
+            .frame(width: VolumeFaceView.preferredWidth * 1.6, height: 78, alignment: .bottom)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Track details and meters")
+        .accessibilityLabel("Track details and meters")
     }
 
     private var trackOptions: some View {
@@ -1204,7 +1216,7 @@ struct ContentView: View {
                 Circle().fill(Color.white)
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(MocaTheme.canvas)
+                    .foregroundColor(.black)
                     .offset(x: viewModel.isPlaying ? 0 : 1)
                     .id(viewModel.isPlaying)
                     .transition(.opacity)
@@ -1287,10 +1299,10 @@ struct ContentView: View {
             let tight = width < 1040
             let leading: CGFloat = showTabs ? 24 : 84
             HStack(spacing: 0) {
-                trackButton
-                    .frame(width: max(152, width * (tight ? 0.342 : 0.309) - leading - (tight ? 12 : 16)))
-                    .padding(.trailing, tight ? 12 : 16)
                 playbackButton
+                trackButton
+                    .frame(width: max(116, width * 0.34 - leading - 62))
+                    .padding(.leading, tight ? 14 : 20)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(viewModel.formattedCurrentTime)
                     Text(viewModel.formattedDuration).foregroundColor(MocaTheme.secondaryText)
@@ -1304,8 +1316,9 @@ struct ContentView: View {
                 transportValues(tight: tight).padding(.leading, tight ? 12 : 24)
                 Spacer(minLength: 6)
                 if viewModel.stemsState != .unavailable {
-                    modeSelector.frame(width: tight ? 154 : 208)
+                    modeSelector.frame(width: tight ? 148 : 186)
                 }
+                animatedCup.padding(.leading, tight ? 10 : 18)
             }
             .padding(.leading, leading)
             .padding(.trailing, tight ? 16 : 24)
@@ -1313,16 +1326,14 @@ struct ContentView: View {
             .background(WindowDragArea())
         }
         .frame(height: Self.topBarHeight)
-        .padding(.top, showTabs ? TabStripMetrics.height : 0)
-        .background(MocaTheme.transportGradient)
-        .padding(.horizontal, -Self.stripHorizontalPadding)
+        .background(MocaTheme.chrome)
     }
 
     /// Window chrome is set up once (first tab); every tab switch only fits the height to this tab's drawers.
     private func applyWindowStyle(_ window: NSWindow) {
         window.title = viewModel.loadedURL == nil ? "Mocawave" : viewModel.fileName
         if window.delegate is FixedHeightWindowDelegate {
-            resizeWindowForDrawers(opening: true, animated: false)
+            resizeWindowForDrawers()
             return
         }
         window.titleVisibility = .hidden   // the tab strip is the title
@@ -1469,7 +1480,7 @@ struct ContentView: View {
             guard !Task.isCancelled, openDrawers.contains(.stems), stemsLayout != layout else { return }
             let growing = layout.height > stemsPanelHeight
             withAnimation(growing ? MocaMotion.drawerIn : MocaMotion.drawerOut) { stemsLayout = layout }
-            resizeWindowForDrawers(opening: growing)
+            resizeWindowForDrawers()
         }
     }
 
@@ -1494,14 +1505,11 @@ struct ContentView: View {
 
     private func changeSlot(wasOpen: Bool, _ change: () -> Void) {
         stemsResizeTask?.cancel()
-        var opening = !wasOpen
         withAnimation(wasOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
             change()
-            let isOpen = !viewModel.analyzerTargets.isEmpty || midiViewer != nil
-            opening = isOpen && !wasOpen
             stemsLayout = targetStemsLayout
         }
-        resizeWindowForDrawers(opening: opening)
+        resizeWindowForDrawers()
     }
 
     /// Opens with a spring and grows the window downward; closes faster than it opened (exit < enter).
@@ -1517,7 +1525,7 @@ struct ContentView: View {
         withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
             if opening { openDrawers = [drawer] } else { openDrawers.remove(drawer) }
         }
-        resizeWindowForDrawers(opening: opening)
+        resizeWindowForDrawers()
         // The audio follows the mixer: open = stem mix, closed = the file itself.
         if drawer == .stems { viewModel.setStemMixActive(opening) }
         if closing.contains(.stems) { viewModel.setStemMixActive(false) }
@@ -1530,7 +1538,7 @@ struct ContentView: View {
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
-    private func resizeWindowForDrawers(opening: Bool, animated: Bool = true) {
+    private func resizeWindowForDrawers() {
         guard let window = windowRef else { return }
         let contentHeight = currentContentHeight
         let width = window.contentRect(forFrameRect: window.frame).width
@@ -1539,23 +1547,14 @@ struct ContentView: View {
         frame.origin.y = frame.maxY - frameHeight
         frame.size.height = frameHeight
 
-        window.contentMinSize = NSSize(width: Self.minimumWindowWidth, height: contentHeight)
-        window.contentMaxSize = NSSize(width: .greatestFiniteMagnitude, height: contentHeight)
+        // Change the frame once. Animating its origin and size separately while
+        // pinning the new height causes AppKit to slide the title bar on screen.
+        (window.delegate as? FixedHeightWindowDelegate)?.fixedHeight = contentHeight
+        window.minSize = NSSize(width: Self.minimumWindowWidth, height: min(window.frame.height, frameHeight))
+        window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: max(window.frame.height, frameHeight))
+        window.setFrame(frame, display: true, animate: false)
         window.minSize = NSSize(width: Self.minimumWindowWidth, height: frameHeight)
         window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
-        (window.delegate as? FixedHeightWindowDelegate)?.fixedHeight = contentHeight
-
-        let duration = animated ? (opening ? MocaMotion.windowInDuration : MocaMotion.windowOutDuration) : 0
-        guard duration > 0 else {
-            window.setFrame(frame, display: true)
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
-            context.allowsImplicitAnimation = true
-            window.animator().setFrame(frame, display: true)
-        }
     }
 
     private func toggleAdjustment(_ target: Adjustment) {

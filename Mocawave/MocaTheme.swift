@@ -3,18 +3,15 @@ import SwiftUI
 
 /// Single source for colours and motion so every feature (drawers, Camelot, cues, stems) shares one rhythm.
 enum MocaTheme {
-    // Shared surfaces from the Mix and Stems frames.
-    static let canvas = Color(red: 8/255, green: 13/255, blue: 28/255)
-    static let secondaryText = Color(red: 160/255, green: 174/255, blue: 196/255)
-    static let segmentSelected = Color(red: 48/255, green: 62/255, blue: 86/255)
-    static let segmentWell = Color(red: 9/255, green: 15/255, blue: 28/255)
-    static let wavePlayed = Color(red: 207/255, green: 220/255, blue: 241/255)
-    static let waveRemaining = Color(red: 85/255, green: 103/255, blue: 131/255)
-    static let transportGradient = LinearGradient(stops: [
-        .init(color: Color(red: 24/255, green: 36/255, blue: 59/255), location: 0),
-        .init(color: Color(red: 17/255, green: 24/255, blue: 42/255), location: 0.62),
-        .init(color: Color(red: 16/255, green: 22/255, blue: 38/255), location: 1)
-    ], startPoint: .leading, endPoint: .trailing)
+    // A neutral tint lets the native behind-window material show through.
+    static let canvas = Color(white: 0.075).opacity(0.73)
+    static let secondaryText = Color(white: 0.78)
+    static let segmentSelected = Color.white.opacity(0.19)
+    static let segmentWell = Color.black.opacity(0.25)
+    static let wavePlayed = Color(white: 0.94)
+    static let waveRemaining = Color(white: 0.56)
+    static let transportGradient = LinearGradient(
+        colors: [Color(white: 0.21), Color(white: 0.14)], startPoint: .top, endPoint: .bottom)
 
     // MARK: Compatibility tiers (Camelot)
     static func color(for tier: CamelotTier) -> Color {
@@ -54,14 +51,14 @@ enum MocaTheme {
 
     // MARK: Surfaces (glass)
     /// Wells (waveform box, drawers) sit on the blurred window as slightly darker translucent panes.
-    static let panelBackground = canvas
-    static let panelStroke = Color.white.opacity(0.055)
+    static let panelBackground = Color.black.opacity(0.20)
+    static let panelStroke = Color.white.opacity(0.115)
     static let panelRadius: CGFloat = 12
     static let barBackground = Color.white.opacity(0.06)
     /// Window chrome under the tabs (selected tab + top bar): one surface, so the tab flows into the bar.
     static let chrome = Color.white.opacity(0.07)
     static let chromeHairline = Color.white.opacity(0.10)
-    static let tabSelected = segmentSelected.opacity(0.72)
+    static let tabSelected = chrome
 }
 
 /// Spacing tokens on a 4 pt grid (one scale for every margin and gap; no loose numbers in views).
