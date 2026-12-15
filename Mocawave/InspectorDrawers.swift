@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Panels that open below the player strip. Order of `allCases` = stacking order (stems sit above Camelot).
+/// Panels that open below the player strip. Order of `allCases` = stacking order.
 enum InspectorDrawer: String, CaseIterable, Identifiable {
     case stems
-    case camelot
     /// Spectrum + stereo field of the mix (Modules/FreqAnalyzer); per-stem analysis lives in the stems drawer.
     case analyzer
 
@@ -12,7 +11,6 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .stems: return "STEMS"
-        case .camelot: return "CAMELOT"
         case .analyzer: return "ANALYZER"
         }
     }
@@ -20,7 +18,6 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
     var shortcutHint: String {
         switch self {
         case .stems: return "M"
-        case .camelot: return "K"
         case .analyzer: return "A"
         }
     }
@@ -30,7 +27,6 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
     func height(stems: CGFloat) -> CGFloat {
         switch self {
         case .stems: return stems
-        case .camelot: return 276
         case .analyzer: return Self.chromeHeight + AnalyzerPanel.height
         }
     }
@@ -102,10 +98,13 @@ extension DrawerPanel where Accessory == EmptyView {
     }
 }
 
-/// Top-bar KEY cell that doubles as the Camelot drawer toggle, so the wheel opens from the value it explains.
-struct TopBarKeyCell: View {
+/// Key and tempo are independent from the mixer and spectrum drawers.
+struct TopBarAdjustmentCell: View {
+    let title: String
     let value: String
+    let hint: String
     let isOpen: Bool
+    let modified: Bool
     let action: () -> Void
 
     @State private var isHovered = false
@@ -113,16 +112,13 @@ struct TopBarKeyCell: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: "circle.circle")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(isOpen ? .accentColor : .white.opacity(0.72))
-                Text("KEY")
+                Text(title)
                     .font(.system(size: 8, weight: .semibold, design: .monospaced))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                 Text(value)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.92))
+                    .foregroundColor(modified ? .accentColor : .white.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
@@ -140,9 +136,9 @@ struct TopBarKeyCell: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("Camelot wheel (K)")
-        .accessibilityLabel("Key \(value). Camelot wheel")
-        .accessibilityHint(isOpen ? "Closes the Camelot wheel" : "Opens the Camelot wheel with compatible keys")
+        .help(hint)
+        .accessibilityLabel("\(title) \(value)")
+        .accessibilityHint(hint)
     }
 }
 

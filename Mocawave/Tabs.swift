@@ -12,7 +12,6 @@ final class PlayerTab: ObservableObject, Identifiable {
     let id = UUID()
     let viewModel: AudioPlayerViewModel
     var openDrawers: Set<InspectorDrawer> = []
-    var camelotSelection: CamelotKey?
 
     init(viewModel: AudioPlayerViewModel? = nil) {
         self.viewModel = viewModel ?? AudioPlayerViewModel()

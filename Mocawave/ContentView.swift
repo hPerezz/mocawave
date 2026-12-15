@@ -856,7 +856,8 @@ struct ContentView: View {
     @State private var windowRef: NSWindow?
     @State private var showDebugWindow = false
     @State private var openDrawers: Set<InspectorDrawer> = []
-    @State private var camelotSelection: CamelotKey?
+    private enum Adjustment { case key, tempo }
+    @State private var adjustment: Adjustment?
     /// Applied stems panel height: follows the content (state, collapsed lanes) a beat later, together with
     /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
     @State private var stemsLayout: StemsLayout
@@ -901,7 +902,7 @@ struct ContentView: View {
     private static let stemColumns = StemLaneColumns(leading: StemLaneMetrics.headerWidth, trailing: 0)
     private static let supportedAudioContentTypes = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"].compactMap { UTType(filenameExtension: $0) }
 
-    /// The tab this view shows; drawers and the Camelot selection are kept on it across tab switches.
+    /// The tab this view shows; open drawers are kept on it across tab switches.
     private let tab: PlayerTab
 
     @MainActor
@@ -910,7 +911,6 @@ struct ContentView: View {
         _viewModel = StateObject(wrappedValue: tab.viewModel)
         // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
         _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
-        _camelotSelection = State(initialValue: tab.camelotSelection)
         _stemsLayout = State(initialValue: StemsLayout(
             state: tab.viewModel.stemsState, lanes: tab.viewModel.stemLanes,
             hasGrid: FeatureFlags.barRuler && tab.viewModel.beatGrid != nil && tab.viewModel.duration > 0
@@ -1136,7 +1136,7 @@ struct ContentView: View {
         .padding(.top, Self.titleBarInset)
         .frame(height: stripHeight, alignment: .top)
         // The strip never inherits the drawer's spring: without this the waveform bars re-laid out with
-        // the drawer animation every time the Camelot opened or closed.
+        // the drawer animation every time a drawer opened or closed.
         .transaction { $0.animation = nil }
 
             ForEach(orderedOpenDrawers) { drawer in
@@ -1179,6 +1179,7 @@ struct ContentView: View {
         }
         .onChange(of: viewModel.fileName) { newName in
             windowRef?.title = newName
+            adjustment = nil
             // A new file means a new audio graph: the ANALYZER drawer follows it.
             if openDrawers.contains(.analyzer) { viewModel.setAnalyzer([.mix]) }
             midiViewer = nil
@@ -1187,16 +1188,6 @@ struct ContentView: View {
             if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
-        .onChange(of: camelotSelection) { tab.camelotSelection = $0 }
-        .onChange(of: viewModel.keyAnalysisResult) { result in
-            camelotSelection = TrackCamelot(result).transposed(semitones: viewModel.pitchSemitones).primary
-        }
-        .onChange(of: viewModel.pitchSemitones) { semitones in
-            // The wheel follows the transposed key.
-            withAnimation(MocaMotion.state) {
-                camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).transposed(semitones: semitones).primary
-            }
-        }
         .onChange(of: targetStemsLayout) { layout in
             scheduleStemsResize(to: layout)
         }
@@ -1295,15 +1286,23 @@ struct ContentView: View {
                 .frame(minWidth: 103)
             }
             TopBarDividerView()
-            TopBarValueCell(title: "BPM", value: bpmDisplayText(viewModel: viewModel))
-                .frame(width: 68)
+            TopBarAdjustmentCell(title: "BPM", value: bpmDisplayText(viewModel: viewModel),
+                                 hint: "Playback tempo (T)", isOpen: adjustment == .tempo,
+                                 modified: viewModel.playbackRate != 1) { toggleAdjustment(.tempo) }
+                .frame(width: 84)
+                .disabled(viewModel.duration <= 0)
+                .popover(isPresented: adjustmentBinding(.tempo), arrowEdge: .bottom) {
+                    TempoPopover(viewModel: viewModel)
+                }
             TopBarDividerView()
-            TopBarKeyCell(
-                value: keyCamelotDisplayText(viewModel: viewModel),
-                isOpen: openDrawers.contains(.camelot),
-                action: { toggleDrawer(.camelot) }
-            )
-            .frame(width: 148)
+            TopBarAdjustmentCell(title: "KEY", value: keyCamelotDisplayText(viewModel: viewModel),
+                                 hint: "Transpose key (K)", isOpen: adjustment == .key,
+                                 modified: viewModel.pitchSemitones != 0) { toggleAdjustment(.key) }
+                .frame(width: 132)
+                .disabled(viewModel.duration <= 0)
+                .popover(isPresented: adjustmentBinding(.key), arrowEdge: .bottom) {
+                    KeyPopover(viewModel: viewModel)
+                }
             if viewModel.stemsState != .unavailable {
                 TopBarDividerView()
                 TopBarStemsCell(
@@ -1398,13 +1397,6 @@ struct ContentView: View {
     @ViewBuilder
     private func drawerPanel(_ drawer: InspectorDrawer) -> some View {
         switch drawer {
-        case .camelot:
-            DrawerPanel(drawer: drawer, height: drawer.height(stems: stemsPanelHeight), onClose: { toggleDrawer(drawer) }) {
-                TransposeControl(semitones: viewModel.pitchSemitones) { viewModel.setPitch($0) }
-            } content: {
-                CamelotWheelView(track: viewModel.trackCamelot, selection: $camelotSelection,
-                                 semitones: viewModel.pitchSemitones)
-            }
         case .stems:
             DrawerPanel(drawer: drawer, height: stemsPanelHeight, titleWidth: Self.stemColumns.leading,
                         onClose: { toggleDrawer(drawer) }) {
@@ -1528,9 +1520,6 @@ struct ContentView: View {
     /// Opens with a spring and grows the window downward; closes faster than it opened (exit < enter).
     private func toggleDrawer(_ drawer: InspectorDrawer) {
         let opening = !openDrawers.contains(drawer)
-        if opening, drawer == .camelot, camelotSelection == nil {
-            camelotSelection = viewModel.trackCamelot.primary
-        }
         if drawer == .stems {
             stemsResizeTask?.cancel()
             if opening { stemsLayout = targetStemsLayout }
@@ -1582,15 +1571,15 @@ struct ContentView: View {
         }
     }
 
-    private func rotateCamelotSelection(by steps: Int) {
-        guard let current = camelotSelection ?? viewModel.trackCamelot.primary else { return }
-        withAnimation(MocaMotion.state) { camelotSelection = current.shifted(by: steps) }
+    private func toggleAdjustment(_ target: Adjustment) {
+        adjustment = adjustment == target ? nil : target
     }
 
-    private func setCamelotRing(major: Bool) {
-        guard let current = camelotSelection ?? viewModel.trackCamelot.primary,
-              current.isMajor != major else { return }
-        withAnimation(MocaMotion.state) { camelotSelection = current.otherRing }
+    private func adjustmentBinding(_ target: Adjustment) -> Binding<Bool> {
+        Binding(get: { adjustment == target }, set: { presented in
+            if presented { adjustment = target }
+            else if adjustment == target { adjustment = nil }
+        })
     }
 
     private func handleImportedAudio(_ result: Result<[URL], Error>) {
@@ -1634,9 +1623,10 @@ struct ContentView: View {
     }
 
     private func bpmDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        if let bpm = viewModel.displayBPM {
-            return "\(bpm)"
+        if let bpm = viewModel.displayBPM, bpm > 0 {
+            return TempoPopover.number(Float(bpm) * viewModel.playbackRate)
         }
+        if viewModel.playbackRate != 1 { return String(format: "%.2f×", viewModel.playbackRate) }
         return viewModel.isAnalyzingBPM ? "..." : "--"
     }
 
@@ -1713,15 +1703,24 @@ struct ContentView: View {
     }
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
-        // Don't intercept events destined for panels (like file dialogs)
-        if event.window is NSPanel {
-            return false
-        }
-
+        // Numeric tempo entry must never trigger mute, delete-cue or seek shortcuts.
+        if event.window?.firstResponder is NSTextView { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let camelotOpen = openDrawers.contains(.camelot)
-        if flags.isEmpty, event.keyCode == 40 { // 'k'
-            toggleDrawer(.camelot)
+        if adjustment != nil, event.keyCode == 53 {
+            adjustment = nil
+            return true
+        }
+        if adjustment == .key, flags.isEmpty, [27, 24, 29].contains(Int(event.keyCode)) {
+            switch event.keyCode {
+            case 27: viewModel.transpose(by: -1)
+            case 24: viewModel.transpose(by: 1)
+            default: viewModel.setPitch(0)
+            }
+            return true
+        }
+        if event.window is NSPanel { return false }
+        if viewModel.duration > 0, flags.isEmpty, event.keyCode == 40 || event.keyCode == 17 {
+            toggleAdjustment(event.keyCode == 40 ? .key : .tempo)
             return true
         }
         let stemsOpen = openDrawers.contains(.stems)
@@ -1743,34 +1742,8 @@ struct ContentView: View {
             viewModel.toggleStemMute(viewModel.stemLanes[lane].kind)
             return true
         }
-        if camelotOpen, flags.isEmpty, [27, 24, 29].contains(Int(event.keyCode)) { // − = 0: transpose
-            switch event.keyCode {
-            case 27: viewModel.transpose(by: -1)
-            case 24: viewModel.transpose(by: 1)
-            default: viewModel.setPitch(0)
-            }
-            return true
-        }
-        if camelotOpen, flags.subtracting([.numericPad, .function]) == [.option] { // arrows carry numericPad/function
-            switch event.keyCode {
-            case 123: rotateCamelotSelection(by: -1); return true
-            case 124: rotateCamelotSelection(by: 1); return true
-            case 126: setCamelotRing(major: true); return true
-            case 125: setCamelotRing(major: false); return true
-            default: break
-            }
-        }
-        if !camelotOpen, event.keyCode == 53, viewModel.selectedCueID != nil { // esc deselects a cue
+        if event.keyCode == 53, viewModel.selectedCueID != nil {
             viewModel.selectedCueID = nil
-            return true
-        }
-        if camelotOpen, event.keyCode == 53 { // esc
-            let trackKey = viewModel.trackCamelot.primary
-            if let trackKey, camelotSelection != trackKey {
-                withAnimation(MocaMotion.state) { camelotSelection = trackKey }
-            } else {
-                toggleDrawer(.camelot)
-            }
             return true
         }
         if stemsOpen, event.keyCode == 53 { // esc closes the mixer (after a selected cue)

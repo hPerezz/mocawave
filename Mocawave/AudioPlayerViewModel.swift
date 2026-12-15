@@ -38,9 +38,9 @@ final class AudioPlayerViewModel: ObservableObject {
     /// Stems of the open track: cached (instant, offline) or separated on demand by the local agent.
     @Published private(set) var stemsState: StemsState = StemsState.initial
     /// Mixer lanes, in StemKind order. Edits apply to the players immediately.
-    @Published var stemLanes: [StemLane] = [] { didSet { stemPlayer.apply(stemLanes) } }
+    @Published var stemLanes: [StemLane] = [] { didSet { updateMonitoring() } }
     @Published private(set) var stemsModelName: String?
-    /// While true (mixer drawer open) the audio comes from the stems; otherwise from the file itself.
+    /// The drawer can inspect stems while the untouched master continues to play.
     @Published private(set) var isStemMixActive = false
     private let stemPlayer = StemPlayer()
     private var currentStemSet: StemSet?
@@ -81,13 +81,21 @@ final class AudioPlayerViewModel: ObservableObject {
     private let debugLogFlushDelayNanoseconds: UInt64 = 250_000_000
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
-    /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at 0.
+    /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at unity speed and zero transposition.
     private var pitchUnit: AVAudioUnitTimePitch?
     /// Playback transposition in semitones (−12…+12); tempo is unchanged. Back to 0 when another file opens.
     @Published private(set) var pitchSemitones = 0
     static let pitchRange = -12...12
+    @Published private(set) var playbackRate: Float = 1
 
-    /// The analyzed key, transposed like the playback: what the top bar and the Camelot wheel show.
+    func setPlaybackRate(_ rate: Float) {
+        guard rate.isFinite else { return }
+        playbackRate = min(2, max(0.5, rate))
+        pitchUnit?.rate = playbackRate
+        pitchUnit?.bypass = playbackRate == 1 && pitchSemitones == 0
+    }
+
+    /// The analyzed key, transposed for the top bar and Key popover.
     var trackCamelot: TrackCamelot { TrackCamelot(keyAnalysisResult).transposed(semitones: pitchSemitones) }
 
     func transpose(by delta: Int) { setPitch(pitchSemitones + delta) }
@@ -96,7 +104,7 @@ final class AudioPlayerViewModel: ObservableObject {
         let clamped = min(max(semitones, Self.pitchRange.lowerBound), Self.pitchRange.upperBound)
         pitchSemitones = clamped
         pitchUnit?.pitch = Float(clamped * 100)          // cents
-        pitchUnit?.bypass = clamped == 0
+        pitchUnit?.bypass = clamped == 0 && playbackRate == 1
     }
 
     /// Extra delay the key shift adds before the speakers (0 when bypassed).
@@ -351,6 +359,7 @@ final class AudioPlayerViewModel: ObservableObject {
             engine.connect(engine.mainMixerNode, to: pitch, format: mixFormat)
             engine.connect(pitch, to: engine.outputNode, format: mixFormat)
             pitchUnit = pitch
+            setPlaybackRate(1)
             setPitch(0)
 
             try engine.start()
@@ -417,10 +426,11 @@ final class AudioPlayerViewModel: ObservableObject {
             }
         }
         if isStemMixActive, stemPlayer.isAttached {
-            // Main node muted but still the clock; every node starts on the same host time.
+            // Resolve every file seek before starting the shared clock.
+            stemPlayer.prepare(from: Double(startFrame) / audioFile.processingFormat.sampleRate)
+            updateMonitoring()
             let start = StemPlayer.sharedStartTime()
-            playerNode.volume = 0
-            stemPlayer.play(from: Double(startFrame) / audioFile.processingFormat.sampleRate, at: start)
+            stemPlayer.start(at: start)
             playerNode.play(at: start)
         } else {
             playerNode.volume = 1
@@ -1284,6 +1294,7 @@ final class AudioPlayerViewModel: ObservableObject {
         if analyzerTargets.contains(where: { if case .stem = $0 { return true } else { return false } }) {
             setAnalyzer([])   // the stem nodes are about to go
         }
+        playerNode?.volume = 1
         stemPlayer.detach()
         currentStemSet = nil
         stemLanes = []
@@ -1480,41 +1491,58 @@ final class AudioPlayerViewModel: ObservableObject {
         }
     }
 
-    /// The mixer drawer opened/closed: switch the audio source without stopping playback.
+    // Leave the master at unity for inspection. Pre-fader taps can still read each stem.
+    var shouldMonitorStems: Bool { isStemMixActive && isStemMixDirty }
+
+    private func updateMonitoring() {
+        guard stemPlayer.isAttached else { return }
+        let monitor = shouldMonitorStems
+        playerNode?.volume = monitor ? 0 : 1
+        stemPlayer.apply(stemLanes, audible: monitor)
+    }
+
     func setStemMixActive(_ active: Bool) {
         guard isStemMixActive != active else { return }
         isStemMixActive = active
         guard stemPlayer.isAttached else { return }
         if isPlaying { restartForMixChange() }
+        else { updateMonitoring() }
     }
 
-    /// Re-schedules every node from the current position on one shared start time (≈50 ms, inaudible
-    /// as a gap because the main node keeps playing until the stems take over).
     private func restartForMixChange() {
         guard let playerNode, let audioFile else { return }
-        let rate = audioFile.processingFormat.sampleRate
-        if isStemMixActive {
-            let lead = 0.05
-            let start = StemPlayer.sharedStartTime(lead: lead)
-            stemPlayer.play(from: mainNodeSeconds(at: start, rate: rate) ?? Double(currentFramePosition()) / rate + lead, at: start)
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(lead * 1_000_000_000))
-                guard let self, self.isStemMixActive else { return }
-                playerNode.volume = 0
-            }
-        } else {
+        guard isStemMixActive else {
             playerNode.volume = 1
             stemPlayer.stop()
+            return
         }
-    }
-
-    /// Where the (running) main node will be at host time `time`: its last render cycle, extrapolated.
-    /// Exact to the sample, unlike `currentFramePosition() + lead` (which is up to one IO buffer early).
-    private func mainNodeSeconds(at time: AVAudioTime, rate: Double) -> Double? {
-        guard let playerNode, let render = playerNode.lastRenderTime, render.isSampleTimeValid, render.isHostTimeValid,
-              let playerTime = playerNode.playerTime(forNodeTime: render), time.hostTime >= render.hostTime else { return nil }
-        let ahead = AVAudioTime.seconds(forHostTime: time.hostTime - render.hostTime)
-        return Double(startingFramePosition + playerTime.sampleTime) / playerTime.sampleRate + ahead
+        // Reopening an edited mix must start all sources from the very same frame.
+        // No delayed main-mute task may survive a seek or a rapid close/reopen.
+        if shouldMonitorStems {
+            seek(to: Double(currentFramePosition()) / audioFile.processingFormat.sampleRate)
+            return
+        }
+        updateMonitoring()
+        let rate = audioFile.processingFormat.sampleRate
+        // Project the last rendered source frame onto the shared start time.
+        // A cold decoder may consume the initial lead. Never play against an expired clock.
+        for lead in [0.05, 0.15] {
+            let start = StemPlayer.sharedStartTime(lead: lead)
+            var position = Double(currentFramePosition()) / rate + lead * Double(playbackRate)
+            if let render = playerNode.lastRenderTime, render.isHostTimeValid, render.isSampleTimeValid,
+               start.hostTime >= render.hostTime, let clock = playerNode.playerTime(forNodeTime: render) {
+                let advance = AVAudioTime.seconds(forHostTime: start.hostTime - render.hostTime)
+                position = Double(startingFramePosition) / rate + Double(clock.sampleTime) / clock.sampleRate
+                    + advance * Double(playbackRate)
+            }
+            stemPlayer.prepare(from: max(0, position))
+            if start.hostTime > StemPlayer.sharedStartTime(lead: 0.005).hostTime {
+                stemPlayer.start(at: start)
+                return
+            }
+        }
+        // Both deadlines missed. Re-anchor every player to the same source frame.
+        seek(to: Double(currentFramePosition()) / rate)
     }
 
     /// Anything moved off unity / muted / soloed (the drawer shows "Reset").
@@ -1741,6 +1769,7 @@ final class AudioPlayerViewModel: ObservableObject {
         playerNode = nil
         pitchUnit = nil
         pitchSemitones = 0
+        playbackRate = 1
         audioFile = nil
         startingFramePosition = 0
     }

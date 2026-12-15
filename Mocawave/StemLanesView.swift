@@ -411,11 +411,11 @@ struct StemsHeaderAccessory: View {
         }
         HStack(spacing: 4) {
             Circle().fill(Color.accentColor).frame(width: 5, height: 5)
-            Text("PLAYING STEMS")
+            Text(isMixDirty ? "STEM MIX" : "ORIGINAL")
                 .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.5))
         }
-        .help("While this panel is open you hear the stem mix; close it to hear the file itself")
+        .help("Solo, mute or adjust a fader to hear the stems. Reset restores the original mix.")
         Spacer(minLength: 0)
         if isMixDirty {
             QuietButton(title: "Reset", icon: "arrow.counterclockwise", action: onReset)

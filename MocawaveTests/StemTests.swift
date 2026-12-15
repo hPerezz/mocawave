@@ -57,6 +57,41 @@ final class StemTests: XCTestCase {
     }
 
     @MainActor
+    func testPlaybackRateAndPitchAreIndependent() {
+        let model = AudioPlayerViewModel(userDefaults: UserDefaults(suiteName: "StemTests-\(UUID())")!)
+        XCTAssertEqual(model.playbackRate, 1)
+        model.setPitch(3)
+        model.setPlaybackRate(1.25)
+        XCTAssertEqual(model.pitchSemitones, 3)
+        model.setPitch(0)
+        XCTAssertEqual(model.playbackRate, 1.25)
+        model.setPlaybackRate(.nan)
+        XCTAssertEqual(model.playbackRate, 1.25)
+        model.setPlaybackRate(3)
+        XCTAssertEqual(model.playbackRate, 2)
+        model.setPlaybackRate(0)
+        XCTAssertEqual(model.playbackRate, 0.5)
+    }
+
+    @MainActor
+    func testOpeningStemsKeepsOriginalUntilMixChanges() {
+        let model = AudioPlayerViewModel(userDefaults: UserDefaults(suiteName: "StemTests-\(UUID())")!)
+        model.stemLanes = StemKind.allCases.map { StemLane(kind: $0, peaks: [], rmsDb: -20) }
+        model.setStemMixActive(true)
+        XCTAssertFalse(model.shouldMonitorStems)
+        model.toggleStemSolo(.bass)
+        XCTAssertTrue(model.shouldMonitorStems)
+        model.setStemMixActive(false)
+        XCTAssertFalse(model.shouldMonitorStems)
+        model.setStemMixActive(true)
+        XCTAssertTrue(model.shouldMonitorStems)
+        model.resetStemMix()
+        XCTAssertFalse(model.shouldMonitorStems)
+        model.setStemVolume(.drums, 0.7)
+        XCTAssertTrue(model.shouldMonitorStems)
+    }
+
+    @MainActor
     func testExclusiveSoloAndReset() {
         let model = AudioPlayerViewModel(userDefaults: UserDefaults(suiteName: "StemTests-\(UUID())")!)
         model.stemLanes = StemKind.allCases.map { StemLane(kind: $0, peaks: [], rmsDb: -20) }
@@ -98,8 +133,53 @@ final class StemTests: XCTestCase {
         let working = StemLanesView.contentHeight(state: .separating(progress: 0.5, eta: nil, stage: "separating"), lanes: [])
         XCTAssertEqual(working, 6 * StemLaneMetrics.laneHeight + 5 * StemLaneMetrics.spacing)
         XCTAssertEqual(StemLanesView.contentHeight(state: .idle, lanes: []), StemLaneMetrics.messageHeight)
-        XCTAssertEqual(InspectorDrawer.allCases.first, .stems)                         // stacks above Camelot
+        XCTAssertEqual(InspectorDrawer.allCases.first, .stems)
         XCTAssertEqual(InspectorDrawer.extraHeight(for: [.stems], stemsHeight: 100), 100 + InspectorDrawer.bottomInset)
+    }
+
+    @MainActor
+    func testSixStemsRenderBassAndDrumsInSyncAfterSeeks() throws {
+        let dir = try Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for rate in [44100, 48000] {
+            let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 2)!
+            let engine = AVAudioEngine()
+            let player = StemPlayer()
+            let manifest = StemManifest(version: 1, model: "sync", source: .init(path: "impulse", size: nil, duration: 1),
+                                        sampleRate: Double(rate), created: nil, stems: [])
+            var set = StemSet(directory: dir, manifest: manifest, files: [])
+            for kind in StemKind.allCases {
+                let url = dir.appendingPathComponent("\(rate)-\(kind.rawValue).wav")
+                let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate))!
+                buf.frameLength = buf.frameCapacity
+                for channel in 0..<2 {
+                    buf.floatChannelData![channel].update(repeating: 0, count: rate)
+                }
+                if kind == .bass || kind == .drums {
+                    for start in [0, rate / 2, rate * 3 / 4] {
+                        buf.floatChannelData![kind == .bass ? 0 : 1][start + 529 + 256] = 0.5
+                    }
+                }
+                try AVAudioFile(forWriting: url, settings: format.settings).write(from: buf)
+                set.files.append((kind, url, -20))
+            }
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
+            XCTAssertTrue(player.attach(set, to: engine, offsetFrames: 529))
+            try engine.start()
+            let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024)!
+            for seconds in [0.0, 0.75, 0.5, 0.0] {
+                player.prepare(from: seconds)
+                player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: Double(rate)))
+                XCTAssertEqual(try engine.renderOffline(1024, to: out), .success)
+                for channel in 0..<2 {
+                    let hits = (0..<Int(out.frameLength)).filter { abs(out.floatChannelData![channel][$0]) > 0.25 }
+                    XCTAssertEqual(hits, [256], "rate \(rate) seek \(seconds) channel \(channel)")
+                }
+            }
+            player.stop()
+            engine.stop()
+            player.detach()
+        }
     }
 
     // MARK: Store

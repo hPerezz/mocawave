@@ -53,8 +53,8 @@ final class StemPlayer {
         engine = nil
     }
 
-    /// Schedules every stem from `seconds` and starts it at `time` (shared with the main node).
-    func play(from seconds: TimeInterval, at time: AVAudioTime) {
+    /// Schedule and prime all decoders before issuing any play command.
+    func prepare(from seconds: TimeInterval) {
         for (kind, node) in nodes {
             guard let file = files[kind] else { continue }
             let rate = file.processingFormat.sampleRate
@@ -63,6 +63,12 @@ final class StemPlayer {
             node.stop()
             guard count > 0 else { continue }
             node.scheduleSegment(file, startingFrame: start, frameCount: count, at: nil)
+            node.prepare(withFrameCount: min(count, 4096))
+        }
+    }
+
+    func start(at time: AVAudioTime) {
+        for node in nodes.values {
             node.play(at: time)
         }
     }
@@ -71,10 +77,10 @@ final class StemPlayer {
         nodes.values.forEach { $0.stop() }
     }
 
-    func apply(_ lanes: [StemLane]) {
+    func apply(_ lanes: [StemLane], audible: Bool) {
         let anySolo = lanes.contains { $0.isSoloed }
         for lane in lanes {
-            nodes[lane.kind]?.volume = lane.gain(anySolo: anySolo)
+            nodes[lane.kind]?.volume = audible ? lane.gain(anySolo: anySolo) : 0
         }
     }
 
