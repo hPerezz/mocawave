@@ -48,10 +48,8 @@ enum StemLaneMetrics {
 }
 
 private enum LanePalette {
-    static let neutral = Color(white: 0.68)
     static let rail = Color.white.opacity(0.22)
     static let divider = Color.white.opacity(0.09)
-    static let selected = Color.white.opacity(0.075)
 }
 
 extension StemsState {
@@ -641,7 +639,7 @@ struct StemLaneRow: View {
     var select: () -> Void = {}
     @State private var hovered = false
 
-    private var tint: Color { isSelected ? lane.kind.color : LanePalette.neutral }
+    private var tint: Color { lane.kind.color }
 
     private var isAudible: Bool { lane.gain(anySolo: anySolo) > 0 }
     private var height: CGFloat { StemLaneMetrics.laneHeight }
@@ -659,7 +657,7 @@ struct StemLaneRow: View {
         }
         .frame(height: height)
         .background(RoundedRectangle(cornerRadius: 7)
-            .fill(isSelected ? LanePalette.selected : Color.white.opacity(hovered ? 0.035 : 0)))
+            .fill(isSelected ? lane.kind.color.opacity(0.085) : Color.white.opacity(hovered ? 0.035 : 0)))
         .overlay(alignment: .bottom) {
             LanePalette.divider.frame(height: 1).allowsHitTesting(false)
         }
@@ -764,8 +762,8 @@ struct StemLaneRow: View {
         .animation(MocaMotion.state, value: isAudible)
     }
 
-    private var playedColor: Color { tint.opacity(isAudible ? 1 : 0.40) }
-    private var unplayedColor: Color { tint.opacity(isAudible ? 0.82 : 0.28) }
+    private var playedColor: Color { tint.opacity(isAudible ? (isSelected ? 1 : 0.89) : 0.36) }
+    private var unplayedColor: Color { tint.opacity(isAudible ? (isSelected ? 0.82 : 0.65) : 0.23) }
 }
 
 /// M / S buttons. ⌥-click passes `exclusive = true` (solo only this lane).
@@ -947,8 +945,8 @@ struct SectionBackdrop: View, Equatable {
     let sections: [WaveformSection]
     let columns: StemLaneColumns
 
-    static let washOpacity = 0.045
-    static let lineOpacity = 0.42
+    static let washOpacity = 0.105
+    static let lineOpacity = 0.52
 
     var body: some View {
         HStack(spacing: 0) {
@@ -984,7 +982,7 @@ struct StemDragHandle: View {
     var body: some View {
         Text(kind.rawValue.capitalized)
             .font(.system(size: 13, weight: .semibold))
-            .foregroundColor((isSelected ? kind.color : Color.white).opacity(isAudible ? 1 : 0.56))
+            .foregroundColor(kind.color.opacity(isAudible ? (isSelected ? 1 : 0.94) : 0.55))
             .lineLimit(1)
             .minimumScaleFactor(0.86)
             .padding(.vertical, 3)

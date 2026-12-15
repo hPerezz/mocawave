@@ -13,7 +13,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { showMainWindow() }
+        MainActor.assumeIsolated {
+            #if MOCA_LIVE_DEV
+            DevPreview.start()
+            #endif
+            showMainWindow()
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 

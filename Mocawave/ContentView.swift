@@ -1120,9 +1120,20 @@ struct ContentView: View {
                     .font(.system(size: 19, weight: .semibold))
                     .minimumScaleFactor(0.82)
                     .truncationMode(.tail)
-                Text(viewModel.errorMessage ?? identity.artist)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
+                HStack(spacing: 7) {
+                    Text(viewModel.errorMessage ?? identity.artist)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
+                    #if MOCA_LIVE_DEV
+                    Text("1.4 DEV")
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.68))
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .fixedSize()
+                        .help("Local Debug build")
+                    #endif
+                }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)

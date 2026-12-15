@@ -32,3 +32,13 @@ A main permanece em 1.2 para a revisão. A base interna 1.3 (11) está em omaya/
 ## Próximo experimento · Vocal Viewer
 
 Em Next to Me, mostrar blocos de notas estimadas e a curva contínua da frequência fundamental em uma grade de semitons. Preservar vibrato, slides e desvios dentro de cada nota. Interromper a curva em respirações e trechos sem altura definida. Marcar baixa confiança em dobras e harmonias. Permitir solo, zoom e loop com o transporte comum. Somente leitura. Primeiro validar uma frase por escuta. Letras e análise de timbre são estudos independentes.
+
+## Debug local · build 15
+
+A aba ativa e o cabeçalho compartilham a superfície de vidro cinza. O play fica à esquerda. O mascote animado e os medidores ficam à direita. No modo Stems a forma de onda segue a cor do canal e o fundo segue a seção. O desenvolvimento dos dois painéis simultâneos continua como próximo marco.
+
+O build de desenvolvimento usa Xcode Debug, o identificador da Alpha e a indicação 1.4 DEV. O fluxo atual atualiza a cópia já instalada em ~/Applications/Mocawave 1.4.app. A versão 1.3 usa outro identificador.
+
+Para acompanhar as edições na branch codex/mocawave-1.4, inicie `python3 scripts/watch-local-dev.py` na raiz do repositório. O monitor observa alterações locais após a inicialização, espera os arquivos estabilizarem e executa `/bin/zsh scripts/build-local-dev.zsh`. Só substitui o aplicativo após validar a assinatura do Debug. Consulte ~/Library/Caches/MocawaveDev14/build.log se a compilação falhar.
+
+O app aguarda uma pausa na reprodução e uma janela livre de diálogos antes de reiniciar. O Debug tenta reabrir arquivos acessíveis e recuperar a aba ativa, a posição, o modo Stems e os controles de mix. Seleção visual, popovers e painéis temporários não são restaurados. Ctrl+C encerra o monitor. Ele também sai ao detectar a troca de branch. Não há inicialização automática ao ligar o Mac.

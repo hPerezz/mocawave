@@ -134,6 +134,13 @@ final class AudioPlayerViewModel: ObservableObject {
         }
     }
 
+    #if MOCA_LIVE_DEV
+    func restorePreviewKey(_ key: CamelotKey, pitch: Int) {
+        manualRoot = key.transposed(semitones: -pitch)
+        manualMajor = nil
+    }
+    #endif
+
     func resetKey() {
         manualRoot = nil
         manualMajor = nil
@@ -302,7 +309,7 @@ final class AudioPlayerViewModel: ObservableObject {
     /// Opens a file. Files AVAudioFile can't read (Opus in .m4a) are decoded once in the background and
     /// played from that copy.
     @discardableResult
-    func open(url: URL) -> Bool {
+    func open(url: URL, autoplay: Bool = true) -> Bool {
         prepareTask?.cancel()
         isPreparingAudio = false
         guard isSupported(url: url) else {
@@ -312,9 +319,9 @@ final class AudioPlayerViewModel: ObservableObject {
         switch AudioDecoding.status(of: url) {
         case .native:
             sourceURL = nil
-            return openPlayable(url: url)
+            return openPlayable(url: url, autoplay: autoplay)
         case .cached(let copy):
-            return openDecodedCopy(copy, of: url)
+            return openDecodedCopy(copy, of: url, autoplay: autoplay)
         case .needsDecoding(let dest):
             stopAndReset()
             sourceURL = url
@@ -326,7 +333,7 @@ final class AudioPlayerViewModel: ObservableObject {
                     try await AudioDecoding.decode(url, to: dest)
                     guard let self, !Task.isCancelled, self.sourceURL == url else { return }
                     self.isPreparingAudio = false
-                    self.openDecodedCopy(dest, of: url)
+                    self.openDecodedCopy(dest, of: url, autoplay: autoplay)
                 } catch {
                     guard let self, !Task.isCancelled, self.sourceURL == url else { return }
                     self.isPreparingAudio = false
@@ -338,15 +345,15 @@ final class AudioPlayerViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func openDecodedCopy(_ copy: URL, of original: URL) -> Bool {
-        let ok = openPlayable(url: copy)
+    private func openDecodedCopy(_ copy: URL, of original: URL, autoplay: Bool) -> Bool {
+        let ok = openPlayable(url: copy, autoplay: autoplay)
         sourceURL = original
         fileName = original.lastPathComponent
         return ok
     }
 
     @discardableResult
-    private func openPlayable(url: URL) -> Bool {
+    private func openPlayable(url: URL, autoplay: Bool) -> Bool {
         errorMessage = nil
 
         let previousURL = currentURL
@@ -434,7 +441,7 @@ final class AudioPlayerViewModel: ObservableObject {
         // exception ("player did not see an IO cycle") that skips the rest of open().
         loadOrAnalyze(url: url)
         loadCachedStems(for: url)
-        play()
+        if autoplay { play() }
         if showSpectrogram {
             analyzeAndRenderSpectrogram(for: url)
         }
