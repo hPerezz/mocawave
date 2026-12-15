@@ -1,12 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Footer line under the waveform. The header says what is *measured in the file* (level, peak, real quality,
-/// BPM, key); the footer says *what the track is* (genre, energy, year, label, and which sources say so), in the
-/// same visual language as the header cells: icon + value, monospaced 10 pt semibold, a meter like LUFS/dB.
-/// Click the sources icon for a list with what it said (✓ = agrees with the consensus).
+/// The local quality estimate is independent of store availability.
 struct TrackInfoFooter: View {
     let state: TrackInfoState
+    let quality: String
     let onRetry: () -> Void
     var engine: EngineStartState = .idle
     var onStartEngine: () -> Void = {}
@@ -38,15 +36,22 @@ struct TrackInfoFooter: View {
             case .ready(let info):
                 ready(info)
             }
-            if case .ready = state {} else { Spacer(minLength: 0) }   // ready() places its own spacer
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 11).accessibilityHidden(true)
+            HStack(spacing: 5) {
+                Text("REAL QUALITY").font(.system(size: 9, weight: .medium, design: .monospaced))
+                Text(quality).font(.system(size: 10, weight: .semibold, design: .monospaced))
+            }
+            .foregroundColor(Color(white: 0.79))
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+            .help("Estimated audio quality from the file spectrum")
+            Spacer(minLength: MocaSpace.m)
+            if case .ready(let info) = state { releaseCredit(info) }
         }
         .frame(height: 18)
         .animation(MocaMotion.state, value: state)
     }
 
-    /// [genre · energy] ……… [sources] │ label · year
-    /// Left = what the track is; right, flush with the waveform's right edge = who says so and the release
-    /// credit, separated by the same thin divider the header uses.
     @ViewBuilder
     private func ready(_ info: TrackInfo) -> some View {
         HStack(spacing: MocaSpace.m) {
@@ -55,7 +60,9 @@ struct TrackInfoFooter: View {
                 EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
             }
         }
-        Spacer(minLength: MocaSpace.m)
+    }
+
+    private func releaseCredit(_ info: TrackInfo) -> some View {
         HStack(spacing: MocaSpace.s) {
             if !info.storeSources.isEmpty { SourcesButton(info: info) }
             if info.storesOffline == true {

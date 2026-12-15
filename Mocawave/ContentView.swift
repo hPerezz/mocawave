@@ -787,27 +787,6 @@ private struct OutputMeter<Cup: View>: View {
     }
 }
 
-struct TopBarQualityCell: View {
-    let value: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Text("REAL QUALITY")
-                .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-
-            Text(value)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.9))
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-        }
-        .padding(.horizontal, 8)
-        .frame(minWidth: 155, maxHeight: .infinity, alignment: .leading)
-    }
-}
-
 struct TopBarWaveformToggleCell: View {
     let isOn: Bool
     let action: () -> Void
@@ -1170,7 +1149,6 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: MocaSpace.m) {
             Text(viewModel.fileName).font(.headline).lineLimit(1).truncationMode(.middle)
             if let message = viewModel.errorMessage { Text(message).font(.caption).textSelection(.enabled) }
-            TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel)).frame(height: 22)
             if case .ready(let info) = viewModel.trackInfo, !info.localSources.isEmpty {
                 SourceList(info: info, sources: info.localSources)
             }
@@ -1292,7 +1270,8 @@ struct ContentView: View {
     @ViewBuilder
     private var playerFooter: some View {
         if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
-            TrackInfoFooter(state: viewModel.trackInfo, onRetry: { viewModel.retryTrackInfo() },
+            TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),
+                            onRetry: { viewModel.retryTrackInfo() },
                             engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
                 .padding(.horizontal, 24)
                 .frame(height: Self.footerHeight)
