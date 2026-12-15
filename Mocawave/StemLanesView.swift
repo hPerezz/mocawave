@@ -31,12 +31,15 @@ struct StemLaneActions {
     var toggleAnalyzer: (AnalyzerTarget, _ adding: Bool) -> Void = { _, _ in }
     /// MIDI piano roll for a lane, in the analyzer's slot (click on a ready MIDI chip).
     var toggleMidiViewer: (StemKind) -> Void = { _ in }
+    var fold: (StemKind) -> Void = { _ in }
+    var selectRange: (Range<Double>?) -> Void = { _ in }
 }
 
 enum StemLaneMetrics {
     static let laneHeight: CGFloat = 64
+    static let foldedHeight: CGFloat = 32
     /// Track header column (name, M/S, fader + dB), DAW-style on the left.
-    static let headerWidth: CGFloat = 216
+    static let headerWidth: CGFloat = 230
     static let headerGap: CGFloat = 8
     /// Global row on top: ALL M/S + section ruler.
     static let globalRowHeight: CGFloat = 28
@@ -125,6 +128,9 @@ struct StemLanesView: View {
     var analyzerFeed: AnalyzerFeed? = nil
     /// The lane whose MIDI is shown under the lanes (instead of the analyzer).
     var midiViewer: StemKind? = nil
+    var viewport: StemViewport
+    var folded: Set<StemKind>
+    var selection: Range<Double>?
 
     static let rulerHeight: CGFloat = 14
 
@@ -137,7 +143,7 @@ struct StemLanesView: View {
     private func selectLane(at y: CGFloat) {
         var top = StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
         for lane in lanes {
-            let bottom = top + StemLaneMetrics.laneHeight
+            let bottom = top + (folded.contains(lane.kind) ? StemLaneMetrics.foldedHeight : StemLaneMetrics.laneHeight)
             if (top..<bottom).contains(y) {
                 if selectedKind != lane.kind { selectedKind = lane.kind }
                 return
@@ -150,7 +156,11 @@ struct StemLanesView: View {
          actions: StemLaneActions = StemLaneActions(), engine: EngineStartState = .idle,
          sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0,
          midi: MidiState = .unavailable, analyzerTargets: [AnalyzerTarget] = [], analyzerFeed: AnalyzerFeed? = nil,
-         midiViewer: StemKind? = nil) {
+         midiViewer: StemKind? = nil, viewport: StemViewport = .init(), folded: Set<StemKind> = [],
+         selection: Range<Double>? = nil) {
+        self.viewport = viewport
+        self.folded = folded
+        self.selection = selection
         self.engine = engine
         self.midi = midi
         self.analyzerTargets = analyzerTargets
@@ -204,22 +214,19 @@ struct StemLanesView: View {
     private var laneStack: some View {
         let ready = state == .ready && !lanes.isEmpty
         let anySolo = lanes.contains { $0.isSoloed }
-        return VStack(spacing: StemLaneMetrics.spacing) {
-            laneRows(ready: ready, anySolo: anySolo)
-
-        }
+        return laneRows(ready: ready, anySolo: anySolo)
     }
 
-    @ViewBuilder
     private func laneRows(ready: Bool, anySolo: Bool) -> some View {
-        VStack(spacing: StemLaneMetrics.spacing) {
+        let layout = StemClipLayout(grid: grid, duration: duration, markers: sections.map(\.start))
+        return VStack(spacing: StemLaneMetrics.spacing) {
             if ready {
-                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections,
+                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections, viewport: viewport,
                               columns: columns, actions: actions,
                               analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix))
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
                     StemLaneRow(lane: lane, index: index, anySolo: anySolo, isRevealed: index < revealed,
-                                progress: progress, columns: columns, actions: actions, midi: midi,
+                                progress: progress, columns: columns, actions: actions, layout: layout, viewport: viewport, folded: folded.contains(lane.kind), midi: midi,
                                 analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.stem(lane.kind)),
                                 isViewingMidi: midiViewer == lane.kind,
                                 isSelected: selectedKind == lane.kind || lane.isSoloed ||
@@ -230,7 +237,7 @@ struct StemLanesView: View {
                     // Bar numbers under the lanes, on the lanes' time axis (same columns as the waveforms).
                     HStack(spacing: 0) {
                         Color.clear.frame(width: columns.leading)
-                        BarRulerOverlay(grid: grid, duration: duration)
+                        BarRulerOverlay(grid: grid, duration: duration).timeline(viewport)
                         Color.clear.frame(width: columns.trailing)
                     }
                     .frame(height: Self.rulerHeight)
@@ -243,14 +250,15 @@ struct StemLanesView: View {
             }
         }
         .background {
-            if ready, !sections.isEmpty {
-                SectionBackdrop(sections: sections, columns: columns)
+            if ready {
+                SectionBackdrop(sections: sections, columns: columns, viewport: viewport, lines: layout.lines).equatable()
                     .transition(.opacity)
             }
         }
         .overlay {
             if ready {
-                PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek, onSelect: selectLane)
+                PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek, onSelect: selectLane,
+                              viewport: viewport, selection: selection, selectRange: actions.selectRange)
             }
         }
     }
@@ -616,6 +624,9 @@ struct StemLaneRow: View {
     let progress: Double
     let columns: StemLaneColumns
     let actions: StemLaneActions
+    let layout: StemClipLayout
+    let viewport: StemViewport
+    let folded: Bool
     var midi: MidiState = .unavailable
     /// Analyzer toggle state; nil hides the toggle (feature off).
     var analyzerOn: Bool? = nil
@@ -628,7 +639,7 @@ struct StemLaneRow: View {
     private var tint: Color { lane.kind.color }
 
     private var isAudible: Bool { lane.gain(anySolo: anySolo) > 0 }
-    private var height: CGFloat { StemLaneMetrics.laneHeight }
+    private var height: CGFloat { folded ? StemLaneMetrics.foldedHeight : StemLaneMetrics.laneHeight }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -639,10 +650,10 @@ struct StemLaneRow: View {
                 .simultaneousGesture(TapGesture().onEnded { select() })
                 .onHover { hovered = $0 }
             Color.clear.frame(width: StemLaneMetrics.headerGap)
-            waveform
+            waveform.timeline(viewport)
         }
         .frame(height: height)
-        .background(RoundedRectangle(cornerRadius: 7)
+        .background(Rectangle()
             .fill(isSelected ? lane.kind.color.opacity(0.085) : Color.white.opacity(hovered ? 0.035 : 0)))
         .overlay(alignment: .bottom) {
             LanePalette.divider.frame(height: 1).allowsHitTesting(false)
@@ -658,10 +669,22 @@ struct StemLaneRow: View {
     @ViewBuilder
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                dragHandle
-                Spacer(minLength: 4)
-                if midi != .unavailable, MidiState.supports(lane.kind) {
+            HStack(spacing: 3) {
+                Button { actions.fold(lane.kind) } label: {
+                    Image(systemName: folded ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold)).foregroundColor(.secondary)
+                        .frame(width: 12, height: 20).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(folded ? "Expand channel" : "Collapse channel")
+                dragHandle.layoutPriority(1)
+                Spacer(minLength: 1)
+                if lane.kind == .vocals, midi.set?.manifest.parts["vocals"] != nil {
+                    Button { select(); actions.toggleMidiViewer(.vocals) } label: {
+                        Text("PITCH").font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .foregroundColor(.black).frame(width: 42, height: 16)
+                            .background(Capsule().fill(tint))
+                            .overlay(Capsule().stroke(isViewingMidi ? Color.white : .clear))
+                    }.buttonStyle(.plain).help("Vocal pitch and estimated notes (P)")
+                } else if midi != .unavailable, MidiState.supports(lane.kind) {
                     MidiChip(kind: lane.kind, state: midi, onMake: { select(); actions.makeMidi() },
                              isViewing: isViewingMidi, onView: { select(); actions.toggleMidiViewer(lane.kind) })
                         .scaleEffect(1.15)
@@ -679,14 +702,16 @@ struct StemLaneRow: View {
                 }
                 toggles
             }
-            HStack(spacing: 6) {
-                fader
-                Text(StemLane.dbText(lane.volume) + " dB")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(lane.volume == 1 ? MocaTheme.secondaryText : .white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(width: 57, alignment: .trailing)
+            if !folded {
+                HStack(spacing: 6) {
+                    fader
+                    Text(StemLane.dbText(lane.volume) + " dB")
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundColor(lane.volume == 1 ? MocaTheme.secondaryText : .white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(width: 57, alignment: .trailing)
+                }
             }
         }
     }
@@ -730,21 +755,21 @@ struct StemLaneRow: View {
 
     private var waveform: some View {
         ZStack {
-            StemWaveformCanvas(peaks: lane.peaks, color: unplayedColor).equatable()
-            StemWaveformCanvas(peaks: lane.peaks, color: playedColor).equatable()
+            StemWaveformCanvas(peaks: lane.peaks, layout: layout, color: unplayedColor).equatable()
+            StemWaveformCanvas(peaks: lane.peaks, layout: layout, color: playedColor).equatable()
                 .mask(alignment: .leading) {
                     GeometryReader { geo in
                         Rectangle().frame(width: geo.size.width * min(max(progress, 0), 1))
                     }
                 }
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 2)
         .mask(alignment: .leading) {
             // Reveal: a left-to-right wipe, like the lane being written.
             Rectangle().scaleEffect(x: isRevealed ? 1 : 0.001, anchor: .leading)
         }
         .opacity(isRevealed ? 1 : 0)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .clipped()
         .animation(MocaMotion.state, value: isAudible)
     }
 
@@ -843,25 +868,101 @@ struct StemFader: View {
     }
 }
 
-/// A stem's peak envelope as the main waveform draws it (2 pt bars, 1 pt gaps), so lanes and strip share bars.
-/// Equatable: redrawn only when the envelope, colour or size change, not on every playhead tick.
+/// Display-only ranges in normalized source time. No audio or cue edits.
+struct StemClipLayout: Equatable {
+    let duration: Double
+    let gap: Double
+    let cuts: [Double]
+    let lines: [Double]
+
+    init(grid: BeatGrid?, duration: Double, markers: [Double]) {
+        self.duration = duration
+        let sections = Set(markers.filter { $0 > 0 && $0 < 1 })
+        guard let grid, duration > 0, duration.isFinite, grid.barPeriod.isFinite,
+              grid.barPeriod > 0, grid.downbeat.isFinite else {
+            gap = 1
+            cuts = sections.sorted()
+            lines = []
+            return
+        }
+        gap = grid.barPeriod / 2
+        let bars = BarRulerOverlay.bars(grid: grid, duration: duration)
+        var boundaries = sections
+        var guides: [Double] = []
+        for bar in bars where bar.time > 0 && (bar.number - 1).isMultiple(of: 4) {
+            let x = bar.time / duration
+            guard !sections.contains(where: { abs($0 - x) * duration < grid.barPeriod }) else { continue }
+            guides.append(x)
+            if (bar.number - 1).isMultiple(of: 8) { boundaries.insert(x) }
+        }
+        lines = guides
+        cuts = boundaries.sorted()
+    }
+
+    static func regions(peaks: [Float], duration: Double, cuts: [Double], gap: Double) -> [Range<Double>] {
+        guard let peak = peaks.max(), peak > 0 else { return [] }
+        let threshold = peak * 0.025
+        let count = Double(peaks.count)
+        var spans: [Range<Double>] = []
+        var first: Int?
+        var last = -1
+        func appendRun(_ start: Int, _ end: Int) {
+            var lower = Double(start) / count
+            let upper = Double(end) / count
+            for cut in cuts where cut > lower && cut < upper {
+                spans.append(lower..<cut)
+                lower = cut
+            }
+            spans.append(lower..<upper)
+        }
+        for i in peaks.indices where peaks[i] >= threshold {
+            if let start = first, Double(i - last - 1) * duration / count >= gap {
+                appendRun(start, last + 1)
+                first = nil
+            }
+            if first == nil { first = i }
+            last = i
+        }
+        if let first { appendRun(first, last + 1) }
+        return spans
+    }
+}
+
+/// The played layer is masked in the parent, keeping this drawing independent of the playhead.
 struct StemWaveformCanvas: View, Equatable {
     let peaks: [Float]
+    let layout: StemClipLayout
     let color: Color
 
     var body: some View {
         Canvas { context, size in
             guard !peaks.isEmpty, size.width > 0 else { return }
-            let barWidth: CGFloat = 2, gap: CGFloat = 1
-            let count = max(1, Int((size.width + gap) / (barWidth + gap)))
+            let regions = StemClipLayout.regions(peaks: peaks, duration: layout.duration,
+                                                 cuts: layout.cuts, gap: layout.gap)
+            let count = max(1, Int(size.width / 2))
+            let step = size.width / CGFloat(count)
             let bars = Self.resample(peaks, to: count)
-            var path = Path()
-            for i in 0..<count {
-                let h = max(1, CGFloat(bars[i]) * size.height)
-                path.addRoundedRect(in: CGRect(x: CGFloat(i) * (barWidth + gap), y: (size.height - h) / 2, width: barWidth, height: h),
-                                    cornerSize: CGSize(width: 1, height: 1))
+            var blocks = Path(), edges = Path(), wave = Path()
+            for span in regions {
+                let start = span.lowerBound * size.width
+                let width = (span.upperBound - span.lowerBound) * size.width
+                let inset = min(0.85, width * 0.12)
+                let rect = CGRect(x: start + inset, y: 0, width: width - inset * 2, height: size.height)
+                blocks.addRect(rect)
+                edges.addRect(CGRect(x: rect.minX, y: 0, width: rect.width, height: 2))
+                let lo = max(0, Int(rect.minX / step))
+                let hi = min(count, Int(ceil(rect.maxX / step)))
+                for i in lo..<hi where bars[i] > 0 {
+                    let x = max(rect.minX, CGFloat(i) * step)
+                    let w = min(step * 0.72, rect.maxX - x)
+                    let h = max(1, CGFloat(bars[i]) * (size.height - 12))
+                    wave.addRect(CGRect(x: x, y: (size.height - h) / 2 + 1, width: w, height: h))
+                }
             }
-            context.fill(path, with: .color(color))
+            context.fill(blocks, with: .color(color.opacity(0.17)))
+            context.stroke(blocks, with: .color(color.opacity(0.38)), lineWidth: 0.75)
+            context.fill(edges, with: .color(color.opacity(0.86)))
+            context.fill(wave, with: .color(color))
         }
     }
 
@@ -894,6 +995,10 @@ private struct PlayheadLayer: View {
     let columns: StemLaneColumns
     let onSeek: (Double) -> Void
     let onSelect: (CGFloat) -> Void
+    let viewport: StemViewport
+    let selection: Range<Double>?
+    let selectRange: (Range<Double>?) -> Void
+    @State private var dragRange: Range<Double>?
     @State private var hoverX: CGFloat?
 
     var body: some View {
@@ -902,19 +1007,36 @@ private struct PlayheadLayer: View {
             GeometryReader { geo in
                 let w = max(geo.size.width, 1)
                 ZStack(alignment: .topLeading) {
+                    if let range = dragRange ?? selection {
+                        let start = viewport.local(range.lowerBound)
+                        let end = viewport.local(range.upperBound)
+                        Rectangle().fill(Color.accentColor.opacity(0.15))
+                            .overlay(Rectangle().stroke(Color.accentColor.opacity(0.8), lineWidth: 1))
+                            .frame(width: (end - start) * w).offset(x: start * w)
+                    }
                     if let hoverX {
                         Rectangle().fill(Color.white.opacity(0.22)).frame(width: 1).offset(x: hoverX)
                     }
                     Rectangle().fill(Color.white.opacity(0.9)).frame(width: 1)
                         .shadow(color: .black.opacity(0.5), radius: 1)
-                        .offset(x: w * min(max(progress, 0), 1) - 0.5)
+                        .offset(x: w * viewport.local(progress) - 0.5)
                     MouseTrackingView(onMove: { hoverX = min(max($0, 0), w) }, onExit: { hoverX = nil })
                 }
                 .frame(width: w, height: geo.size.height, alignment: .topLeading)
                 .contentShape(Rectangle())
+                .clipped()
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    let a = viewport.source(value.startLocation.x / w)
+                    let b = viewport.source(value.location.x / w)
+                    if abs(value.translation.width) >= 3 { dragRange = min(a,b)..<max(a,b) }
+                }.onEnded { value in
                     onSelect(value.startLocation.y)
-                    onSeek(min(max(value.location.x / w, 0), 1))
+                    if let range = dragRange, abs(value.translation.width) >= 3 {
+                        selectRange(range)
+                    } else {
+                        onSeek(viewport.source(value.location.x / w))
+                    }
+                    dragRange = nil
                 })
             }
             Spacer(minLength: columns.trailing).frame(width: columns.trailing).allowsHitTesting(false)
@@ -924,32 +1046,32 @@ private struct PlayheadLayer: View {
 }
 
 
-/// Section markers behind the stem lanes: a faint wash of each section's colour (drop red, build amber,
-/// break purple, intro/outro blue) and a thin locator line where it starts. Only in the waveform column,
-/// under the lanes, so the waveforms stay the stems' own colours.
+/// Thin section locators. Clip fills belong exclusively to their channels.
 struct SectionBackdrop: View, Equatable {
     let sections: [WaveformSection]
     let columns: StemLaneColumns
+    let viewport: StemViewport
+    let lines: [Double]
 
-    static let washOpacity = 0.105
     static let lineOpacity = 0.52
 
     var body: some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: columns.leading)
             Canvas { context, size in
-                let sorted = sections.sorted { $0.start < $1.start }
-                for (i, section) in sorted.enumerated() {
+                for section in sections {
                     let x0 = size.width * CGFloat(min(max(section.start, 0), 1))
-                    let x1 = size.width * CGFloat(i + 1 < sorted.count ? min(max(sorted[i + 1].start, 0), 1) : 1)
-                    guard x1 > x0 else { continue }
-                    context.fill(Path(CGRect(x: x0, y: 0, width: x1 - x0, height: size.height)),
-                                 with: .color(section.color.opacity(Self.washOpacity)))
                     context.fill(Path(CGRect(x: x0, y: 0, width: 1, height: size.height)),
                                  with: .color(section.color.opacity(Self.lineOpacity)))
                 }
+                for position in lines {
+                    let x = position * size.width
+                    context.fill(Path(CGRect(x: x, y: StemLaneMetrics.globalRowHeight, width: 0.7,
+                                             height: size.height - StemLaneMetrics.globalRowHeight)),
+                                 with: .color(.white.opacity(0.13)))
+                }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .timeline(viewport)
             Color.clear.frame(width: columns.trailing)
         }
         .allowsHitTesting(false)
@@ -995,6 +1117,7 @@ struct StemGlobalRow: View {
     let allMuted: Bool
     let anySolo: Bool
     let sections: [WaveformSection]
+    let viewport: StemViewport
     let columns: StemLaneColumns
     let actions: StemLaneActions
     /// MIX analyzer toggle state; nil hides it.
@@ -1022,7 +1145,7 @@ struct StemGlobalRow: View {
             .padding(.horizontal, 6)
             .frame(width: columns.leading - StemLaneMetrics.headerGap, alignment: .leading)
             Color.clear.frame(width: StemLaneMetrics.headerGap)
-            SectionRuler(sections: sections, progress: progress)
+            SectionRuler(sections: sections, progress: progress).timeline(viewport)
         }
         .frame(height: StemLaneMetrics.globalRowHeight)
     }
@@ -1047,10 +1170,10 @@ private struct SectionRuler: View {
                         .lineLimit(1)
                         .padding(.horizontal, width >= 46 ? 6 : 2)
                         .frame(width: width, height: 20, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 4)
+                        .background(Rectangle()
                             .fill(section.color.opacity(current ? 0.54 : 0.22)))
                         .overlay(alignment: .leading) {
-                            Capsule().fill(section.color).frame(width: 2, height: 14)
+                            Rectangle().fill(section.color).frame(width: 2, height: 20)
                         }
                         .offset(x: geo.size.width * CGFloat(section.start),
                                 y: (geo.size.height - 20) / 2)
@@ -1060,5 +1183,29 @@ private struct SectionRuler: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+struct StemViewport: Equatable {
+    var scale = 1.0
+    var start = 0.0
+    func local(_ fraction: Double) -> Double { (fraction - start) * scale }
+    func source(_ x: Double) -> Double { min(1, max(0, start + min(1, max(0, x)) / scale)) }
+    mutating func zoom(_ factor: Double, around center: Double) {
+        scale = min(16, max(1, scale * factor))
+        start = min(1 - 1 / scale, max(0, center - 0.5 / scale))
+    }
+    mutating func pan(_ pages: Double) {
+        start = min(1 - 1 / scale, max(0, start + pages / scale))
+    }
+}
+
+private extension View {
+    func timeline(_ viewport: StemViewport) -> some View {
+        GeometryReader { geo in
+            self.frame(width: geo.size.width * viewport.scale, height: geo.size.height)
+                .offset(x: -geo.size.width * viewport.scale * viewport.start)
+        }
+        .clipped()
     }
 }

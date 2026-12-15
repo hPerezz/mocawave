@@ -241,6 +241,23 @@ enum InspectorSize {
     }
 }
 
+/// Sample the lanes inside the window, leaving the foreground plots untouched.
+private struct InspectorGlass: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder var body: some View {
+        if reduceTransparency {
+            Color(white: 0.115)
+        } else {
+            if #available(macOS 26.0, *) {
+                Color.clear.glassEffect(.regular.tint(.black.opacity(0.18)), in: Rectangle())
+            } else {
+                Rectangle().fill(.thinMaterial).overlay(Color.black.opacity(0.22))
+            }
+        }
+    }
+}
+
 struct FloatingInspector<Panel: View>: View {
     let available: CGFloat
     let title: String
@@ -288,9 +305,9 @@ struct FloatingInspector<Panel: View>: View {
         .padding(.horizontal, 26).padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .frame(height: height)
-        .background(Color(white: 0.115))
+        .background { InspectorGlass().allowsHitTesting(false) }
         .contentShape(Rectangle())
         .overlay(alignment: .top) { Rectangle().fill(MocaTheme.chromeHairline).frame(height: 1) }
-        .shadow(color: .black.opacity(0.45), radius: 12, y: -4)
+        .shadow(color: .black.opacity(0.2), radius: 8, y: -2)
     }
 }

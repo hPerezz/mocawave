@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 // MIDI from the stems: drums (per piece, GM map) and bass, made by the local midi agent (midi-agent/), plus a
@@ -76,6 +77,37 @@ enum MidiError: Error, Equatable {
 /// Asks the midi agent for a track's MIDI, follows the job, then installs the files in ~/Music/Mocawave/MIDI.
 actor MidiClient {
     static let shared = MidiClient()
+
+    #if MOCA_LIVE_DEV
+    @MainActor static func lab24(for source: URL) async -> MidiSet? {
+        let dir = Self.root.appendingPathComponent("Lab-24", isDirectory: true)
+            .appendingPathComponent(source.deletingPathExtension().lastPathComponent, isDirectory: true)
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
+              let manifest = try? StemManifest.decoder.decode(MidiManifest.self, from: data),
+              manifest.version == 24, manifest.source.path == source.path,
+              let size = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              manifest.source.size == size, manifest.bpm > 0,
+              ["drums", "bass", "vocals"].allSatisfy({ part in
+                  manifest.parts[part]?.midi == part + ".mid" &&
+                  FileManager.default.fileExists(atPath: dir.appendingPathComponent(part + ".mid").path)
+              }), FileManager.default.fileExists(atPath: dir.appendingPathComponent("vocals.json").path)
+        else { return nil }
+        guard let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let expected = fields["source_sha256"] as? String else { return nil }
+        let matches = await Task.detached(priority: .utility) {
+            guard let file = try? FileHandle(forReadingFrom: source) else { return false }
+            defer { try? file.close() }
+            var hash = SHA256()
+            do {
+                while let buffer = try file.read(upToCount: 1_048_576), !buffer.isEmpty {
+                    hash.update(data: buffer)
+                }
+            } catch { return false }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined() == expected
+        }.value
+        return matches ? MidiSet(directory: dir, manifest: manifest) : nil
+    }
+    #endif
 
     private let api = AgentAPI()
     private let session: URLSession = {

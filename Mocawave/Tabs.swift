@@ -12,6 +12,11 @@ final class PlayerTab: ObservableObject, Identifiable {
     let id = UUID()
     let viewModel: AudioPlayerViewModel
     var openDrawers: Set<InspectorDrawer> = []
+    var timelineURL: URL?
+    var viewport = StemViewport()
+    var folded = Set<StemKind>()
+    var selection: Range<Double>?
+    var preferLab = true
 
     init(viewModel: AudioPlayerViewModel? = nil) {
         self.viewModel = viewModel ?? AudioPlayerViewModel()

@@ -1,5 +1,12 @@
 import AVFoundation
 
+nonisolated enum StudioLoop {
+    static func position(_ frame: Int64, in range: Range<Int64>) -> Int64 {
+        guard !range.isEmpty, frame >= range.lowerBound else { return range.lowerBound }
+        return range.lowerBound + (frame - range.lowerBound) % (range.upperBound - range.lowerBound)
+    }
+}
+
 /// Plays the stems of the current track on the player's engine, sample-locked to the main node.
 ///
 /// The main player node keeps running (muted) and stays the transport clock: position, seek, the end of
@@ -64,6 +71,27 @@ final class StemPlayer {
             guard count > 0 else { continue }
             node.scheduleSegment(file, startingFrame: start, frameCount: count, at: nil)
             node.prepare(withFrameCount: min(count, 4096))
+        }
+    }
+
+    /// Schedule on the node's own timeline. Convert cumulative boundaries rather
+    /// than rounding the period once, so mixed sample rates cannot accumulate drift.
+    /// A clipped stem leaves silence, not a shorter loop, even with decoder priming.
+    func scheduleLoopSegment(_ frames: Range<Int64>, at elapsed: Int64, sourceRate: Double) {
+        for (kind, node) in nodes {
+            guard let file = files[kind] else { continue }
+            let rate = file.processingFormat.sampleRate
+            func convert(_ frame: Int64) -> Int64 {
+                Int64((Double(frame) * rate / sourceRate).rounded())
+            }
+            let time = convert(elapsed)
+            let length = convert(elapsed + frames.upperBound - frames.lowerBound) - time
+            let start = convert(frames.lowerBound) + Int64(offsetFrames)
+            let lower = max(start, 0)
+            let upper = min(start + length, file.length)
+            guard upper > lower else { continue }
+            let when = AVAudioTime(sampleTime: time + (lower - start), atRate: rate)
+            node.scheduleSegment(file, startingFrame: lower, frameCount: AVAudioFrameCount(upper - lower), at: when)
         }
     }
 

@@ -209,11 +209,11 @@ struct CueTagView: View {
             .foregroundColor(hollow ? cue.kind.color : Color.black.opacity(0.85))
             .frame(width: CueFlagsOverlay.tagSize, height: CueFlagsOverlay.tagSize)
             .background(
-                RoundedRectangle(cornerRadius: 3)
+                Rectangle()
                     .fill(hollow ? Color.black.opacity(0.55) : cue.kind.color)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 3)
+                Rectangle()
                     .strokeBorder(hollow ? cue.kind.color : Color.white.opacity(isSelected ? 0.95 : 0),
                                   style: StrokeStyle(lineWidth: isSelected ? 1.5 : 1, dash: hollow ? [2, 1.5] : []))
             )

@@ -39,6 +39,9 @@ final class AudioPlayerViewModel: ObservableObject {
         var faceExpression: Double = 0
     }
 
+    @Published private(set) var studioLoop: Range<Double>? = nil
+    private var loopFrames: Range<Int64>?
+    private var queuedLoopFrames: Int64 = 0
     @Published var isPlaying: Bool = false
     @Published var duration: TimeInterval = 0
     @Published var waveformSamples: [Float] = [] { didSet { scheduleCueDetectionIfReady() } }
@@ -483,6 +486,47 @@ final class AudioPlayerViewModel: ObservableObject {
         }
     }
 
+    func setStudioLoop(_ range: Range<Double>?) {
+        guard let audioFile else { return }
+        let rate = audioFile.processingFormat.sampleRate
+        guard let range else {
+            guard loopFrames != nil else { return }
+            // Read the wrapped playhead before dropping the old mapping.
+            let frame = isPlaying ? currentFramePosition() : startingFramePosition
+            loopFrames = nil
+            studioLoop = nil
+            seek(to: Double(frame) / rate)
+            return
+        }
+        guard range.lowerBound.isFinite, range.upperBound.isFinite else { return }
+        let first = Int64((min(duration, max(0, range.lowerBound)) * rate).rounded())
+        let end = Int64((min(duration, max(0, range.upperBound)) * rate).rounded())
+        guard end > first else { return }
+        loopFrames = first..<end
+        studioLoop = (Double(first) / rate)..<(Double(end) / rate)
+        seek(to: Double(first) / rate)
+    }
+
+    /// The main decoder drives replenishment for every stem. Keep several
+    /// iterations queued so UI refresh and decoder latency do not set the seam.
+    private func enqueueLoopSegment(generation: UInt64) {
+        guard generation == playGeneration, let loopFrames, let audioFile, let playerNode else { return }
+        let start = queuedLoopFrames == 0 ? startingFramePosition : loopFrames.lowerBound
+        let count = loopFrames.upperBound - start
+        if isStemMixActive, stemPlayer.isAttached {
+            stemPlayer.scheduleLoopSegment(start..<loopFrames.upperBound, at: queuedLoopFrames,
+                                           sourceRate: audioFile.processingFormat.sampleRate)
+        }
+        queuedLoopFrames += count
+        let refill: @MainActor @Sendable () -> Void = { [weak self] in
+            self?.enqueueLoopSegment(generation: generation)
+        }
+        playerNode.scheduleSegment(audioFile, startingFrame: start, frameCount: AVAudioFrameCount(count),
+                                   at: nil, completionCallbackType: .dataConsumed) { _ in
+            Task { @MainActor in refill() }
+        }
+    }
+
     func play() {
         guard let playerNode, let audioFile, let audioEngine else { return }
         if !audioEngine.isRunning {
@@ -495,17 +539,23 @@ final class AudioPlayerViewModel: ObservableObject {
         let totalFrames = AVAudioFrameCount(audioFile.length - startFrame)
         guard totalFrames > 0 else { return }
 
-        let handlePlaybackCompletion: @MainActor @Sendable () -> Void = { [weak self] in
-            self?.handlePlaybackCompletion(generation: expectedGeneration)
-        }
-        playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: totalFrames, at: nil) {
-            Task { @MainActor in
-                handlePlaybackCompletion()
+        if loopFrames != nil {
+            stemPlayer.stop()
+            queuedLoopFrames = 0
+            for _ in 0..<8 { enqueueLoopSegment(generation: expectedGeneration) }
+        } else {
+            let handlePlaybackCompletion: @MainActor @Sendable () -> Void = { [weak self] in
+                self?.handlePlaybackCompletion(generation: expectedGeneration)
+            }
+            playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: totalFrames, at: nil) {
+                Task { @MainActor in handlePlaybackCompletion() }
             }
         }
         if isStemMixActive, stemPlayer.isAttached {
             // Resolve every file seek before starting the shared clock.
-            stemPlayer.prepare(from: Double(startFrame) / audioFile.processingFormat.sampleRate)
+            if loopFrames == nil {
+                stemPlayer.prepare(from: Double(startFrame) / audioFile.processingFormat.sampleRate)
+            }
             updateMonitoring()
             let start = StemPlayer.sharedStartTime()
             stemPlayer.start(at: start)
@@ -533,7 +583,11 @@ final class AudioPlayerViewModel: ObservableObject {
         guard audioFile != nil else { return }
         let clamped = min(max(seconds, 0), duration)
         let sampleRate = audioFile!.processingFormat.sampleRate
-        let targetFrame = AVAudioFramePosition(clamped * sampleRate)
+        let targetFrame = AVAudioFramePosition((clamped * sampleRate).rounded())
+        if let loopFrames, !loopFrames.contains(targetFrame) {
+            self.loopFrames = nil
+            studioLoop = nil
+        }
         let wasPlaying = isPlaying
 
         if wasPlaying {
@@ -629,7 +683,8 @@ final class AudioPlayerViewModel: ObservableObject {
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
             return startingFramePosition
         }
-        return startingFramePosition + max(playerTime.sampleTime, 0)
+        let frame = startingFramePosition + max(playerTime.sampleTime, 0)
+        return loopFrames.map { StudioLoop.position(frame, in: $0) } ?? frame
     }
 
     private func extractBPM(from url: URL) {
@@ -1265,8 +1320,8 @@ final class AudioPlayerViewModel: ObservableObject {
             }
             if !Task.isCancelled {
                 self.isPlaying = false
+                self.playbackTask = nil
             }
-            self.playbackTask = nil
         }
     }
 
@@ -1598,7 +1653,7 @@ final class AudioPlayerViewModel: ObservableObject {
         }
         // Reopening an edited mix must start all sources from the very same frame.
         // No delayed main-mute task may survive a seek or a rapid close/reopen.
-        if shouldMonitorStems {
+        if shouldMonitorStems || loopFrames != nil {
             seek(to: Double(currentFramePosition()) / audioFile.processingFormat.sampleRate)
             return
         }
@@ -1832,6 +1887,8 @@ final class AudioPlayerViewModel: ObservableObject {
     }
 
     private func stopPlayback() {
+        loopFrames = nil
+        studioLoop = nil
         playGeneration &+= 1  // invalidate any pending completion
         playerNode?.stop()
         stemPlayer.stop()

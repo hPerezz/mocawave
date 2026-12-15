@@ -850,13 +850,26 @@ struct ContentView: View {
     private struct StemsLayout: Equatable {
         let height: CGFloat
 
-        init(state: StemsState, lanes: [StemLane], hasGrid: Bool) {
+        init(state: StemsState, lanes: [StemLane], hasGrid: Bool, folded: Set<StemKind> = []) {
+            let count = state == .ready ? lanes.filter { folded.contains($0.kind) }.count : 0
             height = StemLanesView.panelHeight(state: state, lanes: lanes, hasGrid: hasGrid)
+                - CGFloat(count) * (StemLaneMetrics.laneHeight - StemLaneMetrics.foldedHeight)
         }
     }
     @State private var stemsResizeTask: Task<Void, Never>?
     /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
     @State private var midiViewer: StemKind?
+    @State private var labSet: MidiSet?
+    @State private var preferLab = true
+    @State private var viewport = StemViewport()
+    @State private var folded: Set<StemKind> = []
+    @State private var selection: Range<Double>?
+
+    private var displayedMidi: MidiState {
+        if preferLab, let labSet { return .ready(labSet) }
+        return viewModel.midiState
+    }
+
     private let seekStep: TimeInterval = 5
     private static let footerHeight: CGFloat = FeatureFlags.trackInfo ? 34 : 0
     private static let topBarHeight: CGFloat = 90
@@ -1057,6 +1070,11 @@ struct ContentView: View {
         }
         .onDisappear {
             removeKeyMonitor()
+            tab.timelineURL = viewModel.loadedURL
+            tab.viewport = viewport
+            tab.folded = folded
+            tab.selection = selection
+            tab.preferLab = preferLab
             viewModel.setAnalyzer([])   // another tab is in front: no tap, no timer
         }
         .onChange(of: viewModel.fileName) { newName in
@@ -1065,7 +1083,24 @@ struct ContentView: View {
             viewModel.setAnalyzer([])
             midiViewer = nil
         }
-        .onChange(of: viewModel.midiState) { state in
+        .task(id: viewModel.loadedURL) {
+            labSet = nil
+            let restoring = tab.timelineURL == viewModel.loadedURL
+            preferLab = restoring ? tab.preferLab : true
+            viewport = restoring ? tab.viewport : StemViewport()
+            folded = restoring ? tab.folded : []
+            if let loop = viewModel.studioLoop, viewModel.duration > 0 {
+                selection = (loop.lowerBound / viewModel.duration)..<(loop.upperBound / viewModel.duration)
+            } else { selection = restoring ? tab.selection : nil }
+            midiViewer = nil
+            #if MOCA_LIVE_DEV
+            if let url = viewModel.loadedURL {
+                let set = await MidiClient.lab24(for: url)
+                if !Task.isCancelled, url == viewModel.loadedURL { labSet = set }
+            }
+            #endif
+        }
+        .onChange(of: displayedMidi) { state in
             if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
@@ -1399,6 +1434,7 @@ struct ContentView: View {
                     onCancel: { viewModel.cancelStems() },
                     onReset: { withAnimation(MocaMotion.state) { viewModel.resetStemMix() } }
                 )
+                if viewModel.stemsState == .ready { timelineTools }
             } content: {
                 StemLanesView(
                     state: viewModel.stemsState,
@@ -1426,16 +1462,24 @@ struct ContentView: View {
                             }
                         },
                         toggleAnalyzer: { toggleStemsAnalyzer($0, adding: $1) },
-                        toggleMidiViewer: { toggleMidiViewer(midiViewer == $0 ? nil : $0) }
+                        toggleMidiViewer: { toggleMidiViewer(midiViewer == $0 ? nil : $0) },
+                        fold: { kind in
+                            if folded.contains(kind) { folded.remove(kind) } else { folded.insert(kind) }
+                        },
+                        selectRange: { range in
+                            let active = viewModel.studioLoop != nil
+                            selection = range
+                            if active { applyLoop() }
+                        }
                     ),
                     engine: viewModel.engineStart,
                     sections: waveformSections,
                     grid: viewModel.beatGrid,
                     duration: viewModel.duration,
-                    midi: viewModel.midiState,
+                    midi: displayedMidi,
                     analyzerTargets: viewModel.analyzerTargets,
                     analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil,
-                    midiViewer: midiViewer
+                    midiViewer: midiViewer, viewport: viewport, folded: folded, selection: selection
                 )
             }
         }
@@ -1443,7 +1487,7 @@ struct ContentView: View {
 
     private var targetStemsLayout: StemsLayout {
         StemsLayout(state: viewModel.stemsState, lanes: viewModel.visibleStemLanes,
-                    hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0)
+                    hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0, folded: folded)
     }
 
     /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
@@ -1463,20 +1507,99 @@ struct ContentView: View {
         }
     }
 
+    private func applyLoop() {
+        guard let selection, (selection.upperBound - selection.lowerBound) * viewModel.duration >= 0.25 else {
+            viewModel.setStudioLoop(nil)
+            return
+        }
+        viewModel.setStudioLoop((selection.lowerBound * viewModel.duration)..<(selection.upperBound * viewModel.duration))
+    }
+
+    private var timelineTools: some View {
+        let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
+        let length = selection.map { ($0.upperBound - $0.lowerBound) * viewModel.duration } ?? 0
+        return HStack(spacing: 6) {
+            if labSet != nil {
+                Button(preferLab ? "LAB 24" : "LEGACY") {
+                    if midiViewer == .vocals { midiViewer = nil }
+                    preferLab.toggle()
+                }.foregroundColor(preferLab ? MocaTheme.Stem.bass : .secondary)
+                    .help("Switch between experimental and original MIDI. Audio is unchanged.")
+            }
+            if let grid = viewModel.beatGrid, grid.barPeriod > 0, viewModel.duration > 0 {
+                Menu {
+                    ForEach([4, 8, 16], id: \.self) { count in
+                        Button("Select \(count) bars") {
+                            let duration = viewModel.duration
+                            let anchor = (selection?.lowerBound ?? viewModel.progress) * duration
+                            let bar = max(grid.firstDisplayBarIndex, min(grid.bar(at: anchor + 0.001),
+                                                                        grid.bar(at: duration) - count))
+                            let a = max(0, grid.time(ofBar: bar))
+                            let b = min(duration, grid.time(ofBar: bar + count))
+                            guard b > a else { return }
+                            selection = (a / duration)..<(b / duration)
+                            if viewModel.studioLoop != nil { applyLoop() }
+                        }
+                    }
+                } label: { Image(systemName: "ruler") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help("Select whole bars from the playhead or selection start")
+            }
+            if selection != nil {
+                Button(String(format: "%.2f s ×", length)) {
+                    selection = nil
+                    viewModel.setStudioLoop(nil)
+                }.help("Clear selection and loop")
+            }
+            Button {
+                if viewModel.studioLoop != nil { viewModel.setStudioLoop(nil) } else { applyLoop() }
+            } label: {
+                Image(systemName: "repeat").foregroundColor(viewModel.studioLoop == nil ? .secondary : .accentColor)
+            }.disabled(length < 0.25 && viewModel.studioLoop == nil)
+                .help("Drag across the lanes to select at least 0.25 s, then toggle loop")
+            Button { viewport.pan(-0.75) } label: { Image(systemName: "chevron.left") }
+                .disabled(viewport.start <= 0).help("Previous page")
+            Button { viewport.zoom(0.5, around: center) } label: { Image(systemName: "minus") }
+                .disabled(viewport.scale == 1).help("Zoom out")
+            Button("\(Int(viewport.scale))×") { viewport = .init() }.help("Fit track")
+            Button { viewport.zoom(2, around: center) } label: { Image(systemName: "plus") }
+                .disabled(viewport.scale >= 16).help("Zoom around selection or playhead")
+            Button { viewport.pan(0.75) } label: { Image(systemName: "chevron.right") }
+                .disabled(viewport.source(1) >= 1).help("Next page")
+        }
+        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+        .buttonStyle(.borderless).fixedSize().padding(.horizontal, 6)
+    }
+
     private var inspectorOpen: Bool {
-        (midiViewer != nil && viewModel.midiState.set != nil) || !viewModel.analyzerTargets.isEmpty
+        (midiViewer != nil && displayedMidi.set != nil) || !viewModel.analyzerTargets.isEmpty
     }
 
     private var inspector: some View {
         let available = Self.footerHeight + (openDrawers.contains(.stems) ? max(0, stemsPanelHeight - 32) : Self.mainControlHeight + 40)
-        return FloatingInspector(available: available, title: midiViewer == nil ? "Spectrum" : "MIDI",
-                                 close: closeInspector) { height in
-            if let kind = midiViewer, let set = viewModel.midiState.set {
-                MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
-            } else {
-                AnalyzerPanel(panelHeight: height, targets: viewModel.analyzerTargets, feed: viewModel.analyzerFeed,
-                              headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap)
+        let spectrum = !viewModel.analyzerTargets.isEmpty
+        let label = midiViewer == .vocals ? "Pitch" : "MIDI"
+        let title = midiViewer == nil ? "Spectrum" : (spectrum ? label + " + Spectrum" : label)
+        return FloatingInspector(available: available, title: title, close: closeInspector) { height in
+            HStack(spacing: 8) {
+                if let kind = midiViewer, let set = displayedMidi.set {
+                    if kind == .vocals {
+                        VocalViewer24(url: set.directory.appendingPathComponent("vocals.json"),
+                                      time: viewModel.currentTime, panelHeight: height)
+                    } else {
+                        MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
+                    }
+                }
+                if spectrum {
+                    AnalyzerPanel(panelHeight: height, targets: viewModel.analyzerTargets, feed: viewModel.analyzerFeed,
+                                  headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap,
+                                  compact: midiViewer != nil)
+                }
             }
+            // Recreate the canvases at their final widths, including while playback is paused.
+            .id([title, midiViewer?.rawValue ?? "", displayedMidi.set?.directory.path ?? ""])
+            .transition(.identity)
+            .transaction { $0.animation = nil }
         }
     }
 
@@ -1488,15 +1611,13 @@ struct ContentView: View {
     }
 
     private func toggleStemsAnalyzer(_ target: AnalyzerTarget, adding: Bool) {
-        withAnimation(inspectorOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
-            midiViewer = nil
+        withAnimation(midiViewer != nil ? nil : (inspectorOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn)) {
             viewModel.toggleAnalyzer(target, adding: adding)
         }
     }
 
     private func toggleMidiViewer(_ kind: StemKind?) {
-        withAnimation(kind == nil ? MocaMotion.drawerOut : MocaMotion.drawerIn) {
-            viewModel.setAnalyzer([])
+        withAnimation(!viewModel.analyzerTargets.isEmpty ? nil : (kind == nil ? MocaMotion.drawerOut : MocaMotion.drawerIn)) {
             midiViewer = kind
         }
     }
@@ -1505,6 +1626,7 @@ struct ContentView: View {
         let opening = !openDrawers.contains(drawer)
         stemsResizeTask?.cancel()
         if opening { stemsLayout = targetStemsLayout }
+        if !opening { viewModel.setStudioLoop(nil) }
         closeInspector()
         withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
             openDrawers = opening ? [drawer] : []
@@ -1647,6 +1769,18 @@ struct ContentView: View {
             return true
         }
         let stemsOpen = openDrawers.contains(.stems)
+        if stemsOpen, flags.isEmpty, adjustment == nil {
+            let parts: [UInt16: StemKind] = [35: .vocals, 11: .bass, 2: .drums]
+            if let kind = parts[event.keyCode], displayedMidi.set?.manifest.parts[kind.rawValue] != nil,
+               viewModel.visibleStemLanes.contains(where: { $0.kind == kind }) {
+                toggleMidiViewer(midiViewer == kind ? nil : kind)
+                return true
+            }
+            if event.keyCode == 37, selection != nil || viewModel.studioLoop != nil {
+                if viewModel.studioLoop != nil { viewModel.setStudioLoop(nil) } else { applyLoop() }
+                return true
+            }
+        }
         if flags.isEmpty, event.keyCode == 46, viewModel.stemsState != .unavailable { // 'm'
             toggleDrawer(.stems)
             return true

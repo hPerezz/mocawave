@@ -3,6 +3,37 @@ import XCTest
 @testable import Mocawave
 
 final class StemTests: XCTestCase {
+    func testTimelineZoomAndLoop() {
+        var window = StemViewport()
+        window.zoom(2, around: 0.7)
+        XCTAssertEqual(window.source(0.5), 0.7, accuracy: 0.00001)
+        window.pan(1)
+        XCTAssertEqual(window.source(1), 1, accuracy: 0.00001)
+        window.pan(-2)
+        XCTAssertEqual(window.source(0), 0, accuracy: 0.00001)
+        XCTAssertEqual(window.source(0.5), 0.25, accuracy: 0.00001)
+        XCTAssertEqual(StudioLoop.position(10_001, in: 1000..<2000), 1001)
+        XCTAssertEqual(StudioLoop.position(2000, in: 1000..<2000), 1000)
+        XCTAssertEqual(StudioLoop.position(1234, in: 1000..<2000), 1234)
+    }
+
+    func testStemClipBreaks() {
+        let peaks: [Float] = [0, 1, 0, 1, 1, 0, 0, 0, 0.3, 0]
+        let spans = StemClipLayout.regions(peaks: peaks, duration: 5, cuts: [0.35], gap: 1)
+        XCTAssertEqual(spans, [0.1..<0.35, 0.35..<0.5, 0.8..<0.9])
+        XCTAssertTrue(StemClipLayout.regions(peaks: [0, 0], duration: 2, cuts: [], gap: 1).isEmpty)
+        XCTAssertEqual(StemClipLayout.regions(peaks: [0.008], duration: 2, cuts: [], gap: 1), [0.0..<1.0])
+    }
+
+    func testStemClipGrid() {
+        let grid = BeatGrid(bpm: 120, downbeat: 0)
+        let layout = StemClipLayout(grid: grid, duration: 64, markers: [0, 0.26, 0.75])
+        XCTAssertEqual(layout.cuts, [0.26, 0.5, 0.75])
+        // The two nearby section edges replace their grid lines.
+        XCTAssertEqual(layout.lines, [0.125, 0.375, 0.5, 0.625, 0.875])
+        XCTAssertEqual(StemClipLayout(grid: nil, duration: 64, markers: [0.3]).cuts, [0.3])
+    }
+
     func testBottomInspectorBounds() {
         XCTAssertEqual(InspectorSize.fit(50, available: 400), 156)
         XCTAssertEqual(InspectorSize.fit(250, available: 400), 250)

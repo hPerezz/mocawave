@@ -58,11 +58,12 @@ struct AnalyzerPanel: View {
     let targets: [AnalyzerTarget]
     @ObservedObject var feed: AnalyzerFeed
     var headerWidth: CGFloat = StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap
+    var compact = false
 
     var body: some View {
         let layers = targets.map { AnalyzerLayer(target: $0, frame: feed.frame(for: $0)) }
         HStack(spacing: 0) {
-            if panelHeight >= 112 {
+            if !compact && panelHeight >= 112 {
                 AnalyzerReadouts(items: layers.map { .init(target: $0.target, readout: $0.frame.readout) })
                     .equatable()   // redrawn ~4× a second, not 30
                     .padding(.horizontal, 6)
@@ -79,7 +80,7 @@ struct AnalyzerPanel: View {
             .clipShape(RoundedRectangle(cornerRadius: 4))
             Color.clear.frame(width: StemLaneMetrics.headerGap)
             StereoFieldView(layers: layers)
-                .frame(width: Self.fieldWidth)
+                .frame(width: compact ? 116 : Self.fieldWidth)
         }
         .frame(height: panelHeight)
         .accessibilityElement(children: .ignore)
