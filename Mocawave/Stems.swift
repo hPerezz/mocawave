@@ -50,17 +50,27 @@ struct StemSet: Equatable, Sendable {
 struct StemLane: Identifiable, Equatable, Sendable {
     var kind: StemKind
     /// Peak envelope, 0…1 on a scale shared by all lanes of the track (a quiet stem looks quiet).
-    var peaks: [Float]
-    var rmsDb: Double?
+    let peaks: [Float]
+    let rmsDb: Double?
     var volume: Double = 1          // 0…1.5 (fader; 1 = unity)
     var isMuted = false
     var isSoloed = false
 
     var id: StemKind { kind }
 
-    /// Practically silent across the whole track (piano on a techno tune): drawn collapsed, still playable.
-    var isNearlySilent: Bool { (rmsDb ?? 0) < StemLane.silentThresholdDB }
+    // Only filter the presentation. Keep all audio nodes for reconstruction and global mute.
+    let isNearlySilent: Bool
     static let silentThresholdDB = -45.0
+
+    init(kind: StemKind, peaks: [Float], rmsDb: Double?) {
+        self.kind = kind
+        self.peaks = peaks
+        self.rmsDb = rmsDb
+        // Scaled peak data uses amplitude^0.7. Preserve short entries even at low track RMS.
+        let peak = peaks.max()
+        let lowAverage = (rmsDb ?? 0) < Self.silentThresholdDB
+        self.isNearlySilent = peak == 0 || (lowAverage && (peak ?? 0) < 0.05)
+    }
 
     /// Gain actually applied, given every lane's solo state.
     func gain(anySolo: Bool) -> Float {

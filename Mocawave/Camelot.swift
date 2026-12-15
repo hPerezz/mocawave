@@ -31,9 +31,13 @@ struct CamelotKey: Hashable, Sendable {
 
     var code: String { "\(number)\(isMajor ? "B" : "A")" }
 
+    var pitchIndex: Int {
+        Self.camelotByPitchClass.firstIndex { $0[isMajor ? 1 : 0] == code } ?? 0
+    }
+
     /// "A minor", "C major".
     var musicalName: String {
-        let pitch = Self.camelotByPitchClass.firstIndex { $0[isMajor ? 1 : 0] == code } ?? 0
+        let pitch = pitchIndex
         return "\(Self.pitchClasses[pitch]) \(isMajor ? "major" : "minor")"
     }
 

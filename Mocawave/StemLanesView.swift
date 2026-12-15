@@ -175,7 +175,7 @@ struct StemLanesView: View {
 
     var body: some View {
         Group {
-            if state.showsLanes {
+            if state.showsLanes && (state != .ready || !lanes.isEmpty) {
                 laneStack
             } else {
                 message
@@ -286,6 +286,8 @@ struct StemLanesView: View {
             Spacer(minLength: columns.leading)
             Group {
                 switch state {
+                case .ready:
+                    subline("No audible stems detected")
                 case .offline:
                     // Not a network problem: the local engine just isn't running. One click starts it, then
                     // the separation the user asked for carries on by itself.

@@ -63,39 +63,37 @@ struct KeyPopover: View {
             HStack {
                 Text("Key").font(.headline)
                 Spacer()
-                Button("Reset") { viewModel.setPitch(0) }
-                    .disabled(viewModel.pitchSemitones == 0)
+                Button("Reset") { viewModel.resetKey() }
+                    .disabled(!viewModel.keyAdjusted)
             }
             if let key = original.primary, !original.isUncertain {
                 Text("Original · " + key.musicalName).foregroundColor(.secondary)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
-                    ForEach(0..<12, id: \.self) { index in
-                        let target = CamelotKey(CamelotKey.camelotByPitchClass[index][key.isMajor ? 1 : 0])
-                        if let target {
-                            let selected = target == viewModel.trackCamelot.primary
-                            Button {
-                                let candidates = AudioPlayerViewModel.pitchRange.filter { key.transposed(semitones: $0) == target }
-                                if let nearest = candidates.min(by: {
-                                    abs($0 - viewModel.pitchSemitones) < abs($1 - viewModel.pitchSemitones)
-                                }) {
-                                    viewModel.setPitch(nearest)
-                                }
-                            } label: {
-                                Text(target.shortName)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .frame(maxWidth: .infinity, minHeight: 28)
-                                    .foregroundColor(selected ? .black : .white)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.white : MocaTheme.chrome))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(target.musicalName)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                        }
-                    }
-                }
             } else {
-                Text("Key unavailable · adjust by semitones").foregroundColor(.secondary)
+                Text("Choose the current key to set a reference.").foregroundColor(.secondary)
             }
+            Picker("Mode", selection: Binding(get: { viewModel.selectedMajor },
+                                              set: { viewModel.selectMode(major: $0) })) {
+                Text("Minor").tag(false)
+                Text("Major").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
+                ForEach(CamelotKey.pitchClasses.indices, id: \.self) { index in
+                    let selected = viewModel.selectedKey?.pitchIndex == index
+                    Button { viewModel.selectTonic(index) } label: {
+                        Text(CamelotKey.pitchClasses[index])
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                            .foregroundColor(selected ? .black : .white)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.white : MocaTheme.chrome))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            Text("Mode changes the key label only. Notes transpose playback.")
+                .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             TransposeControl(semitones: viewModel.pitchSemitones) { viewModel.setPitch($0) }
         }
         .controlSize(.small)

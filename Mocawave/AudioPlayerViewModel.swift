@@ -39,6 +39,7 @@ final class AudioPlayerViewModel: ObservableObject {
     @Published private(set) var stemsState: StemsState = StemsState.initial
     /// Mixer lanes, in StemKind order. Edits apply to the players immediately.
     @Published var stemLanes: [StemLane] = [] { didSet { updateMonitoring() } }
+    var visibleStemLanes: [StemLane] { stemLanes.filter { !$0.isNearlySilent } }
     @Published private(set) var stemsModelName: String?
     /// The drawer can inspect stems while the untouched master continues to play.
     @Published private(set) var isStemMixActive = false
@@ -97,6 +98,45 @@ final class AudioPlayerViewModel: ObservableObject {
 
     /// The analyzed key, transposed for the top bar and Key popover.
     var trackCamelot: TrackCamelot { TrackCamelot(keyAnalysisResult).transposed(semitones: pitchSemitones) }
+
+    @Published private var manualRoot: CamelotKey?
+    @Published private var manualMajor: Bool?
+    private var rootKey: CamelotKey? {
+        if let manualRoot { return manualRoot }
+        let result = TrackCamelot(keyAnalysisResult)
+        return result.isUncertain ? nil : result.primary
+    }
+    var selectedMajor: Bool { manualMajor ?? rootKey?.isMajor ?? false }
+    var keyAdjusted: Bool { manualRoot != nil || manualMajor != nil || pitchSemitones != 0 }
+    var selectedKey: CamelotKey? {
+        guard let base = rootKey else { return nil }
+        let note = base.transposed(semitones: pitchSemitones)
+        return CamelotKey(CamelotKey.camelotByPitchClass[note.pitchIndex][selectedMajor ? 1 : 0])
+    }
+
+    func selectMode(major: Bool) {
+        manualMajor = major == rootKey?.isMajor ? nil : major
+    }
+
+    func selectTonic(_ index: Int) {
+        guard CamelotKey.pitchClasses.indices.contains(index) else { return }
+        guard let base = rootKey else {
+            // Without a reliable detection the first selection anchors the current pitch.
+            manualRoot = CamelotKey(CamelotKey.camelotByPitchClass[index][selectedMajor ? 1 : 0])?
+                .transposed(semitones: -pitchSemitones)
+            return
+        }
+        let candidates = Self.pitchRange.filter { base.transposed(semitones: $0).pitchIndex == index }
+        if let nearest = candidates.min(by: { abs($0 - pitchSemitones) < abs($1 - pitchSemitones) }) {
+            setPitch(nearest)
+        }
+    }
+
+    func resetKey() {
+        manualRoot = nil
+        manualMajor = nil
+        setPitch(0)
+    }
 
     func transpose(by delta: Int) { setPitch(pitchSemitones + delta) }
 
@@ -360,7 +400,7 @@ final class AudioPlayerViewModel: ObservableObject {
             engine.connect(pitch, to: engine.outputNode, format: mixFormat)
             pitchUnit = pitch
             setPlaybackRate(1)
-            setPitch(0)
+            resetKey()
 
             try engine.start()
             audioEngine = engine
@@ -1768,7 +1808,7 @@ final class AudioPlayerViewModel: ObservableObject {
         audioEngine = nil
         playerNode = nil
         pitchUnit = nil
-        pitchSemitones = 0
+        resetKey()
         playbackRate = 1
         audioFile = nil
         startingFramePosition = 0

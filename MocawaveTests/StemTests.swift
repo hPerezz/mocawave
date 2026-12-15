@@ -124,11 +124,48 @@ final class StemTests: XCTestCase {
         XCTAssertLessThanOrEqual(end, saving)
     }
 
+    @MainActor
+    func testKeyModeAndTonic() {
+        let model = AudioPlayerViewModel(userDefaults: UserDefaults(suiteName: "KeyTests-\(UUID())")!)
+        model.selectTonic(5)
+        model.selectMode(major: false)
+        XCTAssertEqual(model.selectedKey?.code, "4A")
+        model.selectMode(major: true)
+        XCTAssertEqual(model.selectedKey?.code, "7B")
+        XCTAssertEqual(model.pitchSemitones, 0)
+        model.selectTonic(7)
+        XCTAssertEqual(model.selectedKey?.shortName, "G")
+        XCTAssertEqual(model.pitchSemitones, 2)
+        model.selectMode(major: false)
+        XCTAssertEqual(model.selectedKey?.shortName, "Gm")
+        XCTAssertEqual(model.pitchSemitones, 2)
+        model.resetKey()
+        XCTAssertNil(model.selectedKey)
+        XCTAssertFalse(model.keyAdjusted)
+    }
+
+    @MainActor
+    func testVisibleTracksPreserveShortParts() {
+        let model = AudioPlayerViewModel(userDefaults: UserDefaults(suiteName: "StemTests-\(UUID())")!)
+        model.stemLanes = [
+            StemLane(kind: .vocals, peaks: [0, 0.35], rmsDb: -52),
+            StemLane(kind: .drums, peaks: [1], rmsDb: -15),
+            StemLane(kind: .bass, peaks: [0], rmsDb: nil),
+            StemLane(kind: .guitar, peaks: [0.015], rmsDb: -98.95),
+            StemLane(kind: .piano, peaks: [0.0065], rmsDb: -105.27),
+            StemLane(kind: .other, peaks: [], rmsDb: nil)]
+        XCTAssertEqual(model.visibleStemLanes.map(\.kind), [.vocals, .drums, .other])
+        XCTAssertEqual(model.stemLanes.count, 6)
+    }
+
+    @MainActor
     func testPanelHeightFollowsLanes() {
         let lanes = StemKind.allCases.map { StemLane(kind: $0, peaks: [], rmsDb: $0 == .guitar ? -64.5 : -20) }
-        let ready = StemLanesView.contentHeight(state: .ready, lanes: lanes)
+        let model = AudioPlayerViewModel(userDefaults: UserDefaults(suiteName: "StemTests-\(UUID())")!)
+        model.stemLanes = lanes
+        let ready = StemLanesView.contentHeight(state: .ready, lanes: model.visibleStemLanes)
         let global = StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
-        let rows = 5 * StemLaneMetrics.laneHeight + StemLaneMetrics.collapsedHeight + 5 * StemLaneMetrics.spacing
+        let rows = 5 * StemLaneMetrics.laneHeight + 4 * StemLaneMetrics.spacing
         XCTAssertEqual(ready, global + rows)
         let working = StemLanesView.contentHeight(state: .separating(progress: 0.5, eta: nil, stage: "separating"), lanes: [])
         XCTAssertEqual(working, 6 * StemLaneMetrics.laneHeight + 5 * StemLaneMetrics.spacing)

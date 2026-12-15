@@ -912,7 +912,7 @@ struct ContentView: View {
         // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
         _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
         _stemsLayout = State(initialValue: StemsLayout(
-            state: tab.viewModel.stemsState, lanes: tab.viewModel.stemLanes,
+            state: tab.viewModel.stemsState, lanes: tab.viewModel.visibleStemLanes,
             hasGrid: FeatureFlags.barRuler && tab.viewModel.beatGrid != nil && tab.viewModel.duration > 0
         ))
     }
@@ -1297,7 +1297,7 @@ struct ContentView: View {
             TopBarDividerView()
             TopBarAdjustmentCell(title: "KEY", value: keyCamelotDisplayText(viewModel: viewModel),
                                  hint: "Transpose key (K)", isOpen: adjustment == .key,
-                                 modified: viewModel.pitchSemitones != 0) { toggleAdjustment(.key) }
+                                 modified: viewModel.keyAdjusted) { toggleAdjustment(.key) }
                 .frame(width: 132)
                 .disabled(viewModel.duration <= 0)
                 .popover(isPresented: adjustmentBinding(.key), arrowEdge: .bottom) {
@@ -1411,7 +1411,7 @@ struct ContentView: View {
             } content: {
                 StemLanesView(
                     state: viewModel.stemsState,
-                    lanes: viewModel.stemLanes,
+                    lanes: viewModel.visibleStemLanes,
                     progress: viewModel.progress,
                     hasTrack: viewModel.duration > 0,
                     columns: Self.stemColumns,
@@ -1462,7 +1462,7 @@ struct ContentView: View {
     }
 
     private var targetStemsLayout: StemsLayout {
-        StemsLayout(state: viewModel.stemsState, lanes: viewModel.stemLanes,
+        StemsLayout(state: viewModel.stemsState, lanes: viewModel.visibleStemLanes,
                                   hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0,
                                   // The mix analyzer of the ANALYZER drawer doesn't belong to the stems panel.
                                   hasAnalyzer: (!viewModel.analyzerTargets.isEmpty && !openDrawers.contains(.analyzer))
@@ -1651,12 +1651,11 @@ struct ContentView: View {
     }
 
     private func keyCamelotDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        if let keyResult = viewModel.keyAnalysisResult, !keyResult.isResolved {
-            return "UNCERTAIN"
+        if let key = viewModel.selectedKey {
+            let shift = viewModel.pitchSemitones == 0 ? "" : " " + TransposeControl.label(viewModel.pitchSemitones).replacingOccurrences(of: " st", with: "")
+            return "\(key.shortName) (\(key.code))" + shift
         }
-        if viewModel.pitchSemitones != 0, let key = viewModel.trackCamelot.primary {
-            return "\(key.shortName) (\(key.code)) \(TransposeControl.label(viewModel.pitchSemitones).replacingOccurrences(of: " st", with: ""))"
-        }
+        if let result = viewModel.keyAnalysisResult, !result.isResolved { return "UNCERTAIN" }
         return "\(keyDisplayText(viewModel: viewModel)) (\(camelotDisplayText(viewModel: viewModel)))"
     }
 
@@ -1714,7 +1713,7 @@ struct ContentView: View {
             switch event.keyCode {
             case 27: viewModel.transpose(by: -1)
             case 24: viewModel.transpose(by: 1)
-            default: viewModel.setPitch(0)
+            default: viewModel.resetKey()
             }
             return true
         }
@@ -1738,8 +1737,8 @@ struct ContentView: View {
         }
         // 1–6 mute the lanes while the mixer is open (top row digits; nothing else uses them).
         if stemsOpen, flags.isEmpty, viewModel.stemsState == .ready,
-           let lane = [18, 19, 20, 21, 23, 22].firstIndex(of: Int(event.keyCode)), lane < viewModel.stemLanes.count {
-            viewModel.toggleStemMute(viewModel.stemLanes[lane].kind)
+           let lane = [18, 19, 20, 21, 23, 22].firstIndex(of: Int(event.keyCode)), lane < viewModel.visibleStemLanes.count {
+            viewModel.toggleStemMute(viewModel.visibleStemLanes[lane].kind)
             return true
         }
         if event.keyCode == 53, viewModel.selectedCueID != nil {
