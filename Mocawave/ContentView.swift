@@ -856,26 +856,24 @@ struct ContentView: View {
     @State private var windowRef: NSWindow?
     @State private var showDebugWindow = false
     @State private var openDrawers: Set<InspectorDrawer> = []
-    private enum Adjustment { case key, tempo }
+    @ObservedObject private var tabStore: TabStore
+    private var showTabs: Bool { tabStore.tabs.count > 1 }
+    private enum Adjustment { case key, tempo, speed, details }
     @State private var adjustment: Adjustment?
     /// Applied stems panel height: follows the content (state, collapsed lanes) a beat later, together with
     /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
     @State private var stemsLayout: StemsLayout
     private var stemsPanelHeight: CGFloat { stemsLayout.height }
-    private var usesCompactTransport: Bool { openDrawers.contains(.stems) && stemsLayout.compact }
-    private static let compactRowHeight: CGFloat = 40
     private var stripHeight: CGFloat {
-        usesCompactTransport ? Self.titleBarInset + Self.topBarHeight + MocaSpace.s + Self.compactRowHeight + MocaSpace.xs
-                             : Self.windowContentHeight
+        let header = Self.topBarHeight + (showTabs ? TabStripMetrics.height : 0)
+        return openDrawers.contains(.stems) ? header : header + Self.mainControlHeight + 40
     }
 
     // Apply the transport and the lanes together, including a cached tab's first layout.
     private struct StemsLayout: Equatable {
         let height: CGFloat
-        let compact: Bool
 
         init(state: StemsState, lanes: [StemLane], hasGrid: Bool, hasAnalyzer: Bool = false) {
-            compact = state == .ready && !lanes.isEmpty
             height = StemLanesView.panelHeight(state: state, lanes: lanes, hasGrid: hasGrid, hasAnalyzer: hasAnalyzer)
         }
     }
@@ -883,17 +881,9 @@ struct ContentView: View {
     /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
     @State private var midiViewer: StemKind?
     private let seekStep: TimeInterval = 5
-    private static let controlRowSpacing: CGFloat = 12
-    private static let topBarHeight: CGFloat = 22
-    private static let mainControlHeight: CGFloat = 84
-    private static let coffeeScale: CGFloat = 1.72
-    private static let coffeeWidth: CGFloat = VolumeFaceView.preferredWidth * coffeeScale
-    private static let coffeeHeight: CGFloat = VolumeFaceView.preferredHeight * coffeeScale
-    private static let coffeeSlotWidth: CGFloat = coffeeWidth - 14
+    private static let topBarHeight: CGFloat = 90
+    private static let mainControlHeight: CGFloat = 78
     private static let stripHorizontalPadding: CGFloat = 14
-    private static let titleBarInset: CGFloat = 30            // transparent title bar over the content
-    // inset 30 + bar 22 + 8 + wave 84 + bottom 18, plus the footer row (18 + 8) only when track info is on.
-    private static let windowContentHeight: CGFloat = FeatureFlags.trackInfo ? 188 : 162
     // Dev builds carry the STEMS cell in the top bar.
     private static let minimumWindowWidth: CGFloat = FeatureFlags.trackInfo ? 806 + TopBarStemsCell.width + 1 : 806
     private static let drawerInnerPadding: CGFloat = 12
@@ -908,6 +898,7 @@ struct ContentView: View {
     @MainActor
     init(tab: PlayerTab) {
         self.tab = tab
+        _tabStore = ObservedObject(wrappedValue: TabStore.shared)
         _viewModel = StateObject(wrappedValue: tab.viewModel)
         // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
         _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
@@ -918,226 +909,126 @@ struct ContentView: View {
     }
 
     private var mixControls: some View {
-        let isSleepMode = viewModel.duration > 0 && !viewModel.isPlaying
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: Self.controlRowSpacing) {
-                PlayPauseButton(isPlaying: viewModel.isPlaying, isDisabled: viewModel.duration == 0) {
-                    viewModel.togglePlay()
+        ZStack {
+            if viewModel.showSpectrogram {
+                SpectrogramView(
+                    image: viewModel.spectrogramImage,
+                    progress: viewModel.progress,
+                    onSeek: { fraction in
+                        viewModel.seekToFraction(fraction)
+                    }
+                )
+                if viewModel.spectrogramImage == nil && viewModel.isAnalyzingSpectrogram {
+                    LoadingWaveformView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(width: PlayPauseButton.size, height: Self.mainControlHeight)
-
-                ZStack {
-                    if viewModel.showSpectrogram {
-                        SpectrogramView(
-                            image: viewModel.spectrogramImage,
+            } else {
+                if viewModel.shouldRenderColoredWaveform {
+                    if let coloredWaveform = viewModel.coloredWaveformData {
+                        ColoredWaveformView(
+                            samples: viewModel.waveformSamples,
+                            data: coloredWaveform,
                             progress: viewModel.progress,
                             onSeek: { fraction in
                                 viewModel.seekToFraction(fraction)
                             }
                         )
-                        if viewModel.spectrogramImage == nil && viewModel.isAnalyzingSpectrogram {
-                            LoadingWaveformView()
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    } else {
-                        if viewModel.shouldRenderColoredWaveform {
-                            if let coloredWaveform = viewModel.coloredWaveformData {
-                                ColoredWaveformView(
-                                    samples: viewModel.waveformSamples,
-                                    data: coloredWaveform,
-                                    progress: viewModel.progress,
-                                    onSeek: { fraction in
-                                        viewModel.seekToFraction(fraction)
-                                    }
-                                )
-                            } else if viewModel.isAnalyzingColoredWaveform && !viewModel.waveformSamples.isEmpty {
-                                PendingColoredWaveformView(
-                                    samples: viewModel.waveformSamples,
-                                    progress: viewModel.progress,
-                                    onSeek: { fraction in
-                                        viewModel.seekToFraction(fraction)
-                                    }
-                                )
-                            } else {
-                                WaveformView(
-                                    samples: viewModel.waveformSamples,
-                                    progress: viewModel.progress,
-                                    onSeek: { fraction in
-                                        viewModel.seekToFraction(fraction)
-                                    }
-                                )
+                    } else if viewModel.isAnalyzingColoredWaveform && !viewModel.waveformSamples.isEmpty {
+                        PendingColoredWaveformView(
+                            samples: viewModel.waveformSamples,
+                            progress: viewModel.progress,
+                            onSeek: { fraction in
+                                viewModel.seekToFraction(fraction)
                             }
-                        } else {
-                            WaveformView(
-                                samples: viewModel.waveformSamples,
+                        )
+                    } else {
+                        WaveformView(
+                            samples: viewModel.waveformSamples,
+                            progress: viewModel.progress,
+                            onSeek: { fraction in
+                                viewModel.seekToFraction(fraction)
+                            }
+                        )
+                    }
+                } else {
+                    WaveformView(
+                        samples: viewModel.waveformSamples,
+                        progress: viewModel.progress,
+                        onSeek: { fraction in
+                            viewModel.seekToFraction(fraction)
+                        },
+                        sections: waveformSections
+                    )
+                }
+                if viewModel.waveformSamples.isEmpty {
+                    if viewModel.duration > 0 {
+                        ZStack {
+                            PendingWaveformView(
                                 progress: viewModel.progress,
                                 onSeek: { fraction in
                                     viewModel.seekToFraction(fraction)
-                                },
-                                sections: waveformSections
+                                }
                             )
-                        }
-                        if viewModel.waveformSamples.isEmpty {
-                            if viewModel.duration > 0 {
-                                ZStack {
-                                    PendingWaveformView(
-                                        progress: viewModel.progress,
-                                        onSeek: { fraction in
-                                            viewModel.seekToFraction(fraction)
-                                        }
-                                    )
 
-                                    LoadingWaveformView()
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                                        .allowsHitTesting(false)
-                                }
-                            } else if viewModel.isPreparingAudio {
-                                // One-time decode (Opus .m4a and other files Core Audio can't read directly).
-                                ZStack {
-                                    LoadingWaveformView()
-                                    Text("Preparing audio · first open only")
-                                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                        .foregroundColor(.white.opacity(0.6))
-                                        .offset(y: 22)
-                                }
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            } else {
-                                Text("Drop an audio or click to open")
-                                    .foregroundColor(.secondary)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        requestAudioImport()
-                                    }
+                            LoadingWaveformView()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                                .allowsHitTesting(false)
+                        }
+                    } else if viewModel.isPreparingAudio {
+                        // One-time decode (Opus .m4a and other files Core Audio can't read directly).
+                        ZStack {
+                            LoadingWaveformView()
+                            Text("Preparing audio · first open only")
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.6))
+                                .offset(y: 22)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Text("Drop an audio or click to open")
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                requestAudioImport()
                             }
-                        }
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: Self.mainControlHeight, maxHeight: Self.mainControlHeight)
-                .overlay {
-                    if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty {
-                        CueFlagsOverlay(
-                            cues: viewModel.cues,
-                            duration: viewModel.duration,
-                            grid: viewModel.beatGrid,
-                            animateIn: viewModel.cuesJustDetected,
-                            selectedID: $viewModel.selectedCueID,
-                            onSeek: { viewModel.seek(to: $0) },
-                            onMove: { id, time, snap in viewModel.moveCue(id: id, to: time, snap: snap) }
-                        )
-                    }
-                }
-                .background(MocaTheme.panelBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(
-                            isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
-                            style: StrokeStyle(
-                                lineWidth: isDropTargeted ? 2 : 1,
-                                dash: isDropTargeted ? [6, 4] : []
-                            )
-                        )
-                )
-                .overlay(alignment: viewModel.progress > 0.5 ? .bottomLeading : .bottomTrailing) {
-                    if let playbackTimeText = playbackTimeText(viewModel: viewModel) {
-                        Text(playbackTimeText)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.86))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .fill(Color.black.opacity(0.72))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
-                            )
-                            .padding(viewModel.progress > 0.5 ? .leading : .trailing, 8)
-                            .padding(.bottom, 8)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .overlay {
-                    // Errors: one quiet line over the waveform (full text on hover), never growing the window.
-                    if let errorMessage = viewModel.errorMessage {
-                        HStack(spacing: MocaSpace.xs) {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9, weight: .semibold))
-                            Text(errorMessage).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                        }
-                        .foregroundColor(.white.opacity(0.92))
-                        .padding(.horizontal, MocaSpace.s)
-                        .frame(height: 20)
-                        .background(Capsule().fill(MocaTheme.Cue.drop.opacity(0.85)))
-                        .padding(.horizontal, MocaSpace.l)
-                        .help(errorMessage)
-                    }
-                }
-                .overlay(alignment: .trailing) {
-                    if viewModel.duration == 0 {
-                        CoffeeMessageArrowView()
-                            .padding(.trailing, 10)
-                            .offset(x: 20, y: -1)
-                    }
-                }
-
-                ZStack(alignment: .bottom) {
-                    if viewModel.duration > 0 {
-                        CoffeeSteamView(
-                            expression: viewModel.isDropMoment ? 1 : viewModel.faceExpression,
-                            isDisabled: false,
-                            cupHeight: Self.coffeeHeight,
-                            // Reduce Motion: the colour change alone marks the drop.
-                            style: viewModel.isDropMoment && !MocaMotion.reduceMotion ? .co2 : (viewModel.isPlaying ? .steam : .sleep)
-                        )
-                        .frame(width: Self.coffeeWidth, height: Self.mainControlHeight)
-                    }
-
-                    VolumeFaceView(
-                        expression: viewModel.isDropMoment ? 1 : viewModel.faceExpression,
-                        isDisabled: false,
-                        isSleeping: isSleepMode,
-                        isAngry: viewModel.duration == 0,
-                        isDropping: viewModel.isDropMoment
-                    )
-                    // In fast (120 ms), out slower (400 ms).
-                    .animation(viewModel.isDropMoment ? .easeOut(duration: 0.12) : .easeOut(duration: 0.4),
-                               value: viewModel.isDropMoment)
-                    .frame(width: Self.coffeeWidth, height: Self.coffeeHeight)
-                }
-                .frame(width: Self.coffeeSlotWidth, height: Self.mainControlHeight, alignment: .bottom)
             }
-
-            // Track info (dev feature): under the waveform and aligned with it.
-            if FeatureFlags.trackInfo, viewModel.duration > 0 {
-                TrackInfoFooter(state: viewModel.trackInfo, onRetry: { viewModel.retryTrackInfo() },
-                                engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
-                    // Inset to the waveform box: starts under its first flag, ends under its right edge.
-                    .padding(.leading, PlayPauseButton.size + Self.controlRowSpacing + MocaSpace.xs)
-                    .padding(.trailing, Self.coffeeSlotWidth + Self.controlRowSpacing + MocaSpace.s)
-            }
-
         }
+        .frame(maxWidth: .infinity, minHeight: Self.mainControlHeight, maxHeight: Self.mainControlHeight)
+        .overlay {
+            if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty {
+                CueFlagsOverlay(
+                    cues: viewModel.cues,
+                    duration: viewModel.duration,
+                    grid: viewModel.beatGrid,
+                    animateIn: viewModel.cuesJustDetected,
+                    selectedID: $viewModel.selectedCueID,
+                    onSeek: { viewModel.seek(to: $0) },
+                    onMove: { id, time, snap in viewModel.moveCue(id: id, to: time, snap: snap) }
+                )
+            }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: MocaTheme.panelRadius)
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 20)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-        VStack(alignment: .leading, spacing: MocaSpace.s) {
-            topBar
-            if usesCompactTransport {
-                compactTransport
-            } else {
-                mixControls
+            VStack(spacing: 0) {
+                transportHeader
+                if !openDrawers.contains(.stems) {
+                    mixControls.transaction { $0.animation = nil }
+                }
             }
-        }
-        // Anchored under the title bar with a bottom margin equal to the side margins (the content used to be
-        // centred, leaving a double gap under the footer).
-        .padding(.top, Self.titleBarInset)
-        .frame(height: stripHeight, alignment: .top)
-        // The strip never inherits the drawer's spring: without this the waveform bars re-laid out with
-        // the drawer animation every time a drawer opened or closed.
-        .transaction { $0.animation = nil }
+            .frame(height: stripHeight, alignment: .top)
 
             ForEach(orderedOpenDrawers) { drawer in
                 drawerPanel(drawer)
@@ -1149,9 +1040,14 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.horizontal, 14)
-        // Tabs live in the title bar band (the 30 pt inset above the top bar), full window width.
-        .overlay(alignment: .top) { TabStrip(store: TabStore.shared) }
+        .padding(.horizontal, Self.stripHorizontalPadding)
+        .background(MocaTheme.canvas)
+        .overlay(alignment: .top) {
+            if showTabs { TabStrip(store: tabStore) }
+        }
+        .onChange(of: showTabs) { showing in
+            resizeWindowForDrawers(opening: showing, animated: false)
+        }
         .background(
             Group {
                 Button("") { showDebugWindow.toggle() }
@@ -1202,133 +1098,224 @@ struct ContentView: View {
         }
     }
 
-    private var compactTransport: some View {
-        HStack(spacing: MocaSpace.m) {
-            HStack(spacing: MocaSpace.xs) {
-                Button { viewModel.jumpToCue(forward: false) } label: {
-                    Image(systemName: "backward.end.fill").frame(width: 28, height: 32)
-                }
-                .disabled(!viewModel.cues.contains { $0.time < viewModel.currentTime - 0.6 })
-                .accessibilityLabel("Previous marker")
-                .help("Previous marker")
-                Button { viewModel.togglePlay() } label: {
-                    Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.black)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color.white))
-                }
-                .disabled(viewModel.duration == 0)
-                .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
-                Button { viewModel.jumpToCue(forward: true) } label: {
-                    Image(systemName: "forward.end.fill").frame(width: 28, height: 32)
-                }
-                .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
-                .accessibilityLabel("Next marker")
-                .help("Next marker")
-            }
-            .buttonStyle(.plain)
+    private var trackIdentity: (title: String, artist: String) {
+        guard let url = viewModel.loadedURL else { return ("Mocawave", "Open audio") }
+        let filename = viewModel.embeddedTitle ?? url.deletingPathExtension().lastPathComponent
+        let format = viewModel.embeddedArtist ?? url.pathExtension.uppercased()
+        guard case let .ready(info) = viewModel.trackInfo else { return (filename, format) }
+        let title = info.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let artist = info.artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (title.isEmpty ? filename : title, artist.isEmpty ? format : artist)
+    }
 
-            HStack(spacing: MocaSpace.xs) {
-                Text(viewModel.formattedCurrentTime)
-                Text("/ " + viewModel.formattedDuration).foregroundColor(.secondary)
+    private var trackButton: some View {
+        let identity = trackIdentity
+        return Button {
+            if viewModel.loadedURL == nil { requestAudioImport() } else { toggleAdjustment(.details) }
+        } label: {
+            HStack(spacing: 15) {
+                ZStack {
+                    if let mascot = NSImage(named: "MocaMascot") {
+                        RadialGradient(colors: [
+                            Color(red: 0.094, green: 0.86, blue: 0.95),
+                            Color(red: 0.215, green: 0.50, blue: 1.0),
+                            Color(red: 0.35, green: 0.24, blue: 0.85)
+                        ], center: UnitPoint(x: 0.47, y: 0.66), startRadius: 0, endRadius: 40)
+                        Image(nsImage: mascot).resizable().scaledToFit().padding(1)
+                    } else {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                            .resizable().scaledToFit()
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: MocaTheme.panelRadius, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(identity.title)
+                        .font(.system(size: 19, weight: .semibold))
+                        .minimumScaleFactor(0.82)
+                        .truncationMode(.tail)
+                    Text(viewModel.errorMessage ?? identity.artist)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: 12, weight: .medium, design: .monospaced))
-            .fixedSize()
-            .accessibilityElement(children: .combine)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(viewModel.errorMessage ?? (viewModel.loadedURL == nil ? "Open audio" : "\(viewModel.fileName) · Track details and options"))
+        .accessibilityHint("Open track details and options")
+        .popover(isPresented: adjustmentBinding(.details), arrowEdge: .bottom) { trackOptions }
+    }
 
-            TopBarDividerView().frame(height: 24)
-            if let message = viewModel.errorMessage {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).lineLimit(1).truncationMode(.middle).help(message)
-            } else if FeatureFlags.trackInfo {
+    private var trackOptions: some View {
+        VStack(alignment: .leading, spacing: MocaSpace.m) {
+            Text(viewModel.fileName).font(.headline).lineLimit(1).truncationMode(.middle)
+            if let message = viewModel.errorMessage { Text(message).font(.caption).textSelection(.enabled) }
+            HStack(spacing: 0) {
+                TopBarMeterCell(label: "LUFS", value: lufsDisplayText(viewModel: viewModel),
+                                normalizedLevel: normalizedLUFSLevel(viewModel: viewModel))
+                TopBarMeterCell(label: "dB", value: volumeDisplayText(viewModel: viewModel),
+                                normalizedLevel: normalizedVolumeLevel(viewModel: viewModel))
+                TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel))
+            }
+            .frame(height: 22)
+            if FeatureFlags.trackInfo {
                 TrackInfoFooter(state: viewModel.trackInfo, onRetry: { viewModel.retryTrackInfo() },
                                 engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
             }
-            Spacer(minLength: 0)
-            VolumeFaceView(expression: viewModel.isDropMoment ? 1 : viewModel.faceExpression,
-                           isDisabled: false, isSleeping: !viewModel.isPlaying, isAngry: false,
-                           isDropping: viewModel.isDropMoment)
-                .frame(width: VolumeFaceView.preferredWidth, height: VolumeFaceView.preferredHeight)
+            Divider()
+            HStack {
+                Toggle("RGB waveform", isOn: Binding(get: { viewModel.showColoredWaveform },
+                                                     set: { _ in viewModel.toggleColoredWaveform() }))
+                Toggle("Spectrogram", isOn: Binding(get: { viewModel.showSpectrogram },
+                                                    set: { _ in viewModel.toggleSpectrogram() }))
+                Spacer()
+                if FeatureFlags.freqAnalyzer {
+                    Button(openDrawers.contains(.analyzer) ? "Close spectrum" : "Mix spectrum") {
+                        adjustment = nil
+                        toggleDrawer(.analyzer)
+                    }
+                }
+            }
+            HStack {
+                Button("Previous marker") { viewModel.jumpToCue(forward: false) }
+                    .disabled(!viewModel.cues.contains { $0.time < viewModel.currentTime - 0.6 })
+                Button("Next marker") { viewModel.jumpToCue(forward: true) }
+                    .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
+                if let grid = viewModel.beatGrid {
+                    Text("Bar \(grid.displayBar(at: viewModel.currentTime))").monospacedDigit()
+                }
+                Spacer()
+                TopBarInstagramCell().frame(width: 90, height: 22)
+            }
         }
-        .padding(.horizontal, MocaSpace.s)
-        .frame(height: Self.compactRowHeight)
-        .background(RoundedRectangle(cornerRadius: MocaTheme.panelRadius).fill(MocaTheme.barBackground))
+        .controlSize(.small)
+        .padding(MocaSpace.l)
+        .frame(width: 486)
+        .background(MocaTheme.transportGradient.ignoresSafeArea())
+        .preferredColorScheme(.dark)
     }
 
-    private var topBar: some View {
-        HStack(spacing: 0) {
-            TopBarMeterCell(
-                label: "LUFS",
-                value: lufsDisplayText(viewModel: viewModel),
-                normalizedLevel: normalizedLUFSLevel(viewModel: viewModel)
-            )
-            .frame(width: 112)
-            TopBarDividerView()
-            TopBarMeterCell(
-                label: "dB",
-                value: volumeDisplayText(viewModel: viewModel),
-                normalizedLevel: normalizedVolumeLevel(viewModel: viewModel)
-            )
-            .frame(width: 104)
-            TopBarDividerView()
-            TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel))
-            TopBarDividerView()
-            if usesCompactTransport {
-                let bar = viewModel.beatGrid?.displayBar(at: viewModel.currentTime) ?? 0
-                TopBarValueCell(title: "BAR", value: bar > 0 ? String(bar) : "–")
-                    .frame(minWidth: 103)
-            } else {
-                TopBarWaveformToggleCell(
-                    isOn: viewModel.showColoredWaveform,
-                    action: { viewModel.toggleColoredWaveform() }
-                )
-                .frame(minWidth: 103)
+    private var playbackButton: some View {
+        Button { viewModel.togglePlay() } label: {
+            ZStack {
+                Circle().fill(Color.white)
+                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(MocaTheme.canvas)
+                    .offset(x: viewModel.isPlaying ? 0 : 1)
+                    .id(viewModel.isPlaying)
+                    .transition(.opacity)
             }
-            TopBarDividerView()
-            TopBarAdjustmentCell(title: "BPM", value: bpmDisplayText(viewModel: viewModel),
+            .frame(width: 46, height: 46)
+            .animation(.easeOut(duration: MocaMotion.reduceMotion ? 0 : 0.15), value: viewModel.isPlaying)
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.duration <= 0)
+        .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
+        .help(viewModel.isPlaying ? "Pause (Space)" : "Play (Space)")
+    }
+
+    private func modeButton(_ name: String, stems: Bool) -> some View {
+        let selected = openDrawers.contains(.stems) == stems
+        return Button {
+            if !selected { toggleDrawer(.stems) }
+        } label: {
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected ? .white : MocaTheme.secondaryText)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(stems ? "Stems (M)" : "Mix (M)")
+    }
+
+    private var modeSelector: some View {
+        let stems = openDrawers.contains(.stems)
+        return HStack(spacing: 4) {
+            modeButton("Mix", stems: false)
+            modeButton("Stems", stems: true)
+        }
+        .background {
+            GeometryReader { proxy in
+                Capsule().fill(MocaTheme.segmentSelected)
+                    .frame(width: (proxy.size.width - 4) / 2)
+                    .offset(x: stems ? (proxy.size.width + 4) / 2 : 0)
+                    .animation(.easeOut(duration: MocaMotion.reduceMotion ? 0 : 0.26), value: stems)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(MocaTheme.segmentWell))
+        .frame(height: 42)
+    }
+
+    private func transportValues(tight: Bool) -> some View {
+        HStack(spacing: 0) {
+            TopBarAdjustmentCell(title: "TEMPO", value: bpmDisplayText(viewModel: viewModel),
                                  hint: "Playback tempo (T)", isOpen: adjustment == .tempo,
                                  modified: viewModel.playbackRate != 1) { toggleAdjustment(.tempo) }
-                .frame(width: 84)
-                .disabled(viewModel.duration <= 0)
+                .frame(width: tight ? 90 : 109)
                 .popover(isPresented: adjustmentBinding(.tempo), arrowEdge: .bottom) {
                     TempoPopover(viewModel: viewModel)
                 }
-            TopBarDividerView()
             TopBarAdjustmentCell(title: "KEY", value: keyCamelotDisplayText(viewModel: viewModel),
                                  hint: "Transpose key (K)", isOpen: adjustment == .key,
                                  modified: viewModel.keyAdjusted) { toggleAdjustment(.key) }
-                .frame(width: 132)
-                .disabled(viewModel.duration <= 0)
+                .frame(width: tight ? 88 : 104)
                 .popover(isPresented: adjustmentBinding(.key), arrowEdge: .bottom) {
                     KeyPopover(viewModel: viewModel)
                 }
-            if viewModel.stemsState != .unavailable {
-                TopBarDividerView()
-                TopBarStemsCell(
-                    state: viewModel.stemsState,
-                    isOpen: openDrawers.contains(.stems),
-                    action: { toggleDrawer(.stems) }
-                )
-                .frame(width: TopBarStemsCell.width)
-            }
-            Spacer(minLength: 0)
-            TopBarDividerView()
-            TopBarInstagramCell()
-                .frame(width: 83)
+            TopBarAdjustmentCell(title: "SPEED", value: String(format: "%.2f×", viewModel.playbackRate),
+                                 hint: "Playback speed", isOpen: adjustment == .speed,
+                                 modified: viewModel.playbackRate != 1) { toggleAdjustment(.speed) }
+                .frame(width: tight ? 62 : 78)
+                .popover(isPresented: adjustmentBinding(.speed), arrowEdge: .bottom) {
+                    TempoPopover(viewModel: viewModel)
+                }
         }
-        .frame(maxWidth: .infinity)
+        .frame(height: 48)
+        .disabled(viewModel.duration <= 0)
+    }
+
+    private var transportHeader: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let tight = width < 1040
+            let leading: CGFloat = showTabs ? 24 : 84
+            HStack(spacing: 0) {
+                trackButton
+                    .frame(width: max(152, width * (tight ? 0.342 : 0.309) - leading - (tight ? 12 : 16)))
+                    .padding(.trailing, tight ? 12 : 16)
+                playbackButton
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(viewModel.formattedCurrentTime)
+                    Text(viewModel.formattedDuration).foregroundColor(MocaTheme.secondaryText)
+                }
+                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .accessibilityElement(children: .combine)
+                .fixedSize()
+                .padding(.leading, tight ? 12 : 17)
+                .frame(minWidth: tight ? 70 : 103, alignment: .leading)
+                Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 36)
+                transportValues(tight: tight).padding(.leading, tight ? 12 : 24)
+                Spacer(minLength: 6)
+                if viewModel.stemsState != .unavailable {
+                    modeSelector.frame(width: tight ? 154 : 208)
+                }
+            }
+            .padding(.leading, leading)
+            .padding(.trailing, tight ? 16 : 24)
+            .frame(width: width, height: Self.topBarHeight)
+            .background(WindowDragArea())
+        }
         .frame(height: Self.topBarHeight)
-        // Browser chrome: the selected tab and this bar are one surface, edge to edge (no box, no side
-        // gutters), closed by a single hairline towards the content. Cells keep their positions — only the
-        // band reaches past the strip's 14 pt margins to the window edges.
-        .background(alignment: .bottom) {
-            ZStack(alignment: .bottom) {
-                MocaTheme.chrome
-                MocaTheme.chromeHairline.frame(height: 1)
-            }
-            .padding(.horizontal, -Self.stripHorizontalPadding)
-        }
+        .padding(.top, showTabs ? TabStripMetrics.height : 0)
+        .background(MocaTheme.transportGradient)
+        .padding(.horizontal, -Self.stripHorizontalPadding)
     }
 
     /// Window chrome is set up once (first tab); every tab switch only fits the height to this tab's drawers.
@@ -1617,16 +1604,10 @@ struct ContentView: View {
         return fullKey
     }
 
-    private func playbackTimeText(viewModel: AudioPlayerViewModel) -> String? {
-        guard viewModel.duration > 0 else { return nil }
-        return "\(viewModel.formattedCurrentTime) / \(viewModel.formattedDuration)"
-    }
-
     private func bpmDisplayText(viewModel: AudioPlayerViewModel) -> String {
         if let bpm = viewModel.displayBPM, bpm > 0 {
-            return TempoPopover.number(Float(bpm) * viewModel.playbackRate)
+            return TempoPopover.number(Float(bpm) * viewModel.playbackRate) + " BPM"
         }
-        if viewModel.playbackRate != 1 { return String(format: "%.2f×", viewModel.playbackRate) }
         return viewModel.isAnalyzingBPM ? "..." : "--"
     }
 
@@ -1640,23 +1621,13 @@ struct ContentView: View {
         return viewModel.isAnalyzingKey ? "..." : "--"
     }
 
-    private func camelotDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        if let keyResult = viewModel.keyAnalysisResult {
-            if keyResult.isResolved, let analyzedCamelot = keyResult.camelot {
-                return analyzedCamelot
-            }
-            return "--"
-        }
-        return viewModel.isAnalyzingKey ? "..." : "--"
-    }
-
     private func keyCamelotDisplayText(viewModel: AudioPlayerViewModel) -> String {
         if let key = viewModel.selectedKey {
             let shift = viewModel.pitchSemitones == 0 ? "" : " " + TransposeControl.label(viewModel.pitchSemitones).replacingOccurrences(of: " st", with: "")
-            return "\(key.shortName) (\(key.code))" + shift
+            return "\(key.shortName) · \(key.code)" + shift
         }
         if let result = viewModel.keyAnalysisResult, !result.isResolved { return "UNCERTAIN" }
-        return "\(keyDisplayText(viewModel: viewModel)) (\(camelotDisplayText(viewModel: viewModel)))"
+        return keyDisplayText(viewModel: viewModel)
     }
 
     private func lufsDisplayText(viewModel: AudioPlayerViewModel) -> String {

@@ -60,8 +60,8 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: titleWidth == nil ? 6 : 0) {
                 Text(drawer.title)
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(MocaTheme.secondaryText)
                     .frame(width: titleWidth, alignment: .leading)
                 accessory()
                 Spacer(minLength: 0)
@@ -111,25 +111,26 @@ struct TopBarAdjustmentCell: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Text(title.uppercased())
+                        .font(.system(size: 10, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .opacity(isHovered || isOpen ? 1 : 0.45)
+                }
+                .foregroundColor(MocaTheme.secondaryText)
+                .lineLimit(1)
                 Text(value)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundColor(modified ? .accentColor : .white.opacity(0.92))
+                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .foregroundColor(modified ? MocaTheme.Stem.guitar : .white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundColor(.white.opacity(isHovered || isOpen ? 0.85 : 0.45))
-                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .minimumScaleFactor(0.75)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(Rectangle().fill(Color.white.opacity(isOpen ? 0.07 : (isHovered ? 0.05 : 0))))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(isOpen ? 0.08 : (isHovered ? 0.05 : 0))))
             .contentShape(Rectangle())
             .animation(MocaMotion.state, value: isOpen)
             .animation(MocaMotion.state, value: isHovered)

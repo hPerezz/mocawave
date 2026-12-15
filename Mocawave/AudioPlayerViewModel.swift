@@ -33,6 +33,8 @@ final class AudioPlayerViewModel: ObservableObject {
     @Published var selectedCueID: UUID?
     /// Style / energy / store labels from the local track-info agent; asked for once the track is playing.
     @Published private(set) var trackInfo: TrackInfoState = .idle
+    @Published private(set) var embeddedTitle: String?
+    @Published private(set) var embeddedArtist: String?
     private var trackInfoTask: Task<Void, Never>?
     private var trackInfoRequestedURL: URL?
     /// Stems of the open track: cached (instant, offline) or separated on demand by the local agent.
@@ -379,6 +381,8 @@ final class AudioPlayerViewModel: ObservableObject {
         fileName = url.lastPathComponent
         currentURL = url
 
+        embeddedTitle = nil
+        embeddedArtist = nil
         extractBPM(from: url)
 
         do {
@@ -601,6 +605,14 @@ final class AudioPlayerViewModel: ObservableObject {
             let metadata = try? await asset.load(.metadata)
             guard let metadata else { return }
 
+            // Local tags are available even when the studio agent is offline.
+            for item in metadata where item.commonKey == .commonKeyTitle || item.commonKey == .commonKeyArtist {
+                guard let text = try? await item.load(.stringValue)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !text.isEmpty else { continue }
+                guard self.currentURL == capturedURL else { return }
+                if item.commonKey == .commonKeyTitle { self.embeddedTitle = text }
+                else { self.embeddedArtist = text }
+            }
             for item in metadata {
                 if let key = item.commonKey?.rawValue, key == "tempo" {
                     if let value = try? await item.load(.value) as? NSNumber {

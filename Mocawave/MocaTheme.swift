@@ -3,6 +3,19 @@ import SwiftUI
 
 /// Single source for colours and motion so every feature (drawers, Camelot, cues, stems) shares one rhythm.
 enum MocaTheme {
+    // Shared surfaces from the Mix and Stems frames.
+    static let canvas = Color(red: 8/255, green: 13/255, blue: 28/255)
+    static let secondaryText = Color(red: 160/255, green: 174/255, blue: 196/255)
+    static let segmentSelected = Color(red: 48/255, green: 62/255, blue: 86/255)
+    static let segmentWell = Color(red: 9/255, green: 15/255, blue: 28/255)
+    static let wavePlayed = Color(red: 207/255, green: 220/255, blue: 241/255)
+    static let waveRemaining = Color(red: 85/255, green: 103/255, blue: 131/255)
+    static let transportGradient = LinearGradient(stops: [
+        .init(color: Color(red: 24/255, green: 36/255, blue: 59/255), location: 0),
+        .init(color: Color(red: 17/255, green: 24/255, blue: 42/255), location: 0.62),
+        .init(color: Color(red: 16/255, green: 22/255, blue: 38/255), location: 1)
+    ], startPoint: .leading, endPoint: .trailing)
+
     // MARK: Compatibility tiers (Camelot)
     static func color(for tier: CamelotTier) -> Color {
         switch tier {
@@ -15,12 +28,12 @@ enum MocaTheme {
 
     // MARK: Stems (M4) and cues (M2) — defined now so every view reuses the same palette
     enum Stem {
-        static let drums = Color(red: 0.98, green: 0.45, blue: 0.09)
-        static let bass = Color(red: 0.55, green: 0.36, blue: 0.96)
-        static let vocals = Color(red: 0.93, green: 0.28, blue: 0.60)
-        static let guitar = Color(red: 0.23, green: 0.51, blue: 0.96)
-        static let piano = Color(red: 0.92, green: 0.70, blue: 0.03)
-        static let other = Color(red: 0.58, green: 0.64, blue: 0.72)
+        static let drums = Color(red: 255/255, green: 166/255, blue: 102/255)
+        static let bass = Color(red: 182/255, green: 153/255, blue: 255/255)
+        static let vocals = Color(red: 245/255, green: 145/255, blue: 190/255)
+        static let guitar = Color(red: 120/255, green: 181/255, blue: 255/255)
+        static let piano = Color(red: 246/255, green: 207/255, blue: 128/255)
+        static let other = Color(red: 169/255, green: 198/255, blue: 220/255)
     }
 
     /// Stem mixer toggles (DAW convention: mute and solo never share a colour; neither is the stem's own).
@@ -41,14 +54,14 @@ enum MocaTheme {
 
     // MARK: Surfaces (glass)
     /// Wells (waveform box, drawers) sit on the blurred window as slightly darker translucent panes.
-    static let panelBackground = Color.black.opacity(0.28)
-    static let panelStroke = Color.white.opacity(0.14)
+    static let panelBackground = canvas
+    static let panelStroke = Color.white.opacity(0.055)
     static let panelRadius: CGFloat = 12
     static let barBackground = Color.white.opacity(0.06)
     /// Window chrome under the tabs (selected tab + top bar): one surface, so the tab flows into the bar.
     static let chrome = Color.white.opacity(0.07)
     static let chromeHairline = Color.white.opacity(0.10)
-    static let tabSelected = chrome
+    static let tabSelected = segmentSelected.opacity(0.72)
 }
 
 /// Spacing tokens on a 4 pt grid (one scale for every margin and gap; no loose numbers in views).

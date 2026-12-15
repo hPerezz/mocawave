@@ -99,6 +99,7 @@ struct KeyPopover: View {
         .controlSize(.small)
         .padding(MocaSpace.l)
         .frame(width: 282)
+        .background(MocaTheme.transportGradient.ignoresSafeArea())
         .preferredColorScheme(.dark)
     }
 }
@@ -170,6 +171,7 @@ struct TempoPopover: View {
         .controlSize(.small)
         .padding(MocaSpace.l)
         .frame(width: 254)
+        .background(MocaTheme.transportGradient.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onAppear { draft = tempo }
         .onChange(of: tempo) { draft = $0 }

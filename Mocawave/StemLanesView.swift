@@ -34,20 +34,24 @@ struct StemLaneActions {
 }
 
 enum StemLaneMetrics {
-    static let laneHeight: CGFloat = 34
-    static let collapsedHeight: CGFloat = 16
+    static let laneHeight: CGFloat = 64
     /// Track header column (name, M/S, fader + dB), DAW-style on the left.
-    static let headerWidth: CGFloat = 176
+    static let headerWidth: CGFloat = 216
     static let headerGap: CGFloat = 8
     /// Global row on top: ALL M/S + section ruler.
-    static let globalRowHeight: CGFloat = 16
-    static let spacing: CGFloat = 4
+    static let globalRowHeight: CGFloat = 28
+    static let spacing: CGFloat = 2
     /// Idle / offline / failed: one message block.
     static let messageHeight: CGFloat = 46
     static let maxVolume = 1.5
     static let unityDetent = 0.05
+}
 
-    static func height(of lane: StemLane) -> CGFloat { lane.isNearlySilent ? collapsedHeight : laneHeight }
+private enum LanePalette {
+    static let neutral = Color(red: 0.392, green: 0.447, blue: 0.549)
+    static let rail = Color(red: 0.192, green: 0.231, blue: 0.314)
+    static let divider = Color(red: 0.125, green: 0.149, blue: 0.216)
+    static let selected = Color(red: 0.078, green: 0.098, blue: 0.165)
 }
 
 extension StemsState {
@@ -129,6 +133,20 @@ struct StemLanesView: View {
     /// How many lanes have been revealed (they come in one by one when separation finishes).
     @State private var revealed: Int
     @State private var revealGeneration = 0
+    @State private var selectedKind: StemKind?
+
+    /// Selection is independent of gain and routing. Clicking the time ruler only seeks.
+    private func selectLane(at y: CGFloat) {
+        var top = StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
+        for lane in lanes {
+            let bottom = top + StemLaneMetrics.laneHeight
+            if (top..<bottom).contains(y) {
+                if selectedKind != lane.kind { selectedKind = lane.kind }
+                return
+            }
+            top = bottom + StemLaneMetrics.spacing
+        }
+    }
 
     init(state: StemsState, lanes: [StemLane], progress: Double, hasTrack: Bool, columns: StemLaneColumns,
          actions: StemLaneActions = StemLaneActions(), engine: EngineStartState = .idle,
@@ -157,7 +175,7 @@ struct StemLanesView: View {
                               hasAnalyzer: Bool = false) -> CGFloat {
         if state == .ready, !lanes.isEmpty {
             return StemLaneMetrics.globalRowHeight + StemLaneMetrics.spacing
-                + lanes.reduce(0) { $0 + StemLaneMetrics.height(of: $1) } + StemLaneMetrics.spacing * CGFloat(lanes.count - 1)
+                + CGFloat(lanes.count) * StemLaneMetrics.laneHeight + StemLaneMetrics.spacing * CGFloat(lanes.count - 1)
                 + (hasGrid ? StemLaneMetrics.spacing + rulerHeight : 0)
                 + (hasAnalyzer ? StemLaneMetrics.spacing + AnalyzerPanel.height : 0)
         }
@@ -209,14 +227,17 @@ struct StemLanesView: View {
     private func laneRows(ready: Bool, anySolo: Bool) -> some View {
         VStack(spacing: StemLaneMetrics.spacing) {
             if ready {
-                StemGlobalRow(allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections,
+                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections,
                               columns: columns, actions: actions,
                               analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix))
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
                     StemLaneRow(lane: lane, index: index, anySolo: anySolo, isRevealed: index < revealed,
                                 progress: progress, columns: columns, actions: actions, midi: midi,
                                 analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.stem(lane.kind)),
-                                isViewingMidi: midiViewer == lane.kind)
+                                isViewingMidi: midiViewer == lane.kind,
+                                isSelected: selectedKind == lane.kind || lane.isSoloed ||
+                                    analyzerTargets.contains(.stem(lane.kind)) || midiViewer == lane.kind,
+                                select: { selectedKind = lane.kind })
                 }
                 if FeatureFlags.barRuler, let grid, duration > 0 {
                     // Bar numbers under the lanes, on the lanes' time axis (same columns as the waveforms).
@@ -242,7 +263,7 @@ struct StemLanesView: View {
         }
         .overlay {
             if ready {
-                PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek)
+                PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek, onSelect: selectLane)
             }
         }
     }
@@ -258,6 +279,9 @@ struct StemLanesView: View {
     /// Uses the key's values, not `self`: on macOS 12/13 onChange closures can see the previous view's
     /// properties (the cue flags never revealed because of that).
     private func reveal(_ key: RevealKey) {
+        if let selectedKind, !key.ready || !key.kinds.contains(selectedKind) {
+            self.selectedKind = nil
+        }
         revealGeneration += 1
         let generation = revealGeneration
         guard key.ready, !key.kinds.isEmpty else {
@@ -613,73 +637,84 @@ struct StemLaneRow: View {
     var analyzerOn: Bool? = nil
     /// This lane's MIDI is open in the slot under the lanes.
     var isViewingMidi = false
+    var isSelected = false
+    var select: () -> Void = {}
+    @State private var hovered = false
+
+    private var tint: Color { isSelected ? lane.kind.color : LanePalette.neutral }
 
     private var isAudible: Bool { lane.gain(anySolo: anySolo) > 0 }
-    private var collapsed: Bool { lane.isNearlySilent }
-    private var height: CGFloat { StemLaneMetrics.height(of: lane) }
+    private var height: CGFloat { StemLaneMetrics.laneHeight }
 
     var body: some View {
         HStack(spacing: 0) {
             header
-                .padding(.horizontal, 6)
+                .padding(.horizontal, MocaSpace.s)
                 .frame(width: columns.leading - StemLaneMetrics.headerGap, height: height, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { select() })
+                .onHover { hovered = $0 }
             Color.clear.frame(width: StemLaneMetrics.headerGap)
             waveform
         }
         .frame(height: height)
-        .opacity(collapsed ? 0.72 : 1)
+        .background(RoundedRectangle(cornerRadius: 7)
+            .fill(isSelected ? LanePalette.selected : Color.white.opacity(hovered ? 0.035 : 0)))
+        .overlay(alignment: .bottom) {
+            LanePalette.divider.frame(height: 1).allowsHitTesting(false)
+        }
+        .animation(MocaMotion.state, value: isSelected)
         .contextMenu { fileMenu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(lane.kind.rawValue)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction(named: "Select track") { select() }
     }
 
     @ViewBuilder
     private var header: some View {
-        if collapsed {
-            HStack(spacing: 4) {
-                dragHandle(small: true)
-                Spacer(minLength: 2)
-                toggles(small: true)
-                fader(compact: true).frame(width: 46)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                dragHandle
+                Spacer(minLength: 4)
+                if midi != .unavailable, MidiState.supports(lane.kind) {
+                    MidiChip(kind: lane.kind, state: midi, onMake: { select(); actions.makeMidi() },
+                             isViewing: isViewingMidi, onView: { select(); actions.toggleMidiViewer(lane.kind) })
+                        .scaleEffect(1.15)
+                        .frame(width: 48, height: 22)
+                }
+                if let analyzerOn {
+                    AnalyzerToggle(isOn: analyzerOn, color: lane.kind.color,
+                                   help: analyzerOn ? "Close the \(lane.kind.rawValue) analyzer (⇧-click: take it out of the overlay)"
+                                       : "Analyze \(lane.kind.rawValue): spectrum + stereo field, pre-fader (⇧-click: overlay it on the others)") { adding in
+                        select()
+                        actions.toggleAnalyzer(.stem(lane.kind), adding)
+                    }
+                    .scaleEffect(1.3)
+                    .frame(width: 24, height: 22)
+                }
+                toggles
             }
-        } else {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 4) {
-                    dragHandle(small: false)
-                    Spacer(minLength: 4)
-                    if midi != .unavailable, MidiState.supports(lane.kind) {
-                        MidiChip(kind: lane.kind, state: midi, onMake: actions.makeMidi,
-                                 isViewing: isViewingMidi, onView: { actions.toggleMidiViewer(lane.kind) })
-                    }
-                    if let analyzerOn {
-                        AnalyzerToggle(isOn: analyzerOn, color: lane.kind.color,
-                                       help: analyzerOn ? "Close the \(lane.kind.rawValue) analyzer (⇧-click: take it out of the overlay)"
-                                           : "Analyze \(lane.kind.rawValue): spectrum + stereo field, pre-fader (⇧-click: overlay it on the others)") { adding in
-                            actions.toggleAnalyzer(.stem(lane.kind), adding)
-                        }
-                    }
-                    toggles(small: false)
-                }
-                HStack(spacing: 6) {
-                    fader(compact: false)
-                    Text(StemLane.dbText(lane.volume) + " dB")
-                        .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.white.opacity(lane.volume == 1 ? 0.42 : 0.86))
-                        .lineLimit(1)
-                        .frame(width: 42, alignment: .trailing)
-                }
+            HStack(spacing: 6) {
+                fader
+                Text(StemLane.dbText(lane.volume) + " dB")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundColor(lane.volume == 1 ? MocaTheme.secondaryText : .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(width: 57, alignment: .trailing)
             }
         }
     }
 
-    /// Icon + name: the grip you drag into a DAW (or Finder).
-    private func dragHandle(small: Bool) -> some View {
-        StemDragHandle(kind: lane.kind, small: small, isAudible: isAudible, exportFile: actions.exportFile)
+    /// The track name is the grip you drag into a DAW (or Finder).
+    private var dragHandle: some View {
+        StemDragHandle(kind: lane.kind, isAudible: isAudible, isSelected: isSelected,
+                       exportFile: actions.exportFile)
     }
 
-    private func fader(compact: Bool) -> some View {
-        StemFader(volume: lane.volume, color: lane.kind.color, isAudible: isAudible, compact: compact) {
+    private var fader: some View {
+        StemFader(volume: lane.volume, color: tint, isAudible: isAudible) {
             actions.setVolume(lane.kind, $0)
         }
     }
@@ -697,62 +732,47 @@ struct StemLaneRow: View {
         }
     }
 
-    private func toggles(small: Bool) -> some View {
+    private var toggles: some View {
         HStack(spacing: 3) {
-            MixToggle(letter: "M", isOn: lane.isMuted, color: MocaTheme.Mix.mute, small: small,
+            MixToggle(letter: "M", isOn: lane.isMuted, color: MocaTheme.Mix.mute,
                       help: "Mute \(lane.kind.rawValue) (\(index + 1))") { _ in actions.toggleMute(lane.kind) }
-            MixToggle(letter: "S", isOn: lane.isSoloed, color: MocaTheme.Mix.solo, small: small,
+            MixToggle(letter: "S", isOn: lane.isSoloed, color: MocaTheme.Mix.solo,
                       help: "Solo \(lane.kind.rawValue) (⌥-click: solo only this)") { exclusive in
+                select()
                 actions.toggleSolo(lane.kind, exclusive)
             }
         }
     }
 
     private var waveform: some View {
-        ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.03))
-            ZStack {
-                StemWaveformCanvas(peaks: lane.peaks, color: unplayedColor).equatable()
-                StemWaveformCanvas(peaks: lane.peaks, color: playedColor).equatable()
-                    .mask(alignment: .leading) {
-                        GeometryReader { geo in
-                            Rectangle().frame(width: geo.size.width * min(max(progress, 0), 1))
-                        }
+        ZStack {
+            StemWaveformCanvas(peaks: lane.peaks, color: unplayedColor).equatable()
+            StemWaveformCanvas(peaks: lane.peaks, color: playedColor).equatable()
+                .mask(alignment: .leading) {
+                    GeometryReader { geo in
+                        Rectangle().frame(width: geo.size.width * min(max(progress, 0), 1))
                     }
-            }
-            .padding(.vertical, 2)
-            .mask(alignment: .leading) {
-                // Reveal: a left-to-right wipe, like the lane being written.
-                Rectangle().scaleEffect(x: isRevealed ? 1 : 0.001, anchor: .leading)
-            }
-            .opacity(isRevealed ? 1 : 0)
-            if collapsed {
-                // On a tag so the flat line doesn't run through it.
-                Text("\(lane.kind.title) · SILENT")
-                    .font(.system(size: 7, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.4))
-                    .padding(.horizontal, 4)
-                    .frame(height: 10)
-                    .background(RoundedRectangle(cornerRadius: 2.5).fill(Color(white: 0.1)))
-                    .padding(.leading, 4)
-                    .allowsHitTesting(false)
-                    .help("Nearly silent in this track (\(Int((lane.rmsDb ?? 0).rounded())) dB RMS); still mutable and soloable")
-            }
+                }
         }
+        .padding(.vertical, 7)
+        .mask(alignment: .leading) {
+            // Reveal: a left-to-right wipe, like the lane being written.
+            Rectangle().scaleEffect(x: isRevealed ? 1 : 0.001, anchor: .leading)
+        }
+        .opacity(isRevealed ? 1 : 0)
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .animation(MocaMotion.state, value: isAudible)
     }
 
-    private var playedColor: Color { isAudible ? lane.kind.color : Color.white.opacity(0.26) }
-    private var unplayedColor: Color { isAudible ? lane.kind.color.opacity(0.38) : Color.white.opacity(0.1) }
+    private var playedColor: Color { tint.opacity(isAudible ? 1 : 0.40) }
+    private var unplayedColor: Color { tint.opacity(isAudible ? 0.82 : 0.28) }
 }
 
-/// M / S square. ⌥-click passes `exclusive = true` (solo only this lane).
+/// M / S buttons. ⌥-click passes `exclusive = true` (solo only this lane).
 struct MixToggle: View {
     let letter: String
     let isOn: Bool
     let color: Color
-    let small: Bool
     let help: String
     let action: (_ exclusive: Bool) -> Void
     @State private var hovered = false
@@ -762,11 +782,10 @@ struct MixToggle: View {
             action(NSEvent.modifierFlags.contains(.option))
         } label: {
             Text(letter)
-                .font(.system(size: small ? 6.5 : 7.5, weight: .heavy, design: .monospaced))
-                .foregroundColor(isOn ? .black.opacity(0.85) : .white.opacity(hovered ? 0.9 : 0.55))
-                .frame(width: small ? 13 : 17, height: small ? 10 : 12)
-                .background(RoundedRectangle(cornerRadius: 2.5)
-                    .fill(isOn ? color : Color.white.opacity(hovered ? 0.14 : 0.07)))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(isOn ? .black.opacity(0.88) : hovered ? .white : MocaTheme.secondaryText)
+                .frame(width: 25, height: 22)
+                .background(Capsule().fill(isOn ? color : LanePalette.rail.opacity(hovered ? 0.95 : 0.38)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -784,7 +803,6 @@ struct StemFader: View {
     let volume: Double
     let color: Color
     let isAudible: Bool
-    let compact: Bool
     let onChange: (Double) -> Void
 
     @State private var dragStart: Double?
@@ -793,19 +811,19 @@ struct StemFader: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let thumbW: CGFloat = compact ? 5 : 6
+            let thumbW: CGFloat = 6
             let x = CGFloat(volume / StemLaneMetrics.maxVolume) * (w - thumbW)
             let unityX = CGFloat(1 / StemLaneMetrics.maxVolume) * (w - thumbW) + thumbW / 2
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12)).frame(height: compact ? 2 : 3)
-                Capsule().fill((isAudible ? color : Color.white).opacity(isAudible ? 0.7 : 0.25))
-                    .frame(width: max(x + thumbW / 2, 0), height: compact ? 2 : 3)
+                Capsule().fill(LanePalette.rail).frame(height: 3)
+                Capsule().fill((isAudible ? color : Color.white).opacity(isAudible ? 1 : 0.25))
+                    .frame(width: max(x + thumbW / 2, 0), height: 3)
                 Rectangle().fill(Color.white.opacity(0.35))
-                    .frame(width: 1, height: compact ? 6 : 8)
+                    .frame(width: 1, height: 8)
                     .offset(x: unityX - 0.5)
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color.white.opacity(hovered || dragStart != nil ? 1 : 0.86))
-                    .frame(width: thumbW, height: compact ? 8 : 11)
+                    .frame(width: thumbW, height: 14)
                     .shadow(color: .black.opacity(0.4), radius: 1, y: 0.5)
                     .offset(x: x)
             }
@@ -825,7 +843,7 @@ struct StemFader: View {
             )
             .simultaneousGesture(TapGesture(count: 2).onEnded { onChange(1) })
         }
-        .frame(height: compact ? 10 : 12)
+        .frame(height: 20)
         .onHover { hovered = $0 }
         .help("Volume \(StemLane.dbText(volume)) dB · double-click for 0 dB")
         .accessibilityElement()
@@ -891,6 +909,7 @@ private struct PlayheadLayer: View {
     let progress: Double
     let columns: StemLaneColumns
     let onSeek: (Double) -> Void
+    let onSelect: (CGFloat) -> Void
     @State private var hoverX: CGFloat?
 
     var body: some View {
@@ -910,6 +929,7 @@ private struct PlayheadLayer: View {
                 .frame(width: w, height: geo.size.height, alignment: .topLeading)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    onSelect(value.startLocation.y)
                     onSeek(min(max(value.location.x / w, 0), 1))
                 })
             }
@@ -927,8 +947,8 @@ struct SectionBackdrop: View, Equatable {
     let sections: [WaveformSection]
     let columns: StemLaneColumns
 
-    static let washOpacity = 0.10
-    static let lineOpacity = 0.45
+    static let washOpacity = 0.018
+    static let lineOpacity = 0.25
 
     var body: some View {
         HStack(spacing: 0) {
@@ -958,43 +978,36 @@ struct SectionBackdrop: View, Equatable {
 /// aligned with the track and carrying its tempo.
 struct StemDragHandle: View {
     let kind: StemKind
-    let small: Bool
     let isAudible: Bool
+    let isSelected: Bool
     let exportFile: (StemKind) -> URL?
-    @State private var hovered = false
-
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: hovered ? "hand.draw" : kind.symbol)
-                .font(.system(size: small ? 7 : 8, weight: .semibold))
-                .foregroundColor(kind.color.opacity(isAudible ? 1 : 0.4))
-                .frame(width: 10)
-            Text(kind.title)
-                .font(.system(size: small ? 7 : 8, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(isAudible ? (hovered ? 1 : 0.86) : 0.4))
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.vertical, 1)
-        .contentShape(Rectangle())
-        .onHover { inside in
-            hovered = inside
-            if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
-        }
-        .onDrag {
-            guard let url = exportFile(kind) else { return NSItemProvider() }
-            let provider = NSItemProvider(object: url as NSURL)
-            provider.suggestedName = url.lastPathComponent
-            return provider
-        }
-        .help("Drag onto Ableton (or Finder): \(kind.rawValue) as a WAV aligned with the track, tempo included. Ableton doesn't paste files from the clipboard, so drag it.")
-        .accessibilityLabel("\(kind.rawValue) stem, draggable as a file")
+        Text(kind.rawValue.capitalized)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor((isSelected ? kind.color : Color.white).opacity(isAudible ? 1 : 0.56))
+            .lineLimit(1)
+            .minimumScaleFactor(0.86)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
+            }
+            .onDrag {
+                guard let url = exportFile(kind) else { return NSItemProvider() }
+                let provider = NSItemProvider(object: url as NSURL)
+                provider.suggestedName = url.lastPathComponent
+                return provider
+            }
+            .help("Drag onto Ableton (or Finder): \(kind.rawValue) as a WAV aligned with the track, tempo included. Ableton doesn't paste files from the clipboard, so drag it.")
+            .accessibilityLabel("\(kind.rawValue) stem, draggable as a file")
     }
 }
 
 /// Top row: ALL M (mute / unmute every lane) and S (solo clear), aligned with the lanes' M/S, and a ruler
 /// with the section letters over the lanes.
 struct StemGlobalRow: View {
+    let trackCount: Int
+    let progress: Double
     let allMuted: Bool
     let anySolo: Bool
     let sections: [WaveformSection]
@@ -1006,9 +1019,9 @@ struct StemGlobalRow: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text("ALL")
-                    .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
+                Text("TRACKS   /   " + String(format: "%02d", trackCount))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(MocaTheme.secondaryText)
                 Spacer(minLength: 4)
                 if let analyzerOn {
                     AnalyzerToggle(isOn: analyzerOn, color: AnalyzerTarget.mix.color,
@@ -1016,39 +1029,48 @@ struct StemGlobalRow: View {
                         actions.toggleAnalyzer(.mix, adding)
                     }
                 }
-                MixToggle(letter: "M", isOn: allMuted, color: MocaTheme.Mix.mute, small: false,
+                MixToggle(letter: "M", isOn: allMuted, color: MocaTheme.Mix.mute,
                           help: allMuted ? "Unmute all stems" : "Mute all stems") { _ in actions.muteAll() }
-                MixToggle(letter: "S", isOn: anySolo, color: MocaTheme.Mix.solo, small: false,
+                MixToggle(letter: "S", isOn: anySolo, color: MocaTheme.Mix.solo,
                           help: anySolo ? "Clear solo" : "No stem soloed") { _ in actions.clearSolo() }
                     .disabled(!anySolo)
             }
             .padding(.horizontal, 6)
             .frame(width: columns.leading - StemLaneMetrics.headerGap, alignment: .leading)
             Color.clear.frame(width: StemLaneMetrics.headerGap)
-            SectionRuler(sections: sections)
+            SectionRuler(sections: sections, progress: progress)
         }
         .frame(height: StemLaneMetrics.globalRowHeight)
     }
 }
 
-/// Section letters at their start, like locators over an arrangement.
+/// Show full cue names where they fit, retaining the compact flag in narrow sections.
 private struct SectionRuler: View {
     let sections: [WaveformSection]
+    let progress: Double
 
     var body: some View {
         GeometryReader { geo in
-            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
-                if let label = section.label {
-                    Text(label)
-                        .font(.system(size: 7, weight: .heavy, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
-                        .frame(width: 11, height: 11)
-                        .background(RoundedRectangle(cornerRadius: 2).fill(section.color.opacity(0.85)))
-                        .offset(x: geo.size.width * CGFloat(min(max(section.start, 0), 1)) + 2,
-                                y: (geo.size.height - 11) / 2)
+            ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+                let next = index + 1 < sections.count ? sections[index + 1].start : 1
+                let width = max(0, geo.size.width * CGFloat(next - section.start) - 2)
+                let current = progress >= section.start && progress < next
+                if let label = section.label, width >= 12 {
+                    let title = CueKind.allCases.first(where: { $0.letter == label })?.title ?? label
+                    Text(width >= 46 ? title : label)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(current ? .white : MocaTheme.secondaryText)
+                        .lineLimit(1)
+                        .padding(.horizontal, width >= 46 ? 6 : 2)
+                        .frame(width: width, height: 20, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 4)
+                            .fill(current ? section.color.opacity(0.24) : LanePalette.rail.opacity(0.50)))
+                        .offset(x: geo.size.width * CGFloat(section.start),
+                                y: (geo.size.height - 20) / 2)
                 }
             }
         }
+        .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

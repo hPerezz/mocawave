@@ -183,7 +183,7 @@ struct WaveformView: View {
     let samples: [Float]
     let progress: Double
     let onSeek: (Double) -> Void
-    /// Section colours (mono mode with cues): played bars in the section colour, the rest softer.
+    /// Section boundaries stay visible under the cue flags in mono mode.
     var sections: [WaveformSection] = []
 
     @State private var hoverX: CGFloat? = nil
@@ -196,8 +196,8 @@ struct WaveformView: View {
                 Canvas { context, size in
                     guard !samples.isEmpty else { return }
 
-                    let barWidth: CGFloat = 2
-                    let barSpacing: CGFloat = 1
+                    let barWidth: CGFloat = 1.5
+                    let barSpacing: CGFloat = 0.65
                     let barCount = max(1, Int((size.width + barSpacing) / (barWidth + barSpacing)))
                     let renderSamples = WaveformResampler.resample(samples, to: barCount)
                     let clampedProgress = min(max(progress, 0), 1)
@@ -211,17 +211,19 @@ struct WaveformView: View {
                         let y = (size.height - barHeight) / 2
                         let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                         let fraction = (Double(index) + 0.5) / Double(barCount)
+                        let previousSection = sectionIndex
                         while sectionIndex + 1 < sections.count, sections[sectionIndex + 1].start <= fraction { sectionIndex += 1 }
-                        let played = index <= progressIndex
-                        let color: Color
-                        if sectionIndex >= 0 {
-                            color = sections[sectionIndex].color.opacity(played ? 1 : 0.38)
-                        } else {
-                            color = played ? Color.accentColor : Color.secondary.opacity(0.45)
-                        }
+                        let boundary = sectionIndex > 0 && sectionIndex != previousSection
+                        let color = (fraction <= clampedProgress ? MocaTheme.wavePlayed : MocaTheme.waveRemaining)
+                            .opacity(boundary ? 0.45 : 1)
                         context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
                     }
 
+                    if clampedProgress > 0 && clampedProgress < 1 {
+                        let x = size.width * CGFloat(clampedProgress)
+                        context.fill(Path(CGRect(x: x - 0.75, y: 0, width: 1.5, height: size.height)),
+                                     with: .color(MocaTheme.wavePlayed))
+                    }
                     if let hx = hoverX, hx >= 0 {
                         let hoverIndex = min(Int(hx / (barWidth + barSpacing)), barCount - 1)
 
