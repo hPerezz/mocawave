@@ -369,9 +369,18 @@ struct StemsHeaderAccessory: View {
     let state: StemsState
     let modelName: String?
     let isMixDirty: Bool
+    let audition: StudioAudition?
     let trailingWidth: CGFloat
     let onCancel: () -> Void
     let onReset: () -> Void
+
+    private var monitorLabel: String {
+        switch audition {
+        case .stem(let kind): return "A · " + kind.title
+        case .midi(let kind): return "B · " + kind.title + " MIDI"
+        case nil: return isMixDirty ? "STEM MIX" : "ORIGINAL"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -429,7 +438,7 @@ struct StemsHeaderAccessory: View {
         }
         HStack(spacing: 4) {
             Circle().fill(Color.accentColor).frame(width: 5, height: 5)
-            Text(isMixDirty ? "STEM MIX" : "ORIGINAL")
+            Text(monitorLabel)
                 .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.5))
         }
@@ -683,7 +692,11 @@ struct StemLaneRow: View {
                             .foregroundColor(.black).frame(width: 42, height: 16)
                             .background(Capsule().fill(tint))
                             .overlay(Capsule().stroke(isViewingMidi ? Color.white : .clear))
-                    }.buttonStyle(.plain).help("Vocal pitch and estimated notes (P)")
+                    }.buttonStyle(.plain).help("Vocal pitch (P) · Drag to export vocal MIDI")
+                    .onDrag {
+                        guard let file = midi.set?.midiURL(for: "vocals") else { return NSItemProvider() }
+                        return NSItemProvider(object: file as NSURL)
+                    }
                 } else if midi != .unavailable, MidiState.supports(lane.kind) {
                     MidiChip(kind: lane.kind, state: midi, onMake: { select(); actions.makeMidi() },
                              isViewing: isViewingMidi, onView: { select(); actions.toggleMidiViewer(lane.kind) })

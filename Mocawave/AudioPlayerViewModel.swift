@@ -66,12 +66,40 @@ final class AudioPlayerViewModel: ObservableObject {
     /// Stems of the open track: cached (instant, offline) or separated on demand by the local agent.
     @Published private(set) var stemsState: StemsState = StemsState.initial
     /// Mixer lanes, in StemKind order. Edits apply to the players immediately.
-    @Published var stemLanes: [StemLane] = [] { didSet { updateMonitoring() } }
+    @Published var stemLanes: [StemLane] = [] { didSet { if audition != nil { endAudition() } else { updateMonitoring() } } }
     var visibleStemLanes: [StemLane] { stemLanes.filter { !$0.isNearlySilent } }
     @Published private(set) var stemsModelName: String?
     /// The drawer can inspect stems while the untouched master continues to play.
     @Published private(set) var isStemMixActive = false
     private let stemPlayer = StemPlayer()
+    @Published private(set) var audition: StudioAudition?
+    @Published private(set) var previewUnavailable = false
+    private var previewURL: URL?
+
+    func auditionPart(_ kind: StemKind, set: MidiSet, midi: Bool) {
+        guard isStemMixActive, stemPlayer.node(for: kind) != nil,
+              set.manifest.source.path == loadedURL?.path else { return }
+        let next: StudioAudition = midi ? .midi(kind) : .stem(kind)
+        if audition == next { endAudition(); return }
+        var reschedule = false
+        if midi {
+            guard let url = set.previewURL(for: kind) else { previewUnavailable = true; return }
+            if url != previewURL {
+                guard stemPlayer.installPreview(kind, url: url) else { previewUnavailable = true; return }
+                previewURL = url
+                reschedule = isPlaying
+            }
+        }
+        previewUnavailable = false
+        audition = next
+        if reschedule { restartForMixChange() } else { updateMonitoring() }
+    }
+
+    func endAudition() {
+        previewUnavailable = false
+        audition = nil
+        updateMonitoring()
+    }
     private var currentStemSet: StemSet?
     /// "Start engine" (labels + stems agent), shared by the stems drawer and the labels footer.
     @Published private(set) var engineStart: EngineStartState = .idle
@@ -1430,6 +1458,9 @@ final class AudioPlayerViewModel: ObservableObject {
             setAnalyzer([])   // the stem nodes are about to go
         }
         playerNode?.volume = 1
+        audition = nil
+        previewUnavailable = false
+        previewURL = nil
         stemPlayer.detach()
         currentStemSet = nil
         stemLanes = []
@@ -1474,6 +1505,8 @@ final class AudioPlayerViewModel: ObservableObject {
             stemsState = .failed("Couldn't open the stems")
             return
         }
+        previewURL = nil
+        audition = nil
         stemsModelName = set.manifest.modelName
         currentStemSet = set
         stemLanes = set.files.map { StemLane(kind: $0.kind, peaks: peaks[$0.kind] ?? [], rmsDb: $0.rmsDb) }
@@ -1627,17 +1660,18 @@ final class AudioPlayerViewModel: ObservableObject {
     }
 
     // Leave the master at unity for inspection. Pre-fader taps can still read each stem.
-    var shouldMonitorStems: Bool { isStemMixActive && isStemMixDirty }
+    var shouldMonitorStems: Bool { isStemMixActive && (isStemMixDirty || audition != nil) }
 
     private func updateMonitoring() {
         guard stemPlayer.isAttached else { return }
         let monitor = shouldMonitorStems
         playerNode?.volume = monitor ? 0 : 1
-        stemPlayer.apply(stemLanes, audible: monitor)
+        stemPlayer.apply(stemLanes, audible: monitor, audition: audition)
     }
 
     func setStemMixActive(_ active: Bool) {
         guard isStemMixActive != active else { return }
+        if !active { endAudition() }
         isStemMixActive = active
         guard stemPlayer.isAttached else { return }
         if isPlaying { restartForMixChange() }
@@ -1900,6 +1934,9 @@ final class AudioPlayerViewModel: ObservableObject {
     private func stopEngine() {
         setAnalyzer([])   // remove its taps before the nodes go away
         disableRealtimeMeters()
+        audition = nil
+        previewUnavailable = false
+        previewURL = nil
         stemPlayer.detach()
         audioEngine?.stop()
         audioEngine = nil

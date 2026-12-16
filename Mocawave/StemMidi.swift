@@ -18,6 +18,14 @@ struct MidiSet: Equatable, Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    func previewURL(for kind: StemKind) -> URL? {
+        guard [24, 25].contains(manifest.version), let midi = midiURL(for: kind.rawValue),
+              let bytes = try? Data(contentsOf: midi) else { return nil }
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let url = directory.appendingPathComponent("Preview-1/" + kind.rawValue + "-" + digest + ".flac")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     /// What to show in Finder for a stem: its kit / samples folder next to the MIDI.
     func folder(for part: String) -> URL {
         let sub = part == "drums" ? "drums_kit" : "bass_samples"
@@ -79,12 +87,13 @@ actor MidiClient {
     static let shared = MidiClient()
 
     #if MOCA_LIVE_DEV
-    @MainActor static func lab24(for source: URL) async -> MidiSet? {
-        let dir = Self.root.appendingPathComponent("Lab-24", isDirectory: true)
+    @MainActor static func lab(for source: URL, version: Int) async -> MidiSet? {
+        guard [24, 25].contains(version) else { return nil }
+        let dir = Self.root.appendingPathComponent("Lab-" + String(version), isDirectory: true)
             .appendingPathComponent(source.deletingPathExtension().lastPathComponent, isDirectory: true)
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
               let manifest = try? StemManifest.decoder.decode(MidiManifest.self, from: data),
-              manifest.version == 24, manifest.source.path == source.path,
+              manifest.version == version, manifest.source.path == source.path,
               let size = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               manifest.source.size == size, manifest.bpm > 0,
               ["drums", "bass", "vocals"].allSatisfy({ part in

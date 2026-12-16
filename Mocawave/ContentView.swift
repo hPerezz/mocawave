@@ -859,7 +859,10 @@ struct ContentView: View {
     @State private var stemsResizeTask: Task<Void, Never>?
     /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
     @State private var midiViewer: StemKind?
-    @State private var labSet: MidiSet?
+    @State private var baseline: MidiSet?
+    @State private var revision: MidiSet?
+    @State private var revisedLab = false
+    private var labSet: MidiSet? { revisedLab ? (revision ?? baseline) : (baseline ?? revision) }
     @State private var preferLab = true
     @State private var viewport = StemViewport()
     @State private var folded: Set<StemKind> = []
@@ -1069,12 +1072,14 @@ struct ContentView: View {
             installKeyMonitor()
         }
         .onDisappear {
+            viewModel.endAudition()
             removeKeyMonitor()
             tab.timelineURL = viewModel.loadedURL
             tab.viewport = viewport
             tab.folded = folded
             tab.selection = selection
             tab.preferLab = preferLab
+            tab.revisedLab = revisedLab
             viewModel.setAnalyzer([])   // another tab is in front: no tap, no timer
         }
         .onChange(of: viewModel.fileName) { newName in
@@ -1084,9 +1089,11 @@ struct ContentView: View {
             midiViewer = nil
         }
         .task(id: viewModel.loadedURL) {
-            labSet = nil
+            baseline = nil
+            revision = nil
             let restoring = tab.timelineURL == viewModel.loadedURL
             preferLab = restoring ? tab.preferLab : true
+            revisedLab = restoring && tab.revisedLab
             viewport = restoring ? tab.viewport : StemViewport()
             folded = restoring ? tab.folded : []
             if let loop = viewModel.studioLoop, viewModel.duration > 0 {
@@ -1095,11 +1102,17 @@ struct ContentView: View {
             midiViewer = nil
             #if MOCA_LIVE_DEV
             if let url = viewModel.loadedURL {
-                let set = await MidiClient.lab24(for: url)
-                if !Task.isCancelled, url == viewModel.loadedURL { labSet = set }
+                let original = await MidiClient.lab(for: url, version: 24)
+                guard !Task.isCancelled, url == viewModel.loadedURL else { return }
+                let candidate = await MidiClient.lab(for: url, version: 25)
+                if !Task.isCancelled, url == viewModel.loadedURL {
+                    baseline = original
+                    revision = candidate
+                }
             }
             #endif
         }
+        .onChange(of: midiViewer) { _ in viewModel.endAudition() }
         .onChange(of: displayedMidi) { state in
             if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
         }
@@ -1430,6 +1443,7 @@ struct ContentView: View {
                     state: viewModel.stemsState,
                     modelName: viewModel.stemsModelName,
                     isMixDirty: viewModel.isStemMixDirty,
+                    audition: viewModel.audition,
                     trailingWidth: Self.stemColumns.trailing,
                     onCancel: { viewModel.cancelStems() },
                     onReset: { withAnimation(MocaMotion.state) { viewModel.resetStemMix() } }
@@ -1515,16 +1529,27 @@ struct ContentView: View {
         viewModel.setStudioLoop((selection.lowerBound * viewModel.duration)..<(selection.upperBound * viewModel.duration))
     }
 
+    private func chooseGuide(_ version: Int) {
+        viewModel.endAudition()
+        if version == 0 && midiViewer == .vocals { midiViewer = nil }
+        preferLab = version != 0
+        revisedLab = version == 25
+    }
+
     private var timelineTools: some View {
         let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
         let length = selection.map { ($0.upperBound - $0.lowerBound) * viewModel.duration } ?? 0
         return HStack(spacing: 6) {
-            if labSet != nil {
-                Button(preferLab ? "LAB 24" : "LEGACY") {
-                    if midiViewer == .vocals { midiViewer = nil }
-                    preferLab.toggle()
-                }.foregroundColor(preferLab ? MocaTheme.Stem.bass : .secondary)
-                    .help("Switch between experimental and original MIDI. Audio is unchanged.")
+            if let labSet {
+                Menu {
+                    if baseline != nil { Button("Lab 24 · Baseline") { chooseGuide(24) } }
+                    if revision != nil { Button("Lab 25 · Revised + vocal bends") { chooseGuide(25) } }
+                    Button("Legacy") { chooseGuide(0) }
+                } label: {
+                    Text(preferLab ? "LAB " + String(labSet.manifest.version) : "LEGACY")
+                        .foregroundColor(preferLab ? MocaTheme.Stem.bass : .secondary)
+                }.menuStyle(.borderlessButton).fixedSize()
+                    .help("Choose MIDI guide. R switches between Lab 24 and 25.")
             }
             if let grid = viewModel.beatGrid, grid.barPeriod > 0, viewModel.duration > 0 {
                 Menu {
@@ -1571,6 +1596,23 @@ struct ContentView: View {
         .buttonStyle(.borderless).fixedSize().padding(.horizontal, 6)
     }
 
+    @ViewBuilder private var auditionControls: some View {
+        if let kind = midiViewer, preferLab, let set = labSet, viewModel.isStemMixActive {
+            HStack(spacing: 8) {
+                ForEach([false, true], id: \.self) { synth in
+                    let selected = viewModel.audition == (synth ? .midi(kind) : .stem(kind))
+                    Button(synth ? "B · MIDI" : "A · Stem") {
+                        viewModel.auditionPart(kind, set: set, midi: synth)
+                    }
+                    .foregroundColor(selected ? kind.color : .secondary)
+                    .help("Solo " + kind.title + (synth ? " reconstruction" : " stem") + ". Click again to restore mix.")
+                }
+                if viewModel.previewUnavailable { Text("No preview").foregroundColor(.secondary) }
+            }
+            .font(.system(size: 10, weight: .semibold)).buttonStyle(.plain)
+        }
+    }
+
     private var inspectorOpen: Bool {
         (midiViewer != nil && displayedMidi.set != nil) || !viewModel.analyzerTargets.isEmpty
     }
@@ -1600,6 +1642,9 @@ struct ContentView: View {
             .id([title, midiViewer?.rawValue ?? "", displayedMidi.set?.directory.path ?? ""])
             .transition(.identity)
             .transaction { $0.animation = nil }
+        }
+        .overlay(alignment: .topTrailing) {
+            auditionControls.padding(.trailing, 62).frame(height: 24)
         }
     }
 
@@ -1774,6 +1819,14 @@ struct ContentView: View {
             if let kind = parts[event.keyCode], displayedMidi.set?.manifest.parts[kind.rawValue] != nil,
                viewModel.visibleStemLanes.contains(where: { $0.kind == kind }) {
                 toggleMidiViewer(midiViewer == kind ? nil : kind)
+                return true
+            }
+            if event.keyCode == 15, baseline != nil, revision != nil {
+                chooseGuide(revisedLab ? 24 : 25)
+                return true
+            }
+            if event.keyCode == 9, let kind = midiViewer, preferLab, let set = labSet {
+                viewModel.auditionPart(kind, set: set, midi: viewModel.audition != .midi(kind))
                 return true
             }
             if event.keyCode == 37, selection != nil || viewModel.studioLoop != nil {

@@ -17,6 +17,7 @@ final class PlayerTab: ObservableObject, Identifiable {
     var folded = Set<StemKind>()
     var selection: Range<Double>?
     var preferLab = true
+    var revisedLab = false
 
     init(viewModel: AudioPlayerViewModel? = nil) {
         self.viewModel = viewModel ?? AudioPlayerViewModel()

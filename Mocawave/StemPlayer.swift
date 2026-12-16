@@ -1,5 +1,9 @@
 import AVFoundation
 
+enum StudioAudition: Equatable {
+    case stem(StemKind), midi(StemKind)
+}
+
 nonisolated enum StudioLoop {
     static func position(_ frame: Int64, in range: Range<Int64>) -> Int64 {
         guard !range.isEmpty, frame >= range.lowerBound else { return range.lowerBound }
@@ -23,6 +27,29 @@ final class StemPlayer {
     private var files: [StemKind: AVAudioFile] = [:]
     /// Stem frames to skip so they line up with the source as Core Audio plays it (`StemStore.alignment`).
     private(set) var offsetFrames = 0
+
+    private var preview: (kind: StemKind, node: AVAudioPlayerNode, file: AVAudioFile)?
+    var previewVolume: Float { preview?.node.volume ?? 0 }
+
+    // A single extra decoder follows exactly the same seek and loop boundaries as the stems.
+    private var sources: [(AVAudioPlayerNode, AVAudioFile)] {
+        var result = nodes.compactMap { kind, node in files[kind].map { (node, $0) } }
+        if let preview { result.append((preview.node, preview.file)) }
+        return result
+    }
+
+    func installPreview(_ kind: StemKind, url: URL) -> Bool {
+        guard let engine, let original = files[kind], let f = try? AVAudioFile(forReading: url),
+              f.processingFormat.sampleRate == original.processingFormat.sampleRate,
+              abs(f.length - original.length) <= 64 else { return false }
+        if let preview { preview.node.stop(); engine.detach(preview.node) }
+        let node = AVAudioPlayerNode()
+        node.volume = 0
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: f.processingFormat)
+        preview = (kind, node, f)
+        return true
+    }
 
     var isAttached: Bool { !nodes.isEmpty }
 
@@ -55,6 +82,11 @@ final class StemPlayer {
             node.stop()
             engine?.detach(node)
         }
+        if let preview {
+            preview.node.stop()
+            engine?.detach(preview.node)
+            self.preview = nil
+        }
         nodes = [:]
         files = [:]
         engine = nil
@@ -62,8 +94,7 @@ final class StemPlayer {
 
     /// Schedule and prime all decoders before issuing any play command.
     func prepare(from seconds: TimeInterval) {
-        for (kind, node) in nodes {
-            guard let file = files[kind] else { continue }
+        for (node, file) in sources {
             let rate = file.processingFormat.sampleRate
             let start = min(max(AVAudioFramePosition(seconds * rate) + AVAudioFramePosition(offsetFrames), 0), file.length)
             let count = AVAudioFrameCount(max(file.length - start, 0))
@@ -78,8 +109,7 @@ final class StemPlayer {
     /// than rounding the period once, so mixed sample rates cannot accumulate drift.
     /// A clipped stem leaves silence, not a shorter loop, even with decoder priming.
     func scheduleLoopSegment(_ frames: Range<Int64>, at elapsed: Int64, sourceRate: Double) {
-        for (kind, node) in nodes {
-            guard let file = files[kind] else { continue }
+        for (node, file) in sources {
             let rate = file.processingFormat.sampleRate
             func convert(_ frame: Int64) -> Int64 {
                 Int64((Double(frame) * rate / sourceRate).rounded())
@@ -96,16 +126,24 @@ final class StemPlayer {
     }
 
     func start(at time: AVAudioTime) {
-        for node in nodes.values {
+        for (node, _) in sources {
             node.play(at: time)
         }
     }
 
     func stop() {
         nodes.values.forEach { $0.stop() }
+        preview?.node.stop()
     }
 
-    func apply(_ lanes: [StemLane], audible: Bool) {
+    func apply(_ lanes: [StemLane], audible: Bool, audition: StudioAudition? = nil) {
+        if let preview {
+            preview.node.volume = audible && audition == .midi(preview.kind) ? 1 : 0
+        }
+        if let audition {
+            for (kind, node) in nodes { node.volume = audible && audition == .stem(kind) ? 1 : 0 }
+            return
+        }
         let anySolo = lanes.contains { $0.isSoloed }
         for lane in lanes {
             nodes[lane.kind]?.volume = audible ? lane.gain(anySolo: anySolo) : 0
