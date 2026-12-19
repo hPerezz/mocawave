@@ -27,17 +27,27 @@ struct StemLoopPlanner {
         window(max(starts.lowerBound, min(starts.upperBound, grid.bar(at: seconds + 0.001))))
     }
 
-    /// Estimate power from the common amplitude^0.7 envelopes in StemStore.
+    /// Rank sustained, layered passages on StemStore's common scale.
+    /// The amplitude norm tracks energy, while the sum rewards simultaneous parts.
+    /// This is a selection heuristic, not a loudness measurement.
     /// Integrate fractional edge bins, then compare means so slower bars don't get a bonus.
     func peak(envelopes: [[Float]]) -> Range<Double>? {
         guard let bins = envelopes.map(\.count).max(), bins > 0 else { return nil }
-        var integral = Array(repeating: 0.0, count: bins + 1)
+        var power = Array(repeating: 0.0, count: bins)
+        var amplitudeSum = power
         for lane in envelopes where lane.count == bins {
             for (i, sample) in lane.enumerated() where sample.isFinite && sample > 0 {
-                integral[i + 1] += pow(Double(sample), 2.0 / 0.7)
+                let amplitude = pow(Double(sample), 1.0 / 0.7)
+                power[i] += amplitude * amplitude
+                amplitudeSum[i] += amplitude
             }
         }
-        for i in 0..<bins { integral[i + 1] += integral[i] }
+        var integral = Array(repeating: 0.0, count: bins + 1)
+        for i in 0..<bins {
+            // Average amplitude over time so isolated transients have less sway.
+            let score = 0.7 * sqrt(power[i]) + 0.3 * amplitudeSum[i]
+            integral[i + 1] = integral[i] + score
+        }
         func energy(until seconds: Double) -> Double {
             let x = seconds / duration * Double(bins)
             let i = min(Int(x), bins - 1)

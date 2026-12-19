@@ -1609,7 +1609,7 @@ struct ContentView: View {
                     }
                 }
                 .disabled(plan == nil)
-                .help("Loop the highest-energy \(loopBars) bars across all stems")
+                .help("Loop the fullest \(loopBars) bars by sustained energy and overlapping stems")
             }
             Button(action: toggleLoop) {
                 HStack(spacing: 4) {

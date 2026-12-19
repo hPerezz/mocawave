@@ -30,4 +30,15 @@ final class StemLoopPlannerTests: XCTestCase {
         XCTAssertEqual(planner.peak(envelopes: [[0.7, 0.7, 1]]), 12..<16)
         XCTAssertEqual(planner.peak(envelopes: [[1, 1, 1]]), 0..<12)
     }
+
+    func testSustainedLayersBeatALouderSoloAndIgnoreNoise() throws {
+        let planner = try XCTUnwrap(StemLoopPlanner(grid: BeatGrid(bpm: 120, downbeat: 0),
+                                                    duration: 16, count: 4))
+        let solo: [Float] = [1, 1, 1, 1, 0.63, 0.63, 0.63, 0.63]
+        let layer: [Float] = [0, 0, 0, 0, 0.63, 0.63, 0.63, 0.63]
+        XCTAssertEqual(planner.peak(envelopes: [solo, layer, layer]), 8..<16)
+        XCTAssertEqual(planner.peak(envelopes: [solo, layer.map { $0 * 0.02 }]), 0..<8)
+        XCTAssertEqual(planner.peak(envelopes: [solo, layer.map { $0 * 0.1 }]), 0..<8)
+        XCTAssertNil(planner.peak(envelopes: [[.nan, -.infinity, 0]]))
+    }
 }
