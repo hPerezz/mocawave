@@ -96,11 +96,16 @@ final class StemPlayer {
     func prepare(from seconds: TimeInterval) {
         for (node, file) in sources {
             let rate = file.processingFormat.sampleRate
-            let start = min(max(AVAudioFramePosition(seconds * rate) + AVAudioFramePosition(offsetFrames), 0), file.length)
-            let count = AVAudioFrameCount(max(file.length - start, 0))
+            // A negative offset places stem frame zero *after* the requested
+            // transport position. Keep that delay on the node timeline, just
+            // as scheduleLoopSegment and WAV export do for the same offset.
+            let requested = AVAudioFramePosition((seconds * rate).rounded()) + AVAudioFramePosition(offsetFrames)
+            let start = max(requested, 0)
             node.stop()
-            guard count > 0 else { continue }
-            node.scheduleSegment(file, startingFrame: start, frameCount: count, at: nil)
+            guard start < file.length else { continue }
+            let count = AVAudioFrameCount(file.length - start)
+            let when = requested < 0 ? AVAudioTime(sampleTime: -requested, atRate: rate) : nil
+            node.scheduleSegment(file, startingFrame: start, frameCount: count, at: when)
             node.prepare(withFrameCount: min(count, 4096))
         }
     }

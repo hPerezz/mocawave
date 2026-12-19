@@ -296,6 +296,58 @@ final class StemTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testEarlyStemMatchesLoopAndExportNearZero() throws {
+        let dir = try Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for rate in [44_100.0, 48_000.0] {
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+            let file = dir.appendingPathComponent("early-\(Int(rate)).wav")
+            let impulse = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096))
+            impulse.frameLength = impulse.frameCapacity
+            for channel in 0..<2 {
+                impulse.floatChannelData![channel].update(repeating: 0, count: 4096)
+                impulse.floatChannelData![channel][128] = 0.5
+            }
+            try AVAudioFile(forWriting: file, settings: format.settings).write(from: impulse)
+            let output = dir.appendingPathComponent("padded-\(Int(rate)).wav")
+            let delay = 529
+            let count = try StemExport.writeWAV(from: file, to: output, skip: -delay)
+            XCTAssertEqual(count, 4096 + Int64(delay))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+            try AVAudioFile(forReading: output).read(into: buffer)
+            func hits() -> [Int] {
+                (0..<Int(buffer.frameLength)).filter { abs(buffer.floatChannelData![0][$0]) > 0.25 }
+            }
+            XCTAssertEqual(hits(), [128 + delay], "Export must pad the start")
+
+            let engine = AVAudioEngine()
+            let player = StemPlayer()
+            let manifest = StemManifest(version: 1, model: "early", source: .init(), sampleRate: rate, stems: [])
+            let set = StemSet(directory: dir, manifest: manifest, files: [(.bass, file, -20)])
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
+            XCTAssertTrue(player.attach(set, to: engine, offsetFrames: -delay))
+            defer { player.stop(); engine.stop(); player.detach() }
+            try engine.start()
+            for start in [0, 173, 528, 529, 600, 0] {
+                let seconds = Double(start) / rate
+                player.prepare(from: seconds)
+                player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: rate))
+                XCTAssertEqual(try engine.renderOffline(1024, to: buffer), .success)
+                XCTAssertEqual(hits(), [128 + delay - start], "Playback at \(rate) from \(start)")
+            }
+            player.stop()
+            for pass in 0..<3 {
+                player.scheduleLoopSegment(0..<1024, at: Int64(pass * 1024), sourceRate: rate)
+            }
+            player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: rate))
+            for _ in 0..<3 {
+                XCTAssertEqual(try engine.renderOffline(1024, to: buffer), .success)
+                XCTAssertEqual(hits(), [128 + delay], "Loop at \(rate)")
+            }
+        }
+    }
+
     // MARK: Store
 
     /// A short stereo WAV with a constant-amplitude sine (peak = `amplitude`).
