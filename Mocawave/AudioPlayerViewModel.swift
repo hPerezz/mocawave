@@ -1485,8 +1485,9 @@ final class AudioPlayerViewModel: ObservableObject {
                 await self?.loadStemSet(set, for: url)
                 return
             }
-            guard FeatureFlags.trackInfo else { return }
-            let set = await StemClient.shared.existing(url, agentPath: self?.agentURL(url).path) { [weak self] state in
+            guard FeatureFlags.trackInfo, !Task.isCancelled,
+                  let path = self?.agentURL(url).path else { return }
+            let set = await StemClient.restore(url, agentPath: path) { [weak self] state in
                 await self?.applyStemsProgress(state, for: url)
             }
             guard let self, !Task.isCancelled, self.currentURL == url else { return }

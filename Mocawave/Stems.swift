@@ -152,7 +152,10 @@ actor StemStore {
         for kind in StemKind.allCases {
             guard let entry = manifest.stems.first(where: { $0.name == kind.rawValue }) else { continue }
             let file = dir.appendingPathComponent(entry.file)
-            guard FileManager.default.fileExists(atPath: file.path) else { return nil }   // incomplete
+            guard !entry.file.contains("/"), entry.file != ".", entry.file != "..",
+                  let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  let size = values.fileSize, size > 0, entry.bytes == nil || entry.bytes == size else { return nil }
             files.append((kind, file, entry.rmsDb))
         }
         guard !files.isEmpty else { return nil }
@@ -164,6 +167,8 @@ actor StemStore {
     func install(staging: URL, for url: URL) throws -> StemSet {
         guard let dir = directory(for: url) else { throw CocoaError(.fileReadNoSuchFile) }
         let fm = FileManager.default
+        try Task.checkCancellation()
+        guard Self.load(staging) != nil else { throw CocoaError(.fileReadCorruptFile) }
         if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
         try fm.moveItem(at: staging, to: dir)
         guard let set = Self.load(dir) else { throw CocoaError(.fileReadCorruptFile) }
@@ -278,9 +283,9 @@ actor StemStore {
     /// Frames by which the stems lag the source *as Core Audio decodes it* (positive = stems late). Separators
     /// decode with their own decoder, which may keep the MP3 decoder delay (529 frames, measured on real
     /// stems) or AAC priming (2112) that Core Audio trims. Measured once by cross-correlating the summed stems
-    /// with the source, cached in `align.json`; 0 when unsure (low correlation, different sample rates).
+    /// with the source, cached in `align-v2.json`; 0 when unsure (low correlation).
     func alignment(for set: StemSet, source: URL) -> Int {
-        let cacheFile = set.directory.appendingPathComponent("align.json")
+        let cacheFile = set.directory.appendingPathComponent("align-v2.json")
         if let data = try? Data(contentsOf: cacheFile),
            let cached = try? JSONDecoder().decode([String: Double].self, from: data), let frames = cached["frames"] {
             return Int(frames)
@@ -298,13 +303,32 @@ actor StemStore {
     /// correlation. nil if the files can't be read or the sample rates differ.
     nonisolated static func measureOffset(stems: [URL], source: URL, window: Int = 16_384, maxLag: Int = 4_096) -> (lag: Int, score: Double)? {
         guard let src = try? AVAudioFile(forReading: source), src.length > Int64(window + 2 * maxLag) else { return nil }
-        let rate = src.processingFormat.sampleRate
+        let sourceRate = src.processingFormat.sampleRate
         let files = stems.compactMap { try? AVAudioFile(forReading: $0) }
-        guard files.count == stems.count, files.allSatisfy({ $0.processingFormat.sampleRate == rate }) else { return nil }
+        guard files.count == stems.count, let rate = files.first?.processingFormat.sampleRate,
+              rate > 0, sourceRate > 0, files.allSatisfy({ $0.processingFormat.sampleRate == rate }) else { return nil }
+        // The player and WAV exporter consume lag in stem frames. Interpolate just
+        // the short analysis windows, leaving all playback buffers untouched.
+        let ratio = sourceRate / rate
         var best: (lag: Int, score: Double)?
         for fraction in [0.3, 0.5, 0.7] {
-            let start = AVAudioFramePosition(Double(src.length) * fraction)
-            guard let a = monoWindow(src, from: start, count: window) else { continue }
+            let start = AVAudioFramePosition(Double(src.length) * fraction / ratio)
+            let a: [Float]
+            if ratio == 1 {
+                guard let data = monoWindow(src, from: start, count: window) else { continue }
+                a = data
+            } else {
+                let exact = Double(start) * ratio
+                let base = AVAudioFramePosition(exact)
+                let phase = exact - Double(base)
+                let count = Int(ceil(phase + Double(window - 1) * ratio)) + 2
+                guard let data = monoWindow(src, from: base, count: count) else { continue }
+                a = (0..<window).map { i in
+                    let position = phase + Double(i) * ratio
+                    let j = Int(position)
+                    return data[j] + Float(position - Double(j)) * (data[j + 1] - data[j])
+                }
+            }
             var mix = [Float](repeating: 0, count: window + 2 * maxLag)
             for f in files {
                 guard let s = monoWindow(f, from: start - AVAudioFramePosition(maxLag), count: mix.count) else { continue }

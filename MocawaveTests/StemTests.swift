@@ -369,7 +369,7 @@ final class StemTests: XCTestCase {
         let rate = 44_100.0, frames = Int(3 * rate), delay = 529
         var seed: UInt32 = 1
         let noise: [Float] = (0..<frames).map { _ in seed = seed &* 1_664_525 &+ 1_013_904_223; return Float(seed >> 8) / Float(1 << 24) - 0.5 }
-        func write(_ name: String, _ samples: [Float]) throws -> URL {
+        func write(_ name: String, _ samples: [Float], rate: Double = 44_100) throws -> URL {
             let url = dir.appendingPathComponent(name)
             let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
             let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
@@ -388,6 +388,19 @@ final class StemTests: XCTestCase {
         XCTAssertEqual(measured?.lag, delay)
         XCTAssertGreaterThan(measured?.score ?? 0, 0.95)
         XCTAssertEqual(StemStore.measureOffset(stems: [source], source: source)?.lag, 0)
+
+        // The source is 48 kHz. The delay is still counted in 44.1 kHz stem frames.
+        let converted = (0..<144_000).map { i -> Float in
+            let position = Double(i) * rate / 48_000
+            let j = Int(position)
+            return noise[j] + Float(position - Double(j)) * (noise[min(j+1,frames-1)] - noise[j])
+        }
+        let highRate = try write("source48.wav", converted, rate: 48_000)
+        let mixed = try XCTUnwrap(StemStore.measureOffset(stems: [a,b], source: highRate))
+        XCTAssertEqual(mixed.lag, delay)
+        XCTAssertGreaterThan(mixed.score, 0.8)
+        XCTAssertEqual(StemStore.measureOffset(stems: [source], source: highRate)?.lag, 0)
+        XCTAssertNil(StemStore.measureOffset(stems: [a, highRate], source: source))
     }
 
     func testEvictsLeastRecentlyUsed() async throws {

@@ -34,7 +34,7 @@ actor StemClient {
         while !Task.isCancelled, Date() < deadline {
             switch step {
             case .ready(let key, let manifest):
-                return await download(key: key, manifest: manifest, for: url, store: store, progress: progress)
+                return await download(key: key, manifest: manifest, for: url, source: agentPath ?? url.path, store: store, progress: progress)
             case .state(.offline):
                 return .failure(.offline)
             case .state(.failed(let message)):
@@ -52,6 +52,29 @@ actor StemClient {
         return .failure(Task.isCancelled ? .cancelled : .agent("timed out"))
     }
 
+    /// Opening a track is read-only for both services. Prefer the Studio result
+    /// and keep the legacy lookup for older caches and offline Studio sessions.
+    static func restore(_ url: URL, agentPath: String, store: StemStore = .shared,
+                        progress: @Sendable @escaping (StemsState) async -> Void) async -> StemSet? {
+        guard !Task.isCancelled else { return nil }
+        if await AgentAPI.availableStudio(for: agentPath), !Task.isCancelled,
+           let set = await StemClient(base: AgentAPI.studio).existing(
+               url, agentPath: agentPath, store: store, progress: progress) {
+            return set
+        }
+        guard !Task.isCancelled else { return nil }
+        return await shared.existing(url, agentPath: agentPath, store: store, progress: progress)
+    }
+
+    static func validStudioManifest(_ m: StemManifest, source: URL) -> Bool {
+        let resolved = source.resolvingSymlinksInPath()
+        guard m.source.path == resolved.path,
+              let size = try? resolved.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              m.source.size == size, m.stems.count == AgentAPI.stemNames.count,
+              Set(m.stems.map(\.name)) == Set(AgentAPI.stemNames) else { return false }
+        return m.stems.allSatisfy { $0.file == $0.name + ".flac" && ($0.bytes ?? 0) > 0 }
+    }
+
     /// Quiet check when a track opens and the app cache misses: does the agent already have it separated
     /// (seeded from dj-stack/stems/out, or separated earlier)? GET only — never enqueues a separation. When it
     /// is ready, downloads and installs it (progress as `.downloading`); otherwise nil and the drawer keeps
@@ -61,7 +84,7 @@ actor StemClient {
         guard case .ready(let key, let manifest) = await send(api.status(path: agentPath ?? url.path)), !Task.isCancelled else {
             return nil
         }
-        if case .success(let set) = await download(key: key, manifest: manifest, for: url, store: store, progress: progress) {
+        if case .success(let set) = await download(key: key, manifest: manifest, for: url, source: agentPath ?? url.path, store: store, progress: progress) {
             return set
         }
         return nil
@@ -94,14 +117,22 @@ actor StemClient {
     }
 
     /// Downloads every stem into a staging folder, then installs it in one move.
-    private func download(key: String, manifest: StemManifest, for url: URL, store: StemStore,
+    private func download(key: String, manifest: StemManifest, for url: URL, source: String, store: StemStore,
                           progress: @Sendable @escaping (StemsState) async -> Void) async -> Result<StemSet, StemError> {
+        guard !Task.isCancelled else { return .failure(.cancelled) }
+        if api.base == AgentAPI.studio, !Self.validStudioManifest(manifest, source: URL(fileURLWithPath: source)) {
+            return .failure(.agent("Studio returned an incomplete or mismatched stem set"))
+        }
         let staging: URL
         do { staging = try await store.makeStaging() } catch { return .failure(.disk(error.localizedDescription)) }
         let total = Double(max(manifest.stems.reduce(0) { $0 + ($1.bytes ?? 1) }, 1))
         var done = 0.0
         await progress(.downloading(progress: 0))
         for entry in manifest.stems {
+            if Task.isCancelled {
+                try? FileManager.default.removeItem(at: staging)
+                return .failure(.cancelled)
+            }
             guard StemKind(rawValue: entry.name) != nil, !entry.file.contains("/") else { continue }
             do {
                 let (temp, response) = try await session.download(for: api.stemFile(key: key, name: entry.name))
@@ -118,12 +149,13 @@ actor StemClient {
             await progress(.downloading(progress: done / total))
         }
         do {
+            try Task.checkCancellation()
             let data = try StemManifest.encoder.encode(manifest)
             try data.write(to: staging.appendingPathComponent("manifest.json"))
             return .success(try await store.install(staging: staging, for: url))
         } catch {
             try? FileManager.default.removeItem(at: staging)
-            return .failure(.disk(error.localizedDescription))
+            return .failure(Task.isCancelled ? .cancelled : .disk(error.localizedDescription))
         }
     }
 }
