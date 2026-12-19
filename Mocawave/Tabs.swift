@@ -60,7 +60,7 @@ final class TabStore: ObservableObject {
         for (i, url) in urls.enumerated() { open(url, select: i == urls.count - 1) }
     }
 
-    func open(_ url: URL, select: Bool = true) {
+    func open(_ url: URL, select: Bool = true, autoplay: Bool = true) {
         if let existing = tabs.first(where: { $0.viewModel.loadedURL?.standardizedFileURL == url.standardizedFileURL }) {
             if select { selectedID = existing.id }
             return
@@ -76,7 +76,7 @@ final class TabStore: ObservableObject {
             watch(target)
         }
         if select { selectedID = target.id }
-        target.viewModel.open(url: url)
+        target.viewModel.open(url: url, autoplay: autoplay)
         if !select { target.viewModel.pause() }
     }
 

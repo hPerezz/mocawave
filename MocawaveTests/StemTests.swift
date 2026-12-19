@@ -348,6 +348,90 @@ final class StemTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testTenLoopPassesAfterSeeksAcrossSampleRates() throws {
+        let dir = try Self.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for rate in [44_100, 48_000] {
+            let sourceRate = rate == 44_100 ? 48_000 : 44_100
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 2))
+            let engine = AVAudioEngine()
+            let player = StemPlayer()
+            defer { player.stop(); engine.stop(); player.detach() }
+            let manifest = StemManifest(version: 1, model: "loop", source: .init(), sampleRate: Double(rate), stems: [])
+            var set = StemSet(directory: dir, manifest: manifest, files: [])
+            let offset = 529
+            for kind in [StemKind.bass, .drums] {
+                let url = dir.appendingPathComponent("loop-\(rate)-\(kind.rawValue).wav")
+                let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)))
+                input.frameLength = input.frameCapacity
+                for channel in 0..<2 {
+                    input.floatChannelData![channel].update(repeating: 0, count: rate)
+                }
+                // Separate outputs make any bass/drum skew observable. Distinct
+                // patterns at the two seek destinations catch stale queued audio.
+                let samples = input.floatChannelData![kind == .bass ? 0 : 1]
+                for quarter in [1, 3] {
+                    let base = quarter * rate / 4 + offset
+                    samples[base + quarter * 128] = 0.5
+                    samples[base + 2500] = 0.5
+                }
+                try AVAudioFile(forWriting: url, settings: format.settings).write(from: input)
+                set.files.append((kind, url, -20))
+            }
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
+            guard player.attach(set, to: engine, offsetFrames: offset) else { return XCTFail("Cannot attach stems") }
+            try engine.start()
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+            // Each period converts to a fractional number of stem frames in
+            // both directions. Rounding each pass separately accumulates drift.
+            let period = 3883
+            func converted(_ frames: Int) -> Int {
+                (frames * rate + sourceRate / 2) / sourceRate
+            }
+            XCTAssertNotEqual(converted(10 * period), 10 * converted(period))
+            for (quarter, skip) in [(1, 0), (3, sourceRate / 30), (1, sourceRate / 30)] {
+                player.stop()
+                let start = quarter * sourceRate / 4
+                var elapsed = 0
+                var expected: [Int] = []
+                // After a seek inside the loop the first segment is a partial
+                // pass. Queue one extra pass to check cancellation on the next seek.
+                for pass in 0...11 {
+                    let cut = pass == 0 ? skip : 0
+                    let range = Int64(start + cut)..<Int64(start + period)
+                    player.scheduleLoopSegment(range, at: Int64(elapsed), sourceRate: Double(sourceRate))
+                    if pass < 11 {
+                        for hit in [quarter * 128, 2500] where hit >= converted(cut) {
+                            expected.append(converted(elapsed) + hit - converted(cut))
+                        }
+                    }
+                    elapsed += period - cut
+                }
+                player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: Double(rate)))
+                let total = converted(11 * period - skip)
+                var rendered = 0
+                var hits = [[Int](), [Int]()]
+                while rendered < total {
+                    let count = min(1024, total - rendered)
+                    guard try engine.renderOffline(AVAudioFrameCount(count), to: buffer) == .success,
+                          Int(buffer.frameLength) == count else { return XCTFail("Short offline render") }
+                    for channel in 0..<2 {
+                        let data = buffer.floatChannelData![channel]
+                        for i in 0..<count where abs(data[i]) > 0.25 {
+                            hits[channel].append(rendered + i)
+                        }
+                    }
+                    rendered += count
+                }
+                for channel in 0..<2 {
+                    XCTAssertEqual(hits[channel], expected,
+                                   "\(sourceRate) → \(rate) Hz, seek \(start + skip), channel \(channel)")
+                }
+            }
+        }
+    }
+
     // MARK: Store
 
     /// A short stereo WAV with a constant-amplitude sine (peak = `amplitude`).

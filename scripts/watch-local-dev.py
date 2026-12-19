@@ -1,12 +1,12 @@
-"""Run with python3 scripts/watch-local-dev.py on the 1.4 branch. Ctrl-C stops watching."""
+"""Run with python3 scripts/watch-local-dev.py on the 1.5 branch. Ctrl-C stops watching."""
 from pathlib import Path
 import fcntl, os, plistlib, subprocess, time, tempfile
 root = Path(__file__).resolve().parents[1]
 home = Path.home()
-cache = home / 'Library/Caches/MocawaveDev14'
-name = 'Mocawave 1.4.app'
+cache = home / 'Library/Caches/MocawaveDev15'
+name = 'Mocawave 1.5.app'
 app = home / 'Applications' / name
-bundle = 'wave.mocawave.app.alpha14'
+bundle = 'wave.mocawave.app.alpha15'
 data = home / 'Library/Containers' / bundle / 'Data/Library/Application Support/mocawave'
 request = data / 'dev-reload'
 built = cache / 'DerivedData/Build/Products/Debug' / name
@@ -14,14 +14,14 @@ register = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 def run(*args):
     subprocess.run(args, cwd=root, check=True)
 def active():
-    return subprocess.run(['pgrep','-f','^'+str(app / 'Contents/MacOS/Mocawave 1.4')+'( |$)'],stdout=subprocess.DEVNULL).returncode == 0
+    return subprocess.run(['pgrep','-f','^'+str(app / 'Contents/MacOS/Mocawave 1.5')+'( |$)'],stdout=subprocess.DEVNULL).returncode == 0
 def signature():
     files = [root/'App-Info.plist',root/'Config/Mocawave.dev.entitlements',root/'Mocawave.xcodeproj/project.pbxproj']
     files.extend(p for p in (root/'Mocawave').rglob('*') if p.suffix in {'.swift','.png','.json','.xcassets','.metal','.strings'})
     return sorted((str(f),f.stat().st_mtime_ns,f.stat().st_size) for f in files if f.is_file())
 def check_branch():
-    if subprocess.check_output(['git','branch','--show-current'],cwd=root,text=True).strip() != 'codex/mocawave-1.4':
-        raise SystemExit('Leaving the 1.4 branch. Watch stopped.')
+    if subprocess.check_output(['git','branch','--show-current'],cwd=root,text=True).strip() != 'codex/mocawave-1.5':
+        raise SystemExit('Leaving the 1.5 branch. Watch stopped.')
 def deploy():
     check_branch()
     for path in (built, app):

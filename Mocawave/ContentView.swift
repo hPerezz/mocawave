@@ -1120,6 +1120,9 @@ struct ContentView: View {
             }
             #endif
         }
+        .onChange(of: viewModel.studioLoop) { loop in
+            if let loop, viewModel.duration > 0 { selectSeconds(loop, loop: false) }
+        }
         .onChange(of: midiViewer) { _ in viewModel.endAudition() }
         .onChange(of: displayedMidi) { state in
             if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
@@ -1326,9 +1329,15 @@ struct ContentView: View {
     @ViewBuilder
     private var playerFooter: some View {
         if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
-            TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),
+            HStack(spacing: 14) {
+                #if MOCA_LIVE_DEV
+                AlbumDNAButton()
+                Divider().frame(height: 12)
+                #endif
+                TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),
                             onRetry: { viewModel.retryTrackInfo() },
                             engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
+            }
                 .padding(.horizontal, 24)
                 .frame(height: Self.footerHeight)
         }
