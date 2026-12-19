@@ -107,6 +107,8 @@ final class AudioPlayerViewModel: ObservableObject {
     private var engineAutoStartURL: URL?
     private var stemsTask: Task<Void, Never>?
     /// MIDI from the stems (drums + bass), made by the local midi agent (dev builds).
+    @Published private(set) var studioGuide: MidiSet?
+    @Published private(set) var midiRoute: String?
     @Published private(set) var midiState: MidiState = FeatureFlags.trackInfo ? .idle : .unavailable
     private var midiTask: Task<Void, Never>?
     /// Live spectrum + stereo field (Modules/FreqAnalyzer): what is analyzed (several stems overlay), empty = off.
@@ -1469,6 +1471,8 @@ final class AudioPlayerViewModel: ObservableObject {
         // The mix mode follows the drawer, which may stay open across tracks.
         midiTask?.cancel()
         midiTask = nil
+        studioGuide = nil
+        midiRoute = nil
         midiState = FeatureFlags.trackInfo ? .idle : .unavailable
     }
 
@@ -1524,6 +1528,15 @@ final class AudioPlayerViewModel: ObservableObject {
         let path = agentURL(url).path
         midiTask?.cancel()
         midiTask = Task { [weak self] in
+            #if MOCA_LIVE_DEV
+            let saved = await MidiClient.shared.savedStudio(for: path)
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            if let saved {
+                self?.studioGuide = saved
+                self?.midiState = .ready(saved)
+                return
+            }
+            #endif
             let set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
                 await self?.applyMidiProgress(state, for: url)
             }
@@ -1537,11 +1550,17 @@ final class AudioPlayerViewModel: ObservableObject {
         guard FeatureFlags.trackInfo, let url = currentURL, !midiState.isWorking else { return }
         let path = agentURL(url).path
         midiTask?.cancel()
+        midiRoute = nil
         midiState = .queued(position: 0)
         midiTask = Task { [weak self] in
             let tempo = self?.beatGrid?.bpm ?? self?.displayBPM.map(Double.init) ?? 120
             let studio = await AgentAPI.availableStudio(for: path)
             guard !Task.isCancelled else { return }
+            self?.midiRoute = studio ? "Studio 26" : "Legacy"
+            if !studio, let installed = MidiClient.installed(sourcePath: path) {
+                self?.midiState = .ready(installed)
+                return
+            }
             let client = studio ? MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo)) : .shared
             let result = await client.make(sourcePath: path) { [weak self] state in
                 await self?.applyMidiProgress(state, for: url)
@@ -1549,6 +1568,10 @@ final class AudioPlayerViewModel: ObservableObject {
             guard let self, !Task.isCancelled, self.currentURL == url else { return }
             switch result {
             case .success(let set):
+                if studio {
+                    self.studioGuide = set
+                    StudioSelection.local.remember(set, for: URL(fileURLWithPath: path))
+                }
                 self.midiState = .ready(set)
                 self.addDebugLog("MIDI: \(set.manifest.files.count) files in \(set.directory.path)")
             case .failure(.offline): self.midiState = .offline

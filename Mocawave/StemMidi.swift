@@ -86,6 +86,10 @@ enum MidiError: Error, Equatable {
 actor MidiClient {
     static let shared = MidiClient()
 
+    func savedStudio(for path: String) -> MidiSet? {
+        StudioSelection.local.restored(for: URL(fileURLWithPath: path))
+    }
+
     #if MOCA_LIVE_DEV
     @MainActor static func lab(for source: URL, version: Int) async -> MidiSet? {
         guard [24, 25].contains(version) else { return nil }
