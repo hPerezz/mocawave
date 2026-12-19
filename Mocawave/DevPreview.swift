@@ -83,7 +83,7 @@ enum DevPreview {
         guard FileManager.default.fileExists(atPath: request.path) else { return }
         let store = TabStore.shared
         guard NSApp.modalWindow == nil, NSApp.keyWindow?.attachedSheet == nil,
-              !store.tabs.contains(where: { $0.viewModel.isPlaying || $0.viewModel.stemsState.isWorking || $0.viewModel.isPreparingAudio }) else { return }
+              !store.tabs.contains(where: { $0.reviewOpen || $0.viewModel.midiState.isWorking || $0.viewModel.isPlaying || $0.viewModel.stemsState.isWorking || $0.viewModel.isPreparingAudio }) else { return }
         let tabs = store.tabs.compactMap { tab -> Snapshot? in
             let model = tab.viewModel
             guard let url = model.loadedURL else { return nil }

@@ -1643,43 +1643,15 @@ struct ContentView: View {
     }
 
     #if MOCA_LIVE_DEV
-    @State private var reviewOpen = false
+    @State private var reviewAnchor: ReviewAnchor?
     @State private var reviewNote = ""
-    @State private var reviewStatus = ""
     private var reviews: URL { MidiClient.root.appendingPathComponent("Review", isDirectory: true) }
 
-    private func queueReview() {
+    private func beginReview() {
         guard let url = viewModel.loadedURL else { return }
-        let id = UUID().uuidString
-        var data: [String: Any] = ["id": id, "source": url.path, "note": reviewNote,
-            "seconds": viewModel.currentTime, "created": ISO8601DateFormatter().string(from: Date())]
-        if let selection { data["rangeSeconds"] = [selection.lowerBound, selection.upperBound].map { $0 * viewModel.duration } }
-        if case .ready(let set) = displayedMidi { data["guide"] = set.directory.path }
-        do {
-            try FileManager.default.createDirectory(at: reviews, withIntermediateDirectories: true)
-            try JSONSerialization.data(withJSONObject: data, options: .prettyPrinted)
-                .write(to: reviews.appendingPathComponent(id + ".json"), options: .atomic)
-            reviewNote = ""
-            reviewStatus = "Queued locally · " + id.prefix(8)
-        } catch { reviewStatus = error.localizedDescription }
-    }
-
-    private var reviewForm: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Ask Brisa").font(.headline)
-            Text(viewModel.loadedURL?.lastPathComponent ?? "").lineLimit(1)
-            Text(selection == nil ? "Includes the playhead position." : "Includes the selected range.")
-            TextField("e.g. Check the tom in bars 89–96", text: $reviewNote)
-            Text("Saved on this Mac for the next active review session.").foregroundStyle(.secondary)
-            if !reviewStatus.isEmpty { Text(reviewStatus).textSelection(.enabled) }
-            HStack {
-                Button("Show queue") { NSWorkspace.shared.open(reviews) }
-                    .disabled(!FileManager.default.fileExists(atPath: reviews.path))
-                Spacer()
-                Button("Queue review", action: queueReview)
-                    .disabled(reviewNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewNote.count > 2000)
-            }
-        }.padding(16).frame(width: 350)
+        reviewAnchor = ReviewAnchor(source: url, seconds: viewModel.currentTime, selection: selection,
+                                    duration: viewModel.duration, guide: displayedMidi.set?.directory,
+                                    grid: viewModel.beatGrid)
     }
     #endif
 
@@ -1688,7 +1660,7 @@ struct ContentView: View {
         return HStack(spacing: 6) {
             Menu {
                 #if MOCA_LIVE_DEV
-                Button("Ask Brisa…") { reviewStatus = ""; reviewOpen = true }
+                Button("Ask Brisa…", action: beginReview)
                 if let set = viewModel.studioGuide {
                     Button("Show Studio DNA") { NSWorkspace.shared.activateFileViewerSelecting([set.directory.appendingPathComponent("dna.json")]) }
                 }
@@ -1721,8 +1693,12 @@ struct ContentView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
             #if MOCA_LIVE_DEV
-            .popover(isPresented: $reviewOpen, arrowEdge: .bottom) { reviewForm }
-            .onChange(of: viewModel.loadedURL) { _ in reviewOpen = false; reviewNote = ""; reviewStatus = "" }
+            .popover(item: $reviewAnchor, arrowEdge: .bottom) { anchor in
+                ReviewForm(anchor: anchor, directory: reviews, note: $reviewNote)
+                    .onAppear { tab.reviewOpen = true }
+                    .onDisappear { tab.reviewOpen = false }
+            }
+            .onChange(of: viewModel.loadedURL) { _ in reviewAnchor = nil; reviewNote = "" }
             #endif
             .help("Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
             Divider().frame(height: 12)
@@ -1939,6 +1915,9 @@ struct ContentView: View {
     }
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
+        #if MOCA_LIVE_DEV
+        if reviewAnchor != nil { return false }
+        #endif
         // Numeric tempo entry must never trigger mute, delete-cue or seek shortcuts.
         if event.window?.firstResponder is NSTextView { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)

@@ -16,6 +16,7 @@ final class PlayerTab: ObservableObject, Identifiable {
     var viewport = StemViewport()
     var folded = Set<StemKind>()
     var selection: Range<Double>?
+    var reviewOpen = false
     var autoGuide = true
     var showSavedStudio = false
     var preferLab = true

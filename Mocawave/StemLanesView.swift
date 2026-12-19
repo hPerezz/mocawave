@@ -224,7 +224,7 @@ struct StemLanesView: View {
         let layout = StemClipLayout(grid: grid, duration: duration, markers: sections.map(\.start))
         return VStack(spacing: StemLaneMetrics.spacing) {
             if ready {
-                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections, viewport: viewport,
+                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections, viewport: viewport, activeLoop: actions.looping ? selection : nil,
                               columns: columns, actions: actions,
                               analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix))
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
@@ -1173,6 +1173,7 @@ struct StemGlobalRow: View {
     let anySolo: Bool
     let sections: [WaveformSection]
     let viewport: StemViewport
+    let activeLoop: Range<Double>?
     let columns: StemLaneColumns
     let actions: StemLaneActions
     /// MIX analyzer toggle state; nil hides it.
@@ -1201,7 +1202,7 @@ struct StemGlobalRow: View {
             .frame(width: columns.leading - StemLaneMetrics.headerGap, alignment: .leading)
             Color.clear.frame(width: StemLaneMetrics.headerGap)
             SectionRuler(sections: sections, progress: progress, viewport: viewport,
-                         seek: actions.seek, loopRange: actions.loopRange)
+                         activeLoop: activeLoop, seek: actions.seek, loopRange: actions.loopRange)
                 .padding(.trailing, columns.trailing)
         }
         .frame(height: StemLaneMetrics.globalRowHeight)
@@ -1214,6 +1215,7 @@ private struct SectionRuler: View {
     let progress: Double
 
     let viewport: StemViewport
+    let activeLoop: Range<Double>?
     let seek: (Double) -> Void
     let loopRange: (Range<Double>) -> Void
 
@@ -1231,6 +1233,7 @@ private struct SectionRuler: View {
                 let right = min(1, viewport.local(next)) * w
                 let width = right - left - 2
                 let current = progress >= section.start && progress < next
+                let looping = activeLoop.map { abs($0.lowerBound - section.start) < 0.000001 && abs($0.upperBound - next) < 0.000001 } ?? false
                 if let label = section.label, width >= 12 {
                     let title = CueKind.allCases.first(where: { $0.letter == label })?.title ?? label
                     Button {
@@ -1246,12 +1249,20 @@ private struct SectionRuler: View {
                             .overlay(alignment: .leading) {
                                 Rectangle().fill(section.color).frame(width: 2)
                             }
+                            .overlay(alignment: .trailing) {
+                                if looping && width > 72 {
+                                    Image(systemName: "repeat").font(.system(size: 10, weight: .bold))
+                                        .padding(.trailing, 6)
+                                }
+                            }
+                            .overlay(Rectangle().strokeBorder(section.color, lineWidth: looping ? 1 : 0))
                             .frame(height: geo.size.height)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Loop " + title + " · Click again to stop looping")
                     .accessibilityLabel("Toggle loop for " + title)
+                    .accessibilityValue(looping ? "Looping" : "Off")
                     .offset(x: left)
                 }
             }
