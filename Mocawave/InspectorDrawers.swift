@@ -44,6 +44,7 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
     let drawer: InspectorDrawer
     let height: CGFloat
     var titleWidth: CGFloat? = nil
+    var inline = false
     let onClose: () -> Void
     @ViewBuilder let accessory: () -> Accessory
     @ViewBuilder let content: () -> Content
@@ -53,12 +54,16 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: titleWidth == nil ? 6 : 0) {
-                Text(drawer.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(MocaTheme.secondaryText)
-                    .frame(width: titleWidth, alignment: .leading)
-                accessory()
-                Spacer(minLength: 0)
+                if inline {
+                    content().frame(maxWidth: .infinity).padding(.trailing, 14)
+                } else {
+                    Text(drawer.title)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(MocaTheme.secondaryText)
+                        .frame(width: titleWidth, alignment: .leading)
+                    accessory()
+                    Spacer(minLength: 0)
+                }
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -72,12 +77,13 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
                 .help("Close (\(drawer.shortcutHint))")
                 .accessibilityLabel("Close \(drawer.title.lowercased()) panel")
             }
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !inline {
+                content().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.top, inline ? 8 : 6)
+        .padding(.bottom, inline ? 8 : 10)
         .frame(maxWidth: .infinity)
         .frame(height: height)
         .background(MocaTheme.panelBackground)

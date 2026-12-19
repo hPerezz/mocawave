@@ -1438,6 +1438,7 @@ struct ContentView: View {
         switch drawer {
         case .stems:
             DrawerPanel(drawer: drawer, height: stemsPanelHeight, titleWidth: Self.stemColumns.leading,
+                        inline: !viewModel.stemsState.showsLanes,
                         onClose: { toggleDrawer(drawer) }) {
                 StemsHeaderAccessory(
                     state: viewModel.stemsState,
@@ -1457,6 +1458,7 @@ struct ContentView: View {
                     hasTrack: viewModel.duration > 0,
                     columns: Self.stemColumns,
                     actions: StemLaneActions(
+                        openTrack: requestAudioImport,
                         separate: { viewModel.separateStems() },
                         cancel: { viewModel.cancelStems() },
                         seek: { viewModel.seekToFraction($0) },

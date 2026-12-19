@@ -3,6 +3,17 @@ import XCTest
 @testable import Mocawave
 
 final class StemTests: XCTestCase {
+    @MainActor
+    func testStemPromptActions() {
+        XCTAssertEqual(StemPromptAction.resolve(.idle, track: true, engine: .idle), .generate)
+        XCTAssertEqual(StemPromptAction.resolve(.idle, track: false, engine: .idle), .open)
+        XCTAssertEqual(StemPromptAction.resolve(.offline, track: true, engine: .idle), .start)
+        XCTAssertEqual(StemPromptAction.resolve(.offline, track: true, engine: .starting), .starting)
+        XCTAssertEqual(StemPromptAction.resolve(.failed("test"), track: true, engine: .idle), .retry)
+        XCTAssertNil(StemPromptAction.resolve(.unavailable, track: true, engine: .idle))
+        XCTAssertNil(StemPromptAction.resolve(.loading, track: true, engine: .idle))
+    }
+
     func testTimelineZoomAndLoop() {
         var window = StemViewport()
         window.zoom(2, around: 0.7)

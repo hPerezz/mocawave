@@ -13,6 +13,7 @@ struct StemLaneColumns: Equatable {
 
 /// Everything the drawer can ask the player to do.
 struct StemLaneActions {
+    var openTrack: () -> Void = {}
     var separate: () -> Void = {}
     var cancel: () -> Void = {}
     var seek: (Double) -> Void = { _ in }
@@ -294,71 +295,15 @@ struct StemLanesView: View {
         }
     }
 
-    // MARK: Messages (idle, offline, failed)
-
     @ViewBuilder
     private var message: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: columns.leading)
-            Group {
-                switch state {
-                case .ready:
-                    subline("No audible stems detected")
-                case .offline:
-                    // Not a network problem: the local engine just isn't running. One click starts it, then
-                    // the separation the user asked for carries on by itself.
-                    VStack(spacing: 5) {
-                        PrimaryDrawerButton(title: engine == .starting ? "Starting engine…" : "Start engine",
-                                            icon: "power", isBusy: engine == .starting,
-                                            isEnabled: engine != .starting,
-                                            help: "Starts the local stems engine on this Mac, then separates the track",
-                                            action: actions.startEngine)
-                        subline(engineSubline)
-                    }
-                case .failed(let reason):
-                    VStack(spacing: MocaSpace.xs) {
-                        HStack(spacing: MocaSpace.s) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundColor(MocaTheme.Cue.drop)
-                            Text("Separation failed: \(reason)")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(.white.opacity(0.86))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .help(reason)
-                            QuietButton(title: "Retry", icon: "arrow.clockwise", action: actions.separate)
-                        }
-                        subline("The agent log has the details")
-                    }
-                default:
-                    VStack(spacing: 5) {
-                        SeparateButton(isEnabled: hasTrack && state != .unavailable, action: actions.separate)
-                        subline(hasTrack ? "BS-Roformer · runs on this Mac · ~4 min" : "Open a track first")
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity)
-            Spacer(minLength: columns.trailing)
+        if state == .ready {
+            Text("No audible stems detected")
+                .font(.system(size: 12)).foregroundColor(MocaTheme.secondaryText)
+                .frame(maxWidth: .infinity).frame(height: StemLaneMetrics.messageHeight)
+        } else {
+            StemPrompt(state: state, hasTrack: hasTrack, engine: engine, actions: actions)
         }
-        .frame(height: StemLaneMetrics.messageHeight)
-        .transition(.opacity)
-    }
-
-    private var engineSubline: String {
-        switch engine {
-        case .starting: return "Loading on this Mac · no internet needed"
-        case .notInstalled: return "One-time setup: run tools/install-mocawave-agent.sh"
-        case .failed: return "It didn't start · details in dj-stack/agent/agent.log"
-        case .idle: return "The stems engine isn't running · it works offline, on this Mac"
-        }
-    }
-
-    private func subline(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 9, weight: .medium, design: .monospaced))
-            .foregroundColor(.white.opacity(0.42))
-            .lineLimit(1)
     }
 }
 
@@ -454,51 +399,138 @@ struct StemsHeaderAccessory: View {
 
 // MARK: - Pieces
 
-/// The one primary action of the idle drawer.
-private struct SeparateButton: View {
-    let isEnabled: Bool
-    let action: () -> Void
+// MARK: - Separation prompt
 
-    var body: some View {
-        PrimaryDrawerButton(title: "Separate stems", icon: "slider.horizontal.3", isEnabled: isEnabled,
-                            help: "Split the track into vocals, drums, bass, guitar, piano and other", action: action)
+enum StemPromptAction: String {
+    case open = "Open track"
+    case generate = "Generate stems"
+    case start = "Start engine"
+    case starting = "Starting…"
+    case retry = "Retry"
+
+    static func resolve(_ state: StemsState, track: Bool, engine: EngineStartState) -> Self? {
+        guard !state.showsLanes, state != .unavailable else { return nil }
+        guard track else { return .open }
+        switch state {
+        case .offline: return engine == .starting ? .starting : .start
+        case .failed: return .retry
+        default: return .generate
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .open: return "folder"
+        case .start, .starting: return "power"
+        case .retry: return "arrow.clockwise"
+        case .generate: return "waveform"
+        }
     }
 }
 
-/// The drawer's one primary action (Separate stems, Start engine).
-struct PrimaryDrawerButton: View {
-    let title: String
-    let icon: String
-    var isBusy = false
-    var isEnabled = true
-    let help: String
-    let action: () -> Void
+private struct StemPrompt: View {
+    let state: StemsState
+    let hasTrack: Bool
+    let engine: EngineStartState
+    let actions: StemLaneActions
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var action: StemPromptAction? {
+        StemPromptAction.resolve(state, track: hasTrack, engine: engine)
+    }
+
+    private var copy: (title: String, detail: String) {
+        if state == .unavailable { return ("Stems unavailable", "Separation is unavailable in this build.") }
+        if !hasTrack { return ("Open a track to get started", "Separate vocals, drums, bass and more.") }
+        switch state {
+        case .failed(let reason): return ("Couldn’t separate this track", reason)
+        case .offline:
+            switch engine {
+            case .idle: return ("Start the stems engine", "Separation will start automatically on this Mac.")
+            case .starting: return ("Starting the stems engine", "Keep listening while the model loads.")
+            case .notInstalled: return ("Engine setup required", "Run tools/install-mocawave-agent.sh on this Mac.")
+            case .failed: return ("Couldn’t start the engine", "Check dj-stack/agent/agent.log for details.")
+            }
+        default: return ("Isolate vocals and instruments", "Solo, mix and export up to six stems.")
+        }
+    }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if isBusy {
-                    ProgressView().controlSize(.mini).colorScheme(.dark)
-                } else {
-                    Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+        GeometryReader { space in
+            HStack(spacing: 16) {
+                if space.size.width >= 540 {
+                    artwork.frame(width: 86, height: 50)
                 }
-                Text(title).font(.system(size: 11, weight: .semibold))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(copy.title).font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.94)).lineLimit(1)
+                    Text(copy.detail).font(.system(size: 12))
+                        .foregroundColor(MocaTheme.secondaryText).lineLimit(2)
+                        .truncationMode(.middle).help(copy.detail)
+                }
+                Spacer(minLength: 0)
+                if action == .generate && space.size.width >= 730 {
+                    Label("BS-RoFormer · On this Mac", systemImage: "desktopcomputer")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white.opacity(0.58)).fixedSize()
+                }
+                if let action { button(action) }
             }
-            .foregroundColor(.white)
-            .padding(.horizontal, 14)
-            .frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(hovered ? 1 : 0.86)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.16), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
+            .padding(.leading, 7)
+            .frame(width: space.size.width, height: space.size.height)
         }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .opacity(isEnabled || isBusy ? 1 : 0.4)
+        .animation(reduceMotion ? nil : MocaMotion.state, value: hovered)
+    }
+
+    private func button(_ action: StemPromptAction) -> some View {
+        Button {
+            switch action {
+            case .open: actions.openTrack()
+            case .generate, .retry: actions.separate()
+            case .start: actions.startEngine()
+            case .starting: break
+            }
+        } label: {
+            HStack(spacing: 7) {
+                if action == .starting {
+                    ProgressView().controlSize(.mini).colorScheme(.light)
+                } else {
+                    Image(systemName: action.symbol)
+                }
+                Text(action.rawValue)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(Color(white: 0.09))
+            .padding(.horizontal, 16).frame(height: 34)
+            .background(Capsule().fill(Color.white.opacity(hovered ? 1 : 0.91)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .disabled(action == .starting)
         .onHover { hovered = $0 }
-        .animation(MocaMotion.state, value: hovered)
-        .help(help)
-        .accessibilityLabel(title)
+        .help(action == .generate ? "Separate vocals, drums, bass, guitar, piano and other audio on this Mac" : action.rawValue)
+    }
+
+    // Three stylized lanes, deliberately independent of the track's waveform.
+    private var artwork: some View {
+        Canvas { context, size in
+            let lanes: [(Color, [CGFloat])] = [
+                (MocaTheme.Stem.vocals, [2,3,6,9,5,4,7,11,8,4,2,2,5,9,12,8,6,3,6,9,5,3,2,2]),
+                (MocaTheme.Stem.drums, [2,10,6,3,2,2,2,10,5,3,2,3,2,11,6,3,2,2,3,10,6,3,2,2]),
+                (MocaTheme.Stem.bass, [2,3,6,10,11,10,8,6,4,2,2,3,6,8,9,10,9,8,6,4,3,2,2,2])
+            ]
+            for (row, lane) in lanes.enumerated() {
+                let center = size.height / 2 + CGFloat(row - 1) * (hovered && !reduceMotion ? 17 : 15)
+                for (i, h) in lane.1.enumerated() {
+                    let bar = CGRect(x: CGFloat(i) * 3.6, y: center - h / 2, width: 2.1, height: h)
+                    context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(lane.0))
+                }
+            }
+        }
+        .background(RadialGradient(colors: [MocaTheme.Stem.bass.opacity(0.12), .clear],
+                                   center: .center, startRadius: 0, endRadius: 62).padding(-28))
+        .accessibilityHidden(true)
     }
 }
 
