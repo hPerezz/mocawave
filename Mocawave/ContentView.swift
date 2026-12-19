@@ -867,6 +867,7 @@ struct ContentView: View {
     @State private var viewport = StemViewport()
     @State private var folded: Set<StemKind> = []
     @State private var selection: Range<Double>?
+    @AppStorage("studio.loopBars") private var loopBars = 8
 
     private var displayedMidi: MidiState {
         if preferLab, let labSet { return .ready(labSet) }
@@ -1469,7 +1470,7 @@ struct ContentView: View {
                         startEngine: { viewModel.startLocalEngine() },
                         muteAll: { viewModel.toggleMuteAllStems() },
                         clearSolo: { viewModel.clearStemSolos() },
-                        makeMidi: { viewModel.makeMidi() },
+                        makeMidi: generateMidi,
                         exportFile: { kind in
                             guard let request = viewModel.stemExportRequest(kind) else { return nil }
                             do { return try StemExport.file(for: request) } catch {
@@ -1486,7 +1487,9 @@ struct ContentView: View {
                             let active = viewModel.studioLoop != nil
                             selection = range
                             if active { applyLoop() }
-                        }
+                        },
+                        loopRange: toggleRange,
+                        looping: viewModel.studioLoop != nil
                     ),
                     engine: viewModel.engineStart,
                     sections: waveformSections,
@@ -1538,52 +1541,174 @@ struct ContentView: View {
         revisedLab = version == 25
     }
 
-    private var timelineTools: some View {
-        let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
-        let length = selection.map { ($0.upperBound - $0.lowerBound) * viewModel.duration } ?? 0
-        return HStack(spacing: 6) {
-            if let labSet {
-                Menu {
-                    if baseline != nil { Button("Lab 24 · Baseline") { chooseGuide(24) } }
-                    if revision != nil { Button("Lab 25 · Revised + vocal bends") { chooseGuide(25) } }
-                    Button("Legacy") { chooseGuide(0) }
-                } label: {
-                    Text(preferLab ? "LAB " + String(labSet.manifest.version) : "LEGACY")
-                        .foregroundColor(preferLab ? MocaTheme.Stem.bass : .secondary)
-                }.menuStyle(.borderlessButton).fixedSize()
-                    .help("Choose MIDI guide. R switches between Lab 24 and 25.")
-            }
-            if let grid = viewModel.beatGrid, grid.barPeriod > 0, viewModel.duration > 0 {
+    private func generateMidi() {
+        chooseGuide(0)
+        viewModel.makeMidi()
+    }
+
+    private func planner(_ count: Int) -> StemLoopPlanner? {
+        StemLoopPlanner(grid: viewModel.beatGrid, duration: viewModel.duration, count: count)
+    }
+
+    private func selectSeconds(_ range: Range<Double>, loop: Bool) {
+        let duration = viewModel.duration
+        selection = (range.lowerBound / duration)..<(range.upperBound / duration)
+        if loop { viewModel.setStudioLoop(range) }
+        let center = (range.lowerBound + range.upperBound) / (2 * duration)
+        if viewport.local(center) < 0 || viewport.local(center) > 1 {
+            viewport.zoom(1, around: center)
+        }
+    }
+
+    private func toggleRange(_ range: Range<Double>) {
+        let seconds = (range.lowerBound * viewModel.duration)..<(range.upperBound * viewModel.duration)
+        guard seconds.upperBound - seconds.lowerBound >= 0.25 else { return }
+        if let active = viewModel.studioLoop,
+           abs(active.lowerBound - seconds.lowerBound) < 0.001,
+           abs(active.upperBound - seconds.upperBound) < 0.001 {
+            viewModel.setStudioLoop(nil)
+        } else {
+            selectSeconds(seconds, loop: true)
+        }
+    }
+
+    private func toggleLoop() {
+        if viewModel.studioLoop != nil {
+            viewModel.setStudioLoop(nil)
+        } else if selection != nil {
+            applyLoop()
+        } else if let planner = planner(loopBars) {
+            selectSeconds(planner.at(viewModel.currentTime), loop: true)
+        }
+    }
+
+    private var loopTools: some View {
+        let active = viewModel.studioLoop != nil
+        let length = selection.map { ($0.upperBound - $0.lowerBound) * viewModel.duration }
+        let plan = planner(loopBars)
+        return HStack(spacing: 5) {
+            if viewModel.beatGrid != nil {
                 Menu {
                     ForEach([4, 8, 16], id: \.self) { count in
                         Button("Select \(count) bars") {
-                            let duration = viewModel.duration
-                            let anchor = (selection?.lowerBound ?? viewModel.progress) * duration
-                            let bar = max(grid.firstDisplayBarIndex, min(grid.bar(at: anchor + 0.001),
-                                                                        grid.bar(at: duration) - count))
-                            let a = max(0, grid.time(ofBar: bar))
-                            let b = min(duration, grid.time(ofBar: bar + count))
-                            guard b > a else { return }
-                            selection = (a / duration)..<(b / duration)
-                            if viewModel.studioLoop != nil { applyLoop() }
+                            guard let next = planner(count) else { return }
+                            loopBars = count
+                            let anchor = selection.map { $0.lowerBound * viewModel.duration } ?? viewModel.currentTime
+                            selectSeconds(next.at(anchor), loop: active)
                         }
+                        .disabled(planner(count) == nil)
                     }
-                } label: { Image(systemName: "ruler") }
+                } label: {
+                    Text("\(loopBars) bars")
+                }
                 .menuStyle(.borderlessButton).fixedSize()
-                .help("Select whole bars from the playhead or selection start")
+                .help("Set Peak length and select bars from the selection start or playhead")
+                Button("Peak") {
+                    if let peak = plan?.peak(envelopes: viewModel.stemLanes.map(\.peaks)) {
+                        selectSeconds(peak, loop: true)
+                    }
+                }
+                .disabled(plan == nil)
+                .help("Loop the highest-energy \(loopBars) bars across all stems")
             }
-            if selection != nil {
-                Button(String(format: "%.2f s ×", length)) {
+            Button(action: toggleLoop) {
+                HStack(spacing: 4) {
+                    Image(systemName: "repeat")
+                    Text(active ? "Stop" : "Loop")
+                }
+                .padding(.horizontal, 6).frame(height: 18)
+                .background(Capsule().fill(Color.accentColor.opacity(active ? 0.35 : 0.09)))
+            }
+            .disabled(!active && (length.map { $0 < 0.25 } ?? (plan == nil)))
+            .help(active ? "Turn off loop (L)" : "Loop selection or playhead (L) · Drag to select · ⌥-drag or click a section to loop")
+            if let length {
+                Button {
                     selection = nil
                     viewModel.setStudioLoop(nil)
-                }.help("Clear selection and loop")
+                } label: {
+                    Text(String(format: "%.1fs ×", length))
+                }
+                .help("Clear selection and loop")
             }
-            Button {
-                if viewModel.studioLoop != nil { viewModel.setStudioLoop(nil) } else { applyLoop() }
+        }
+    }
+
+    #if MOCA_LIVE_DEV
+    @State private var reviewOpen = false
+    @State private var reviewNote = ""
+    @State private var reviewStatus = ""
+    private var reviews: URL { MidiClient.root.appendingPathComponent("Review", isDirectory: true) }
+
+    private func queueReview() {
+        guard let url = viewModel.loadedURL else { return }
+        let id = UUID().uuidString
+        var data: [String: Any] = ["id": id, "source": url.path, "note": reviewNote,
+            "seconds": viewModel.currentTime, "created": ISO8601DateFormatter().string(from: Date())]
+        if let selection { data["rangeSeconds"] = [selection.lowerBound, selection.upperBound].map { $0 * viewModel.duration } }
+        if case .ready(let set) = displayedMidi { data["guide"] = set.directory.path }
+        do {
+            try FileManager.default.createDirectory(at: reviews, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: data, options: .prettyPrinted)
+                .write(to: reviews.appendingPathComponent(id + ".json"), options: .atomic)
+            reviewNote = ""
+            reviewStatus = "Queued locally · " + id.prefix(8)
+        } catch { reviewStatus = error.localizedDescription }
+    }
+
+    private var reviewForm: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Ask Brisa").font(.headline)
+            Text(viewModel.loadedURL?.lastPathComponent ?? "").lineLimit(1)
+            Text(selection == nil ? "Includes the playhead position." : "Includes the selected range.")
+            TextField("e.g. Check the tom in bars 89–96", text: $reviewNote)
+            Text("Saved on this Mac for the next active review session.").foregroundStyle(.secondary)
+            if !reviewStatus.isEmpty { Text(reviewStatus).textSelection(.enabled) }
+            HStack {
+                Button("Show queue") { NSWorkspace.shared.open(reviews) }
+                    .disabled(!FileManager.default.fileExists(atPath: reviews.path))
+                Spacer()
+                Button("Queue review", action: queueReview)
+                    .disabled(reviewNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewNote.count > 2000)
+            }
+        }.padding(16).frame(width: 350)
+    }
+    #endif
+
+    private var timelineTools: some View {
+        let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
+        return HStack(spacing: 6) {
+            Menu {
+                #if MOCA_LIVE_DEV
+                Button("Ask Brisa…") { reviewStatus = ""; reviewOpen = true }
+                if case .ready(let set) = viewModel.midiState, set.manifest.version == 26 {
+                    Button("Show Studio DNA") { NSWorkspace.shared.activateFileViewerSelecting([set.directory.appendingPathComponent("dna.json")]) }
+                }
+                Divider()
+                #endif
+                Button("Generate MIDI + DNA", action: generateMidi)
+                    .disabled(viewModel.midiState.isWorking)
+                if labSet != nil {
+                    Divider()
+                    if baseline != nil { Button("Lab 24 · Baseline") { chooseGuide(24) } }
+                    if revision != nil { Button("Lab 25 · Revised + vocal bends") { chooseGuide(25) } }
+                    Button("Track MIDI") { chooseGuide(0) }
+                }
             } label: {
-                Image(systemName: "repeat").foregroundColor(viewModel.studioLoop == nil ? .secondary : .accentColor)
-            }.disabled(length < 0.25 && viewModel.studioLoop == nil)
-                .help("Drag across the lanes to select at least 0.25 s, then toggle loop")
+                if preferLab, let labSet {
+                    Text("LAB " + String(labSet.manifest.version)).foregroundColor(MocaTheme.Stem.bass)
+                } else {
+                    Text(viewModel.midiState.isWorking ? "MIDI…" : "MIDI")
+                }
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            #if MOCA_LIVE_DEV
+            .popover(isPresented: $reviewOpen, arrowEdge: .bottom) { reviewForm }
+            .onChange(of: viewModel.loadedURL) { _ in reviewOpen = false; reviewNote = ""; reviewStatus = "" }
+            #endif
+            .help("Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
+            Divider().frame(height: 12)
+            loopTools
+            Divider().frame(height: 12)
             Button { viewport.pan(-0.75) } label: { Image(systemName: "chevron.left") }
                 .disabled(viewport.start <= 0).help("Previous page")
             Button { viewport.zoom(0.5, around: center) } label: { Image(systemName: "minus") }
@@ -1831,8 +1956,9 @@ struct ContentView: View {
                 viewModel.auditionPart(kind, set: set, midi: viewModel.audition != .midi(kind))
                 return true
             }
-            if event.keyCode == 37, selection != nil || viewModel.studioLoop != nil {
-                if viewModel.studioLoop != nil { viewModel.setStudioLoop(nil) } else { applyLoop() }
+            if event.keyCode == 37, viewModel.stemsState == .ready,
+               selection != nil || viewModel.studioLoop != nil || planner(loopBars) != nil {
+                toggleLoop()
                 return true
             }
         }

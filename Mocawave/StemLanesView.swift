@@ -34,6 +34,8 @@ struct StemLaneActions {
     var toggleMidiViewer: (StemKind) -> Void = { _ in }
     var fold: (StemKind) -> Void = { _ in }
     var selectRange: (Range<Double>?) -> Void = { _ in }
+    var loopRange: (Range<Double>) -> Void = { _ in }
+    var looping = false
 }
 
 enum StemLaneMetrics {
@@ -259,7 +261,9 @@ struct StemLanesView: View {
         .overlay {
             if ready {
                 PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek, onSelect: selectLane,
-                              viewport: viewport, selection: selection, selectRange: actions.selectRange)
+                              viewport: viewport, selection: selection, selectRange: actions.selectRange,
+                              loopRange: actions.loopRange, looping: actions.looping)
+                    .padding(.top, StemLaneMetrics.globalRowHeight)
             }
         }
     }
@@ -1043,6 +1047,8 @@ private struct PlayheadLayer: View {
     let viewport: StemViewport
     let selection: Range<Double>?
     let selectRange: (Range<Double>?) -> Void
+    let loopRange: (Range<Double>) -> Void
+    let looping: Bool
     @State private var dragRange: Range<Double>?
     @State private var hoverX: CGFloat?
 
@@ -1055,8 +1061,8 @@ private struct PlayheadLayer: View {
                     if let range = dragRange ?? selection {
                         let start = viewport.local(range.lowerBound)
                         let end = viewport.local(range.upperBound)
-                        Rectangle().fill(Color.accentColor.opacity(0.15))
-                            .overlay(Rectangle().stroke(Color.accentColor.opacity(0.8), lineWidth: 1))
+                        Rectangle().fill(Color.accentColor.opacity(looping ? 0.21 : 0.10))
+                            .overlay(Rectangle().stroke(Color.accentColor.opacity(looping ? 1 : 0.5), lineWidth: 1))
                             .frame(width: (end - start) * w).offset(x: start * w)
                     }
                     if let hoverX {
@@ -1075,9 +1081,13 @@ private struct PlayheadLayer: View {
                     let b = viewport.source(value.location.x / w)
                     if abs(value.translation.width) >= 3 { dragRange = min(a,b)..<max(a,b) }
                 }.onEnded { value in
-                    onSelect(value.startLocation.y)
+                    onSelect(value.startLocation.y + StemLaneMetrics.globalRowHeight)
                     if let range = dragRange, abs(value.translation.width) >= 3 {
-                        selectRange(range)
+                        if NSEvent.modifierFlags.contains(.option) {
+                            loopRange(range)
+                        } else {
+                            selectRange(range)
+                        }
                     } else {
                         onSeek(viewport.source(value.location.x / w))
                     }
@@ -1190,7 +1200,9 @@ struct StemGlobalRow: View {
             .padding(.horizontal, 6)
             .frame(width: columns.leading - StemLaneMetrics.headerGap, alignment: .leading)
             Color.clear.frame(width: StemLaneMetrics.headerGap)
-            SectionRuler(sections: sections, progress: progress).timeline(viewport)
+            SectionRuler(sections: sections, progress: progress, viewport: viewport,
+                         seek: actions.seek, loopRange: actions.loopRange)
+                .padding(.trailing, columns.trailing)
         }
         .frame(height: StemLaneMetrics.globalRowHeight)
     }
@@ -1201,33 +1213,50 @@ private struct SectionRuler: View {
     let sections: [WaveformSection]
     let progress: Double
 
+    let viewport: StemViewport
+    let seek: (Double) -> Void
+    let loopRange: (Range<Double>) -> Void
+
     var body: some View {
         GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            Color.clear.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onEnded {
+                    seek(viewport.source($0.location.x / w))
+                })
             ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
                 let next = index + 1 < sections.count ? sections[index + 1].start : 1
-                let width = max(0, geo.size.width * CGFloat(next - section.start) - 2)
+                // Clip hit regions too, so zoomed labels never intercept mixer controls.
+                let left = max(0, viewport.local(section.start)) * w
+                let right = min(1, viewport.local(next)) * w
+                let width = right - left - 2
                 let current = progress >= section.start && progress < next
                 if let label = section.label, width >= 12 {
                     let title = CueKind.allCases.first(where: { $0.letter == label })?.title ?? label
-                    Text(width >= 46 ? title : label)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(current ? 1 : 0.93))
-                        .lineLimit(1)
-                        .padding(.horizontal, width >= 46 ? 6 : 2)
-                        .frame(width: width, height: 20, alignment: .leading)
-                        .background(Rectangle()
-                            .fill(section.color.opacity(current ? 0.54 : 0.22)))
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(section.color).frame(width: 2, height: 20)
-                        }
-                        .offset(x: geo.size.width * CGFloat(section.start),
-                                y: (geo.size.height - 20) / 2)
+                    Button {
+                        loopRange(section.start..<next)
+                    } label: {
+                        Text(width >= 46 ? title : label)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(current ? 1 : 0.93))
+                            .lineLimit(1)
+                            .padding(.horizontal, width >= 46 ? 6 : 2)
+                            .frame(width: width, height: 20, alignment: .leading)
+                            .background(section.color.opacity(current ? 0.54 : 0.22))
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(section.color).frame(width: 2)
+                            }
+                            .frame(height: geo.size.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Loop " + title + " · Click again to stop looping")
+                    .accessibilityLabel("Toggle loop for " + title)
+                    .offset(x: left)
                 }
             }
         }
         .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

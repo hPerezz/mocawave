@@ -137,6 +137,30 @@ struct AgentAPI: Sendable {
     /// The MIDI agent (a sibling service: drums/bass MIDI, kit and samples from the stems).
     static let defaultMidiBase = URL(string: "http://127.0.0.1:47322")!
     var midiBase: URL = AgentAPI.defaultMidiBase
+    var studioTempo: Double?
+    static let studio = URL(string: "http://127.0.0.1:47323")!
+
+    static func availableStudio(for path: String) async -> Bool {
+        #if MOCA_LIVE_DEV
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first!
+        guard path.hasPrefix(music.resolvingSymlinksInPath().path + "/") else { return false }
+        let request = URLRequest(url: studio.appendingPathComponent("health"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        guard let (bytes, _) = try? await URLSession.shared.data(for: request),
+              let data = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return false }
+        return data["service"] as? String == "mocawave-studio-v1"
+        #else
+        return false
+        #endif
+    }
+
+    private func client(_ request: URLRequest) -> URLRequest {
+        var copy = request
+        if copy.url?.host == Self.studio.host && copy.url?.port == Self.studio.port {
+            copy.setValue("studio-v1", forHTTPHeaderField: "X-Mocawave")
+        }
+        return copy
+    }
 
     /// `POST /stems {path, model}`: enqueue (or return the cached result / the job already running).
     func separate(path: String, model: String = "roformer") -> URLRequest {
@@ -144,17 +168,17 @@ struct AgentAPI: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "model": model])
-        return request
+        return client(request)
     }
 
     /// `GET /stems?path=…`: same answer as `separate`, without ever enqueueing.
     func status(path: String) -> URLRequest {
-        URLRequest(url: url("stems", ["path": path]))
+        client(URLRequest(url: url("stems", ["path": path])))
     }
 
     /// `GET /stems/file?key=…&name=…`: one finished stem (audio/flac).
     func stemFile(key: String, name: String) -> URLRequest {
-        URLRequest(url: url("stems/file", ["key": key, "name": name]))
+        client(URLRequest(url: url("stems/file", ["key": key, "name": name])))
     }
 
     /// `POST /midi {path}`: make the MIDI (or return it / the job already queued or running).
@@ -162,16 +186,23 @@ struct AgentAPI: Sendable {
         var request = URLRequest(url: midiBase.appendingPathComponent("midi"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path])
-        return request
+        var body: [String: Any] = ["path": path]
+        if let studioTempo, midiBase == Self.studio { body["bpm"] = studioTempo }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        return client(request)
     }
 
     /// `GET /midi?path=…`: same answer as `makeMidi`, never enqueues.
-    func midiStatus(path: String) -> URLRequest { URLRequest(url: url("midi", ["path": path], base: midiBase)) }
+    func midiStatus(path: String) -> URLRequest {
+        if let studioTempo, midiBase == Self.studio {
+            return client(URLRequest(url: url("midi", ["path": path, "bpm": String(studioTempo)], base: midiBase)))
+        }
+        return client(URLRequest(url: url("midi", ["path": path], base: midiBase)))
+    }
 
     /// `GET /midi/file?key=…&name=…`: one file listed in that result's manifest.
     func midiFile(key: String, name: String) -> URLRequest {
-        URLRequest(url: url("midi/file", ["key": key, "name": name], base: midiBase))
+        client(URLRequest(url: url("midi/file", ["key": key, "name": name], base: midiBase)))
     }
 
     var midiHealth: URLRequest { URLRequest(url: midiBase.appendingPathComponent("health")) }

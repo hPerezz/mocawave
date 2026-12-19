@@ -1539,7 +1539,11 @@ final class AudioPlayerViewModel: ObservableObject {
         midiTask?.cancel()
         midiState = .queued(position: 0)
         midiTask = Task { [weak self] in
-            let result = await MidiClient.shared.make(sourcePath: path) { [weak self] state in
+            let tempo = self?.beatGrid?.bpm ?? self?.displayBPM.map(Double.init) ?? 120
+            let studio = await AgentAPI.availableStudio(for: path)
+            guard !Task.isCancelled else { return }
+            let client = studio ? MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo)) : .shared
+            let result = await client.make(sourcePath: path) { [weak self] state in
                 await self?.applyMidiProgress(state, for: url)
             }
             guard let self, !Task.isCancelled, self.currentURL == url else { return }
@@ -1568,7 +1572,11 @@ final class AudioPlayerViewModel: ObservableObject {
         stemsTask?.cancel()
         stemsState = .queued(position: 0)
         stemsTask = Task { [weak self] in
-            let result = await StemClient.shared.separate(url, agentPath: self?.agentURL(url).path) { [weak self] state in
+            let path = self?.agentURL(url).path ?? url.path
+            let studio = await AgentAPI.availableStudio(for: path)
+            guard !Task.isCancelled else { return }
+            let client = studio ? StemClient(base: AgentAPI.studio) : .shared
+            let result = await client.separate(url, agentPath: path) { [weak self] state in
                 await self?.applyStemsProgress(state, for: url)
             }
             guard let self, !Task.isCancelled, self.currentURL == url else { return }

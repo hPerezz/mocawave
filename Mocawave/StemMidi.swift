@@ -118,7 +118,8 @@ actor MidiClient {
     }
     #endif
 
-    private let api = AgentAPI()
+    private let api: AgentAPI
+    init(api: AgentAPI = AgentAPI()) { self.api = api }
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
@@ -209,8 +210,23 @@ actor MidiClient {
     private func install(key: String, manifest: MidiManifest, sourcePath: String,
                          progress: @Sendable @escaping (MidiState) async -> Void) async -> Result<MidiSet, MidiError> {
         let fm = FileManager.default
-        let dir = Self.directory(for: sourcePath)
-        let staging = dir.deletingLastPathComponent().appendingPathComponent(".\(dir.lastPathComponent).staging")
+        let studio = api.midiBase == AgentAPI.studio
+        var dir = Self.directory(for: sourcePath)
+        if studio {
+            guard manifest.version == 26, key.count == 64, key.allSatisfy({ $0.isHexDigit }),
+                  manifest.source.path == URL(fileURLWithPath: sourcePath).resolvingSymlinksInPath().path,
+                  manifest.files.contains(where: { $0.name == "dna.json" }) else {
+                return .failure(.agent("Invalid Studio result"))
+            }
+            dir = Self.root.appendingPathComponent("Studio-26").appendingPathComponent(key)
+                .appendingPathComponent(dir.lastPathComponent)
+            if fm.fileExists(atPath: dir.appendingPathComponent("manifest.json").path),
+               manifest.files.allSatisfy({ f in
+                   guard !f.name.contains("/"), let bytes = f.bytes else { return false }
+                   return (try? dir.appendingPathComponent(f.name).resourceValues(forKeys: [.fileSizeKey]).fileSize) == bytes
+               }) { return .success(MidiSet(directory: dir, manifest: manifest)) }
+        }
+        let staging = dir.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).staging")
         do {
             try? fm.removeItem(at: staging)
             try fm.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -240,7 +256,7 @@ actor MidiClient {
             var local = manifest
             local.source.path = sourcePath              // the app's own view of the file (same as the agent's)
             try StemManifest.encoder.encode(local).write(to: staging.appendingPathComponent("manifest.json"))
-            try? fm.removeItem(at: dir)
+            if !studio { try? fm.removeItem(at: dir) }
             try fm.moveItem(at: staging, to: dir)
             return .success(MidiSet(directory: dir, manifest: local))
         } catch {
