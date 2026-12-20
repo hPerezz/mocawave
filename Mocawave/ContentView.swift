@@ -1661,7 +1661,7 @@ struct ContentView: View {
     private func beginReview() {
         guard let url = viewModel.loadedURL else { return }
         reviewAnchor = ReviewAnchor(source: url, seconds: viewModel.currentTime, selection: selection,
-                                    duration: viewModel.duration, guide: displayedMidi.set?.directory,
+                                    duration: viewModel.duration, guideSet: displayedMidi.set,
                                     grid: viewModel.beatGrid)
     }
     #endif

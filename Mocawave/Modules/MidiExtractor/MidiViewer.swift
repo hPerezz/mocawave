@@ -189,20 +189,47 @@ struct MidiViewerPanel: View {
             .task(id: context) {
                 guard let context else { comparison = MidiProposalComparison(); return }
                 let token = comparison.begin(context)
-                let proposals = await MidiProposalReader.proposals(for: context.source, guide: context.set.directory,
-                                                                    part: context.kind.rawValue)
-                guard !Task.isCancelled else { return }
-                let results = await MidiProposalPreview.prepare(proposals, guideBPM: context.set.manifest.bpm)
-                guard !Task.isCancelled else { return }
-                comparison.finish(results, token: token)
+                var previousStamp: [String]?
+                while !Task.isCancelled {
+                    let stamp = await MidiProposalReader.publicationStamp(source: context.source,
+                                                                          guide: context.set.directory,
+                                                                          part: context.kind.rawValue)
+                    guard !Task.isCancelled else { return }
+                    if stamp != previousStamp {
+                        previousStamp = stamp
+                        let proposals = await MidiProposalReader.proposals(for: context.source, guide: context.set.directory,
+                                                                            part: context.kind.rawValue)
+                        guard !Task.isCancelled else { return }
+                        let results = await MidiProposalPreview.prepare(proposals, guideBPM: context.set.manifest.bpm)
+                        guard !Task.isCancelled else { return }
+                        let selected = comparison.selected(for: context)?.id
+                        comparison.finish(results, token: token)
+                        if selected != nil && comparison.selected(for: context) == nil {
+                            decisionTask?.cancel()
+                            stopPair()
+                        }
+                    }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
             }
             .task(id: pairContext) {
-                guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal,
-                      let token = comparison.beginPairCheck(pairContext) else { return }
-                let pair = await MidiPreviewPairReader.pair(for: proposal, source: pairContext.comparison.source,
-                                                           guide: pairContext.comparison.set.directory)
-                guard !Task.isCancelled else { return }
-                comparison.finishPairCheck(pair, token: token)
+                guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal else { return }
+                var previousStamp: [String]?
+                while !Task.isCancelled {
+                    let stamp = await MidiProposalReader.previewStamp(for: proposal)
+                    guard !Task.isCancelled else { return }
+                    if stamp != previousStamp {
+                        previousStamp = stamp
+                        // A ready render is immutable. Keep an existing audition playing while checking new proposals.
+                        guard let token = comparison.beginPairCheck(pairContext) else { return }
+                        let pair = await MidiPreviewPairReader.pair(for: proposal, source: pairContext.comparison.source,
+                                                                   guide: pairContext.comparison.set.directory)
+                        guard !Task.isCancelled else { return }
+                        comparison.finishPairCheck(pair, token: token)
+                        if pair != nil { return }
+                    }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
             }
             .task(id: pairContext) {
                 guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal,

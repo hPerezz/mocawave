@@ -64,6 +64,36 @@ final class MidiProposalReaderTests: XCTestCase {
         }
     }
 
+    func testPublicationStampAndExplicitPart() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let initial = await MidiProposalReader.publicationStamp(source: fixture.source, guide: fixture.guide, part: "bass", musicRoot: fixture.music)
+        var request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture.request)) as? [String: Any])
+        request["part"] = "bass"
+        try json(request).write(to: fixture.request)
+        let version = try fixture.publish()
+        _ = try fixture.publish(part: "vocals", channel: 1)
+        let updated = await MidiProposalReader.publicationStamp(source: fixture.source, guide: fixture.guide, part: "bass", musicRoot: fixture.music)
+        XCTAssertNotEqual(initial, updated)
+        let bass = await fixture.scan()
+        XCTAssertEqual(bass.map(\.version), [version.lastPathComponent])
+        let vocals = await fixture.scan(part: "vocals")
+        XCTAssertTrue(vocals.isEmpty)
+        let same = await MidiProposalReader.publicationStamp(source: fixture.source, guide: fixture.guide, part: "bass", musicRoot: fixture.music)
+        XCTAssertEqual(updated, same)
+        let beforeRender = await MidiProposalReader.previewStamp(for: try XCTUnwrap(bass.first))
+        let folder = version.appendingPathComponent("preview-v1")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("synthetic".utf8).write(to: folder.appendingPathComponent("preview.json"))
+        let afterRender = await MidiProposalReader.previewStamp(for: try XCTUnwrap(bass.first))
+        XCTAssertNotEqual(beforeRender, afterRender)
+        request["part"] = NSNull()
+        try json(request).write(to: fixture.request)
+        _ = try fixture.publish(pitch: 50)
+        let invalid = await fixture.scan()
+        XCTAssertTrue(invalid.isEmpty)
+    }
+
     func testFiltersSourceGuidePartAndNeverSelectsAProposal() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

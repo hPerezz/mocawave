@@ -103,7 +103,16 @@ struct MidiProposalComparison {
 
     mutating func finish(_ previews: [MidiProposalPreview], token: UUID) {
         guard self.token == token else { return }
-        available = previews
+        // Keep existing menu positions when new immutable versions appear.
+        let incoming = Dictionary(uniqueKeysWithValues: previews.map { ($0.id, $0) })
+        let existingIDs = Set(available.map(\.id))
+        available = available.compactMap { incoming[$0.id] } + previews.filter { !existingIDs.contains($0.id) }
+        if let selectedID, !previews.contains(where: { $0.id == selectedID }) {
+            self.selectedID = nil
+            pairToken = nil
+            pairAvailability = .none
+            resetDecision(selected: false)
+        }
     }
 
     func previews(for context: Context?) -> [MidiProposalPreview] {

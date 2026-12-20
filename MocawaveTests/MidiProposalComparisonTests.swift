@@ -5,6 +5,26 @@ import XCTest
 
 final class MidiProposalComparisonTests: XCTestCase {
     @MainActor
+    func testRefreshKeepsSelectionAndInFlightPairCheck() throws {
+        let context = context()
+        let first = try preview(version: "first", pitch: 45)
+        let second = try preview(version: "second", pitch: 50)
+        var comparison = MidiProposalComparison()
+        let refresh = comparison.begin(context)
+        comparison.finish([first], token: refresh)
+        comparison.select(first.id, for: context)
+        let pairContext = try XCTUnwrap(comparison.pairContext(for: context))
+        let pairToken = try XCTUnwrap(comparison.beginPairCheck(pairContext))
+        comparison.finish([first, second], token: refresh)
+        XCTAssertEqual(comparison.selected(for: context)?.id, first.id)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .checking)
+        comparison.finishPairCheck(nil, token: pairToken)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .visualOnly)
+        comparison.finish([second], token: refresh)
+        XCTAssertNil(comparison.selected(for: context))
+    }
+
+    @MainActor
     func testExplicitSelectionOfMultipleProposalsAndBase() throws {
         let context = context()
         let first = try preview(version: "first", pitch: 45)

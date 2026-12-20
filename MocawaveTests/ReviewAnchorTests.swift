@@ -20,7 +20,49 @@ final class ReviewAnchorTests: XCTestCase {
         XCTAssertEqual(data["note"] as? String, "Check the tom.")
         XCTAssertEqual(data["source"] as? String, source.path)
         XCTAssertEqual(data["guide"] as? String, root.path)
+        XCTAssertNil(data["part"])
         XCTAssertNotEqual(try anchor.save("Again", in: root), file)
+    }
+
+    func testExplicitPartOnlyWhenPresentInGuide() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("Song.mp3")
+        let manifest = MidiManifest(version: 26, bpm: 120, tick0Seconds: 0, gridConstant: true,
+                                    source: .init(path: source.path, size: nil),
+                                    parts: ["bass": .init(midi: "bass.mid", notes: nil, method: nil, tomPitches: nil), "drums": .init(midi: "drums.mid", notes: nil, method: nil, tomPitches: nil)],
+                                    files: [])
+        try Data().write(to: root.appendingPathComponent("bass.mid"))
+        let set = MidiSet(directory: root, manifest: manifest)
+        let anchor = ReviewAnchor(source: source, seconds: 5, selection: nil, duration: 60,
+                                  guideSet: set, grid: nil)
+        XCTAssertEqual(anchor.availableParts, [.bass])
+        XCTAssertEqual(anchor.guideLabel, "Studio 26 · MIDI + DNA")
+        let file = try anchor.save("Bass", part: .bass, in: root)
+        let data = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertEqual(data["part"] as? String, "bass")
+        XCTAssertEqual(data["guide"] as? String, root.path)
+        XCTAssertThrowsError(try anchor.save("Drums", part: .drums, in: root))
+
+        try Data().write(to: root.appendingPathComponent("drums.mid"))
+        XCTAssertEqual(anchor.availableParts, [.bass])
+        let refreshedAnchor = ReviewAnchor(source: source, seconds: 5, selection: nil, duration: 60,
+                                            guideSet: set, grid: nil)
+        XCTAssertEqual(refreshedAnchor.availableParts, [.bass, .drums])
+        let drums = try refreshedAnchor.save("Drums", part: .drums, in: root)
+        let drumsData = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: drums)) as? [String: Any])
+        XCTAssertEqual(drumsData["part"] as? String, "drums")
+
+        let general = ReviewAnchor(source: source, seconds: 5, selection: nil, duration: 60,
+                                   guideSet: nil, grid: nil)
+        XCTAssertEqual(general.guideLabel, "No active MIDI guide")
+        XCTAssertTrue(general.availableParts.isEmpty)
+        XCTAssertThrowsError(try general.save("Bass", part: .bass, in: root))
+        let generalFile = try general.save("Musical idea", in: root)
+        let generalData = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: generalFile)) as? [String: Any])
+        XCTAssertNil(generalData["guide"])
+        XCTAssertNil(generalData["part"])
     }
 
     func testSinglePositionAndLimits() {

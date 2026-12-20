@@ -46,6 +46,48 @@ nonisolated enum MidiProposalReader {
         }
     }
 
+    /// Observe publication files by metadata only. Verification still uses the immutable reader.
+    static func publicationStamp(source: URL, guide: URL, part: String,
+                                 musicRoot: URL? = nil) async -> [String] {
+        await Task.detached(priority: .utility) {
+            guard let location = musicRoot ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first else { return [] }
+            let root = location.resolvingSymlinksInPath()
+            let proposals = root.appendingPathComponent("Mocawave/MIDI/Proposals")
+            let queue = root.appendingPathComponent("Mocawave/MIDI/Review")
+            var result = [fileStamp(source), fileStamp(guide.appendingPathComponent(part + ".mid"))]
+            for request in directoryNames(proposals).filter({ UUID(uuidString: $0) != nil }).sorted() {
+                let versions = proposals.appendingPathComponent(request + "/versions")
+                result.append(fileStamp(queue.appendingPathComponent(request + ".json")))
+                for version in directoryNames(versions).filter(isDigest).sorted() {
+                    let folder = versions.appendingPathComponent(version)
+                    result.append(fileStamp(folder.appendingPathComponent("proposal.json")))
+                    result.append(fileStamp(folder.appendingPathComponent("proposal.mid")))
+                }
+            }
+            return result
+        }.value
+    }
+
+    static func previewStamp(for proposal: MidiProposal) async -> [String] {
+        await Task.detached(priority: .utility) {
+            let folder = proposal.midiURL.deletingLastPathComponent().appendingPathComponent("preview-v1")
+            return ["preview.json", "base.flac", "proposal.flac"].map {
+                fileStamp(folder.appendingPathComponent($0))
+            }
+        }.value
+    }
+
+    private static func directoryNames(_ url: URL) -> [String] {
+        guard let directory = Directory.absolute(url, trusted: false) else { return [] }
+        return directory.names()
+    }
+
+    private static func fileStamp(_ url: URL) -> String {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return url.path + ":missing" }
+        return "\(url.path):\(info.st_dev):\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec):\(info.st_ctimespec.tv_sec):\(info.st_ctimespec.tv_nsec)"
+    }
+
     private struct Origin: Decodable {
         let path: String
         let sha256: String
@@ -82,9 +124,10 @@ nonisolated enum MidiProposalReader {
         let guide: String
         let rangeSeconds: [Double]?
         let bpm: Double?
+        let part: String?
 
         private enum CodingKeys: String, CodingKey {
-            case id, note, seconds, source, guide, rangeSeconds, bpm
+            case id, note, seconds, source, guide, rangeSeconds, bpm, part
         }
 
         init(from decoder: Decoder) throws {
@@ -96,6 +139,7 @@ nonisolated enum MidiProposalReader {
             guide = try values.decode(String.self, forKey: .guide)
             rangeSeconds = values.contains(.rangeSeconds) ? try values.decode([Double].self, forKey: .rangeSeconds) : nil
             bpm = values.contains(.bpm) ? try values.decode(Double.self, forKey: .bpm) : nil
+            part = values.contains(.part) ? try values.decode(String.self, forKey: .part) : nil
         }
 
         var valid: Bool {
@@ -133,7 +177,7 @@ nonisolated enum MidiProposalReader {
                   let requestBytes = queue.data([requestID + ".json"], limit: documentLimit),
                   JSONStructure.valid(requestBytes),
                   let request = try? decoder.decode(Request.self, from: requestBytes),
-                  request.id == requestID, request.valid, request.source == source.path, request.guide == guide.path,
+                  request.id == requestID, request.valid, request.part == nil || (request.part == part && ["bass", "drums"].contains(part)), request.source == source.path, request.guide == guide.path,
                   let versions = proposals.directory([requestID, "versions"]) else { continue }
             let requestHash = digest(requestBytes)
             for version in versions.names().sorted() {
