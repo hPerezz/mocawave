@@ -1024,18 +1024,19 @@ struct ContentView: View {
         VStack(spacing: 0) {
             // The transport lives outside the changing Mix / Stems layout.
             Color.clear.frame(height: Self.topBarHeight + (showTabs ? TabStripMetrics.height : 0))
-            if !openDrawers.contains(.stems) {
-                mixControls.frame(height: Self.mainControlHeight + 40).transition(.opacity)
+            // Only the incoming surface fades. Never animate window geometry or transport.
+            ZStack(alignment: .top) {
+                if !openDrawers.contains(.stems) {
+                    mixControls.frame(height: Self.mainControlHeight + 40)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
+                ForEach(orderedOpenDrawers) { drawer in
+                    drawerPanel(drawer)
+                        .padding(.top, InspectorDrawer.gap)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
             }
-
-            ForEach(orderedOpenDrawers) { drawer in
-                drawerPanel(drawer)
-                .padding(.top, InspectorDrawer.gap)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: -12)),
-                    removal: .opacity.combined(with: .offset(y: -6))
-                ))
-            }
+            .animation(MocaMotion.reduceMotion ? nil : .easeOut(duration: 0.14), value: openDrawers)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, Self.stripHorizontalPadding)
@@ -1583,8 +1584,8 @@ struct ContentView: View {
         stemsResizeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled, openDrawers.contains(.stems), stemsLayout != layout else { return }
-            let growing = layout.height > stemsPanelHeight
-            withAnimation(growing ? MocaMotion.drawerIn : MocaMotion.drawerOut) { stemsLayout = layout }
+            // Cached lanes can arrive after the initial mode switch.
+            stemsLayout = layout
             resizeWindowForDrawers()
         }
     }
@@ -1952,10 +1953,9 @@ struct ContentView: View {
         stemsResizeTask?.cancel()
         if opening { stemsLayout = targetStemsLayout }
         if !opening { viewModel.setStudioLoop(nil) }
-        closeInspector()
-        withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
-            openDrawers = opening ? [drawer] : []
-        }
+        midiViewer = nil
+        viewModel.setAnalyzer([])
+        openDrawers = opening ? [drawer] : []
         resizeWindowForDrawers()
         viewModel.setStemMixActive(opening)
     }
