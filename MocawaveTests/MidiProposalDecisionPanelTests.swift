@@ -196,6 +196,50 @@ final class MidiProposalDecisionPanelTests: XCTestCase {
     }
 
     @MainActor
+    func testCompactStemPreparationStatuses() throws {
+        let width: CGFloat = 440
+        let columns = StemLaneColumns(leading: StemLaneMetrics.headerWidth, trailing: 0)
+        let lanes = [StemKind.drums, .bass].map { StemLane(kind: $0, peaks: [0.2, 0.5, 0.8, 0.4, 0.2], rmsDb: -20) }
+        let sections = [WaveformSection(start: 0, color: .blue, label: "I"),
+                        WaveformSection(start: 0.4, color: .green, label: "B")]
+        for (name, phase, failure) in [("starting", "Starting Studio…" as String?, nil as String?),
+                                       ("bpm", "Detecting tempo…", nil),
+                                       ("retry", nil, "Studio unavailable — retry MIDI generation")] {
+            let state = failure.map { MidiState.failed($0) } ?? .idle
+            let view = StemLanesView(state: .ready, lanes: lanes, progress: 0.3, hasTrack: true,
+                                     columns: columns, sections: sections, grid: BeatGrid(bpm: 120, downbeat: 0),
+                                     duration: 30, midi: state, midiPhase: phase, midiFailure: failure,
+                                     analyzerFeed: AnalyzerFeed(layers: []))
+                .frame(width: width, height: StemLanesView.contentHeight(state: .ready, lanes: lanes, hasGrid: true))
+            try stemShot(view, name: name)
+        }
+        let working = StemsState.separating(progress: 0.4, eta: 80, stage: "separating")
+        for (name, phase) in [("separation-starting", "Starting Studio…" as String?), ("separation-progress", nil)] {
+            let view = StemsHeaderAccessory(state: phase == nil ? working : .queued(position: 1),
+                                            modelName: nil, isMixDirty: false, audition: nil,
+                                            studioPhase: phase, trailingWidth: 0, onCancel: {}, onReset: {})
+                .frame(width: width)
+            try stemShot(view, name: name)
+        }
+    }
+
+    @MainActor
+    private func stemShot<V: View>(_ content: V, name: String) throws {
+        let view = content.padding(8).background(Color(white: 0.115)).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("moca52-stems-" + name + ".png")
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+        print("STEM-SHOT", url.path)
+    }
+
+    @MainActor
     private func shot(context: MidiProposalComparison.Context, comparison: MidiProposalComparison,
                       height: CGFloat, name: String, spectrum: Bool = true) throws {
         let panel = MidiViewerPanel(kind: .bass, set: context.set, time: 0.3, panelHeight: height,

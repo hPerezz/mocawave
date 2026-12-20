@@ -1,5 +1,7 @@
 import AppKit
 import CryptoKit
+import AudioToolbox
+import Darwin
 import SwiftUI
 
 // MIDI from the stems: drums (per piece, GM map) and bass, made by the local midi agent (midi-agent/), plus a
@@ -242,6 +244,81 @@ actor MidiClient {
         }
     }
 
+    private nonisolated static let studioParts: Set<String> = ["bass", "drums", "vocals"]
+
+    nonisolated static func validStudioManifest(_ manifest: MidiManifest, source: URL,
+                                                expectedBPM: Double? = nil) -> Bool {
+        let original = source.resolvingSymlinksInPath()
+        let names = studioParts.flatMap { [$0 + ".mid", $0 + ".json"] } + ["dna.json"]
+        guard manifest.version == 26, manifest.bpm.isFinite, (20...400).contains(manifest.bpm),
+              expectedBPM.map({ $0.isFinite && String(format: "%.5f", $0) == String(format: "%.5f", manifest.bpm) }) ?? true,
+              manifest.tick0Seconds == 0, manifest.gridConstant == true,
+              let path = manifest.source.path, path == original.path,
+              let size = try? original.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              manifest.source.size == size, size > 0,
+              Set(manifest.parts.keys) == studioParts,
+              studioParts.allSatisfy({ manifest.parts[$0]?.midi == $0 + ".mid" &&
+                  (manifest.parts[$0]?.notes ?? -1) >= 0 }),
+              manifest.files.count == names.count, Set(manifest.files.map(\.name)) == Set(names),
+              manifest.files.allSatisfy({ ($0.bytes ?? 0) > 0 }) else { return false }
+        return true
+    }
+
+    private nonisolated static func readRegularFile(_ file: URL, bytes: Int? = nil) -> Data? {
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size > 0, bytes.map({ Int64($0) == info.st_size }) ?? true,
+              let data = try? handle.readToEnd(), data.count == info.st_size else { return nil }
+        return data
+    }
+
+    private nonisolated struct StudioDNA: Decodable {
+        let schema: Int
+        let bpm: Double
+        let duration: Double
+        let counts: [String: Int]
+        let evidence: [String]
+        let uncertainty: [String]
+    }
+
+    nonisolated static func validatedStudio(directory: URL, source: URL, expectedBPM: Double? = nil,
+                                            expectedManifest: MidiManifest? = nil) -> MidiSet? {
+        guard !Task.isCancelled,
+              let data = readRegularFile(directory.appendingPathComponent("manifest.json")),
+              let manifest = try? StemManifest.decoder.decode(MidiManifest.self, from: data),
+              validStudioManifest(manifest, source: source, expectedBPM: expectedBPM),
+              expectedManifest.map({ $0 == manifest }) ?? true else { return nil }
+        for file in manifest.files {
+            guard !Task.isCancelled,
+                  let bytes = readRegularFile(directory.appendingPathComponent(file.name), bytes: file.bytes)
+            else { return nil }
+            if file.name == "dna.json" {
+                guard let dna = try? JSONDecoder().decode(StudioDNA.self, from: bytes),
+                      dna.schema == 1, dna.bpm == manifest.bpm, dna.duration.isFinite, dna.duration >= 0.1,
+                      Set(dna.counts.keys) == studioParts,
+                      studioParts.allSatisfy({ dna.counts[$0] == manifest.parts[$0]?.notes }),
+                      let fields = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      let parts = fields["parts"] as? [String: [String: Any]], Set(parts.keys) == studioParts,
+                      fields["corrections"] is [[String: Any]] else { return nil }
+            } else if file.name.hasSuffix(".mid") {
+                var sequence: MusicSequence?
+                guard NewMusicSequence(&sequence) == noErr, let sequence else { return nil }
+                defer { DisposeMusicSequence(sequence) }
+                guard MusicSequenceFileLoadData(sequence, bytes as CFData, .midiType, []) == noErr,
+                      let parsed = MidiNotes.parse(bytes),
+                      parsed.notes.count == manifest.parts[String(file.name.dropLast(4))]?.notes,
+                      let tempo = parsed.tempoMicroseconds,
+                      abs(Double(tempo) - 60_000_000 / manifest.bpm) <= 0.5 else { return nil }
+            } else {
+                guard (try? JSONSerialization.jsonObject(with: bytes)) != nil else { return nil }
+            }
+        }
+        return MidiSet(directory: directory, manifest: manifest)
+    }
+
     /// Downloads every file of the result into a staging folder, then swaps it into place.
     private func install(key: String, manifest: MidiManifest, sourcePath: String,
                          progress: @Sendable @escaping (MidiState) async -> Void) async -> Result<MidiSet, MidiError> {
@@ -249,28 +326,35 @@ actor MidiClient {
         let studio = api.midiBase == AgentAPI.studio
         var dir = Self.directory(for: sourcePath)
         if studio {
-            guard manifest.version == 26, key.count == 64, key.allSatisfy({ $0.isHexDigit }),
-                  manifest.source.path == URL(fileURLWithPath: sourcePath).resolvingSymlinksInPath().path,
-                  manifest.files.contains(where: { $0.name == "dna.json" }) else {
+            guard key.count == 64, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  Self.validStudioManifest(manifest, source: URL(fileURLWithPath: sourcePath),
+                                           expectedBPM: api.studioTempo ?? 120) else {
                 return .failure(.agent("Invalid Studio result"))
             }
             dir = Self.root.appendingPathComponent("Studio-26").appendingPathComponent(key)
-                .appendingPathComponent(dir.lastPathComponent)
-            if fm.fileExists(atPath: dir.appendingPathComponent("manifest.json").path),
-               manifest.files.allSatisfy({ f in
-                   guard !f.name.contains("/"), let bytes = f.bytes else { return false }
-                   return (try? dir.appendingPathComponent(f.name).resourceValues(forKeys: [.fileSizeKey]).fileSize) == bytes
-               }) { return .success(MidiSet(directory: dir, manifest: manifest)) }
+                .appendingPathComponent(dir.lastPathComponent, isDirectory: true)
+            if let set = Self.validatedStudio(directory: dir, source: URL(fileURLWithPath: sourcePath),
+                                              expectedBPM: api.studioTempo ?? 120, expectedManifest: manifest) {
+                return .success(set)
+            }
+            if Task.isCancelled { return .failure(.cancelled) }
+            if fm.fileExists(atPath: dir.path) {
+                return .failure(.disk("Existing Studio export failed validation"))
+            }
         }
         let staging = dir.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).staging")
         do {
             try? fm.removeItem(at: staging)
             try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         } catch { return .failure(.disk(error.localizedDescription)) }
-        let total = Double(max(manifest.files.reduce(0) { $0 + ($1.bytes ?? 1) }, 1))
+        let total = max(manifest.files.reduce(0.0) { $0 + Double($1.bytes ?? 1) }, 1)
         var done = 0.0
         await progress(.downloading(progress: 0))
         for file in manifest.files {
+            if studio && Task.isCancelled {
+                try? fm.removeItem(at: staging)
+                return .failure(.cancelled)
+            }
             guard !file.name.contains(".."), !file.name.hasPrefix("/") else { continue }
             let dest = staging.appendingPathComponent(file.name)
             do {
@@ -290,10 +374,37 @@ actor MidiClient {
         }
         do {
             var local = manifest
-            local.source.path = sourcePath              // the app's own view of the file (same as the agent's)
+            if !studio { local.source.path = sourcePath }              // the app's own view of the file (same as the agent's)
             try StemManifest.encoder.encode(local).write(to: staging.appendingPathComponent("manifest.json"))
-            if !studio { try? fm.removeItem(at: dir) }
-            try fm.moveItem(at: staging, to: dir)
+            if studio {
+                guard !Task.isCancelled else {
+                    try? fm.removeItem(at: staging)
+                    return .failure(.cancelled)
+                }
+                guard Self.validatedStudio(directory: staging, source: URL(fileURLWithPath: sourcePath),
+                                           expectedBPM: api.studioTempo ?? 120, expectedManifest: manifest) != nil else {
+                    try? fm.removeItem(at: staging)
+                    return .failure(Task.isCancelled ? .cancelled : .agent("Invalid Studio artifacts"))
+                }
+                guard !Task.isCancelled else {
+                    try? fm.removeItem(at: staging)
+                    return .failure(.cancelled)
+                }
+                // Never overwrite a Studio export, even if its validation failed.
+                do {
+                    try fm.moveItem(at: staging, to: dir)
+                } catch {
+                    if let set = Self.validatedStudio(directory: dir, source: URL(fileURLWithPath: sourcePath),
+                                                      expectedBPM: api.studioTempo ?? 120, expectedManifest: manifest) {
+                        try? fm.removeItem(at: staging)
+                        return .success(set)
+                    }
+                    throw error
+                }
+            } else {
+                try? fm.removeItem(at: dir)
+                try fm.moveItem(at: staging, to: dir)
+            }
             return .success(MidiSet(directory: dir, manifest: local))
         } catch {
             try? fm.removeItem(at: staging)
