@@ -136,6 +136,7 @@ struct StemLanesView: View {
     var viewport: StemViewport
     var folded: Set<StemKind>
     var selection: Range<Double>?
+    var activeLoop: Range<Double>?
 
     static let rulerHeight: CGFloat = 14
 
@@ -162,10 +163,11 @@ struct StemLanesView: View {
          sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0,
          midi: MidiState = .unavailable, midiPhase: String? = nil, midiFailure: String? = nil, analyzerTargets: [AnalyzerTarget] = [], analyzerFeed: AnalyzerFeed? = nil,
          midiViewer: StemKind? = nil, viewport: StemViewport = .init(), folded: Set<StemKind> = [],
-         selection: Range<Double>? = nil) {
+         selection: Range<Double>? = nil, activeLoop: Range<Double>? = nil) {
         self.viewport = viewport
         self.folded = folded
         self.selection = selection
+        self.activeLoop = activeLoop
         self.engine = engine
         self.midi = midi
         self.midiPhase = midiPhase
@@ -228,7 +230,7 @@ struct StemLanesView: View {
         let layout = StemClipLayout(grid: grid, duration: duration, markers: sections.map(\.start))
         return VStack(spacing: StemLaneMetrics.spacing) {
             if ready {
-                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections, viewport: viewport, activeLoop: actions.looping ? selection : nil,
+                StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections, viewport: viewport, activeLoop: activeLoop,
                               columns: columns, actions: actions,
                               analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix),
                               midiPhase: midiPhase, midiFailure: midiFailure)
@@ -267,7 +269,7 @@ struct StemLanesView: View {
             if ready {
                 PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek, onSelect: selectLane,
                               viewport: viewport, selection: selection, selectRange: actions.selectRange,
-                              loopRange: actions.loopRange, looping: actions.looping)
+                              loopRange: actions.loopRange, activeLoop: activeLoop)
                     .padding(.top, StemLaneMetrics.globalRowHeight)
             }
         }
@@ -1056,7 +1058,7 @@ private struct PlayheadLayer: View {
     let selection: Range<Double>?
     let selectRange: (Range<Double>?) -> Void
     let loopRange: (Range<Double>) -> Void
-    let looping: Bool
+    let activeLoop: Range<Double>?
     @State private var dragRange: Range<Double>?
     @State private var hoverX: CGFloat?
 
@@ -1066,11 +1068,18 @@ private struct PlayheadLayer: View {
             GeometryReader { geo in
                 let w = max(geo.size.width, 1)
                 ZStack(alignment: .topLeading) {
-                    if let range = dragRange ?? selection {
+                    if let range = activeLoop {
                         let start = viewport.local(range.lowerBound)
                         let end = viewport.local(range.upperBound)
-                        Rectangle().fill(Color.accentColor.opacity(looping ? 0.21 : 0.10))
-                            .overlay(Rectangle().stroke(Color.accentColor.opacity(looping ? 1 : 0.5), lineWidth: 1))
+                        Rectangle().fill(Color.accentColor.opacity(0.21))
+                            .overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
+                            .frame(width: (end - start) * w).offset(x: start * w)
+                    }
+                    if let range = dragRange ?? selection, range != activeLoop {
+                        let start = viewport.local(range.lowerBound)
+                        let end = viewport.local(range.upperBound)
+                        Rectangle().fill(Color.accentColor.opacity(0.10))
+                            .overlay(Rectangle().stroke(Color.accentColor.opacity(0.5), lineWidth: 1))
                             .frame(width: (end - start) * w).offset(x: start * w)
                     }
                     if let hoverX {

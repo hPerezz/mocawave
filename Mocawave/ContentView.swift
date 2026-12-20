@@ -1077,6 +1077,9 @@ struct ContentView: View {
             installKeyMonitor()
         }
         .onDisappear {
+            #if MOCA_LIVE_DEV
+            evidenceRoute = nil
+            #endif
             viewModel.endAudition()
             removeKeyMonitor()
             tab.timelineURL = viewModel.loadedURL
@@ -1527,7 +1530,10 @@ struct ContentView: View {
                     midiFailure: midiFailure,
                     analyzerTargets: viewModel.analyzerTargets,
                     analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil,
-                    midiViewer: midiViewer, viewport: viewport, folded: folded, selection: selection
+                    midiViewer: midiViewer, viewport: viewport, folded: folded, selection: selection,
+                    activeLoop: viewModel.duration > 0
+                        ? viewModel.studioLoop.map { ($0.lowerBound / viewModel.duration)..<($0.upperBound / viewModel.duration) }
+                        : nil
                 )
             }
         }
@@ -1564,6 +1570,9 @@ struct ContentView: View {
     }
 
     private func chooseGuide(_ version: Int) {
+        #if MOCA_LIVE_DEV
+        evidenceRoute = nil
+        #endif
         viewModel.endAudition()
         if version == 0 && midiViewer == .vocals { midiViewer = nil }
         autoGuide = false
@@ -1672,6 +1681,32 @@ struct ContentView: View {
     }
 
     #if MOCA_LIVE_DEV
+    @State private var evidenceRoute: StudioEvidenceRoute?
+    private var evidenceGuide: MidiSet? {
+        guard viewModel.loadedURL != nil, let saved = viewModel.studioGuide,
+              displayedMidi.set == saved,
+              saved.manifest.version == 26 else { return nil }
+        guard saved.manifest.source.path != nil else { return nil }
+        return saved
+    }
+
+    private func beginEvidence() {
+        guard let source = viewModel.loadedURL, let set = evidenceGuide,
+              MidiClient.validStudioManifest(set.manifest, source: source) else { return }
+        evidenceRoute = StudioEvidenceRoute(source: source, set: set, tabID: tab.id)
+    }
+
+    private func selectEvidence(_ seconds: Double, route: StudioEvidenceRoute) {
+        guard evidenceRoute == route,
+              route.matches(source: viewModel.loadedURL, set: evidenceGuide, tabID: tabStore.selectedID),
+              MidiClient.validStudioManifest(route.set.manifest, source: route.source),
+              let range = StudioEvidenceRoute.window(at: seconds, duration: viewModel.duration,
+                                                      grid: viewModel.beatGrid, bpm: route.set.manifest.bpm) else { return }
+        selection = range
+        StudioEvidenceRoute.reveal(range, viewport: &viewport)
+        evidenceRoute = nil
+    }
+
     @State private var reviewAnchor: ReviewAnchor?
     @State private var reviewNote = ""
     private var reviews: URL { MidiClient.root.appendingPathComponent("Review", isDirectory: true) }
@@ -1695,8 +1730,8 @@ struct ContentView: View {
             Menu {
                 #if MOCA_LIVE_DEV
                 Button("Ask Brisa…", action: beginReview)
-                if let set = viewModel.studioGuide {
-                    Button("Show Studio DNA") { NSWorkspace.shared.activateFileViewerSelecting([set.directory.appendingPathComponent("dna.json")]) }
+                if evidenceGuide != nil {
+                    Button("Show Studio DNA", action: beginEvidence)
                 }
                 Divider()
                 #endif
@@ -1746,11 +1781,25 @@ struct ContentView: View {
                     .onAppear { tab.reviewOpen = true }
                     .onDisappear { tab.reviewOpen = false }
             }
-            .onChange(of: viewModel.loadedURL) { _ in reviewAnchor = nil; reviewNote = "" }
+            .onChange(of: viewModel.loadedURL) { _ in
+                reviewAnchor = nil
+                reviewNote = ""
+                evidenceRoute = nil
+            }
+            .onChange(of: tabStore.selectedID) { _ in evidenceRoute = nil }
+            .onChange(of: displayedMidi) { _ in evidenceRoute = nil }
+            .onChange(of: viewModel.studioGuide) { _ in evidenceRoute = nil }
             #endif
             .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
             Divider().frame(height: 12)
             loopTools
+                #if MOCA_LIVE_DEV
+                .popover(item: $evidenceRoute, arrowEdge: .bottom) { route in
+                    StudioEvidenceView(set: route.set, source: route.source) { seconds in
+                        selectEvidence(seconds, route: route)
+                    }
+                }
+                #endif
             Divider().frame(height: 12)
             Button { viewport.pan(-0.75) } label: { Image(systemName: "chevron.left") }
                 .disabled(viewport.start <= 0).help("Previous page")
@@ -1986,7 +2035,7 @@ struct ContentView: View {
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
         #if MOCA_LIVE_DEV
-        if reviewAnchor != nil { return false }
+        if reviewAnchor != nil || evidenceRoute != nil { return false }
         #endif
         // Numeric tempo entry must never trigger mute, delete-cue or seek shortcuts.
         if event.window?.firstResponder is NSTextView { return false }
