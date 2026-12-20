@@ -37,6 +37,60 @@ final class PairAuditionTests: XCTestCase {
         }
     }
 
+    #if MOCA_LIVE_DEV
+    @MainActor
+    func testEvidenceWindowClippedAtTrackEndStaysOnClockAcrossMidiSwitches() throws {
+        let duration = 3.3
+        let window = try XCTUnwrap(StudioEvidenceRoute.window(at: 3.05, duration: duration,
+                                                              grid: nil, bpm: 400))
+        let seconds = try XCTUnwrap(StudioEvidenceRoute.loopSeconds(for: window, duration: duration))
+        let lower = Int64((seconds.lowerBound * rate).rounded())
+        let upper = Int64((seconds.upperBound * rate).rounded())
+        XCTAssertEqual(lower, Int64((1.2 * rate).rounded()))
+        XCTAssertEqual(upper, Int64((duration * rate).rounded()))
+        let length = Int(upper - lower)
+        let firstMarker = 3584
+        let lastMarker = length - 512
+
+        // Mark just outside each bound too, so a shifted or extended loop cannot pass.
+        let impulses = [Int(lower) - 1, Int(lower) + firstMarker,
+                        Int(lower) + lastMarker, Int(upper)]
+        try withPlayer(offset: 17, impulses: impulses, frames: Int(upper) + 32) { player, engine, _ in
+            let lanes = [StemLane(kind: .bass, peaks: [1], rmsDb: -10)]
+            player.scheduleLoopSegment((upper - 4096)..<upper, at: 0, sourceRate: rate)
+            for turn in 0..<3 {
+                player.scheduleLoopSegment(lower..<upper, at: Int64(4096 + turn * length), sourceRate: rate)
+            }
+            player.apply(lanes, audible: true, proposed: false)
+            player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: rate))
+            try assertImpulse(engine, at: 3584, channel: 0, gain: 0.5)
+
+            let out = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat,
+                                                    frameCapacity: 4096))
+            for (selection, channel, gain) in [(true, 1, Float(0.5)), (false, 0, Float(0.5))] {
+                player.apply(lanes, audible: true, proposed: selection)
+                var hits = [[Int](), [Int]()]
+                var elapsed = 0
+                while elapsed < length {
+                    let count = min(4096, length - elapsed)
+                    XCTAssertEqual(try engine.renderOffline(AVAudioFrameCount(count), to: out), .success)
+                    for c in 0..<2 {
+                        for frame in 0..<count where abs(out.floatChannelData![c][frame]) > 0.06 {
+                            hits[c].append(elapsed + frame)
+                            if c == channel {
+                                XCTAssertEqual(out.floatChannelData![c][frame], gain, accuracy: 0.001)
+                            }
+                        }
+                    }
+                    elapsed += count
+                }
+                XCTAssertEqual(hits[channel], [firstMarker, lastMarker])
+                XCTAssertEqual(hits[1 - channel], [])
+            }
+        }
+    }
+    #endif
+
     @MainActor
     func testPairKeepsItsLoopClockWhileReturningToStemMix() throws {
         for offset in [-17, 17] {
@@ -262,11 +316,11 @@ final class PairAuditionTests: XCTestCase {
     @MainActor
     private func withPlayer(offset: Int, impulses: [Int],
                             sourceRate: Double? = nil, markerWidth: Int = 1, includePair: Bool = true,
+                            frames: Int = 16_384,
                             body: (StemPlayer, AVAudioEngine, MidiPreviewPair) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let frames = 16_384
         let sourceRate = sourceRate ?? rate
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sourceRate, channels: 2))
 

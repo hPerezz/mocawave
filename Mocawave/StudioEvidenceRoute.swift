@@ -46,6 +46,15 @@ struct StudioEvidenceRoute: Identifiable, Equatable {
         return (start / duration)..<(end / duration)
     }
 
+    static func loopSeconds(for range: Range<Double>, duration: Double) -> Range<Double>? {
+        guard duration.isFinite, duration > 0,
+              range.lowerBound >= 0, range.upperBound <= 1 else { return nil }
+        let start = range.lowerBound * duration
+        let end = range.upperBound * duration
+        guard end - start >= 0.25 else { return nil }
+        return start..<end
+    }
+
     static func reveal(_ range: Range<Double>, viewport: inout StemViewport) {
         let length = range.upperBound - range.lowerBound
         let center = (range.lowerBound + range.upperBound) / 2

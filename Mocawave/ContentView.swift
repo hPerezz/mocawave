@@ -1696,12 +1696,16 @@ struct ContentView: View {
         evidenceRoute = StudioEvidenceRoute(source: source, set: set, tabID: tab.id)
     }
 
-    private func selectEvidence(_ seconds: Double, route: StudioEvidenceRoute) {
+    private func selectEvidence(_ seconds: Double, loop: Bool, route: StudioEvidenceRoute) {
         guard evidenceRoute == route,
               route.matches(source: viewModel.loadedURL, set: evidenceGuide, tabID: tabStore.selectedID),
               MidiClient.validStudioManifest(route.set.manifest, source: route.source),
               let range = StudioEvidenceRoute.window(at: seconds, duration: viewModel.duration,
                                                       grid: viewModel.beatGrid, bpm: route.set.manifest.bpm) else { return }
+        if loop {
+            guard let loopRange = StudioEvidenceRoute.loopSeconds(for: range, duration: viewModel.duration) else { return }
+            viewModel.setStudioLoop(loopRange)
+        }
         selection = range
         StudioEvidenceRoute.reveal(range, viewport: &viewport)
         evidenceRoute = nil
@@ -1795,8 +1799,8 @@ struct ContentView: View {
             loopTools
                 #if MOCA_LIVE_DEV
                 .popover(item: $evidenceRoute, arrowEdge: .bottom) { route in
-                    StudioEvidenceView(set: route.set, source: route.source) { seconds in
-                        selectEvidence(seconds, route: route)
+                    StudioEvidenceView(set: route.set, source: route.source) { seconds, loop in
+                        selectEvidence(seconds, loop: loop, route: route)
                     }
                 }
                 #endif

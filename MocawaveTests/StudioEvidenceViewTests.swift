@@ -34,7 +34,7 @@ final class StudioEvidenceViewTests: XCTestCase {
                                                         "Grade fixa desde o início do stem. BPM e primeiro tempo precisam de escuta."],
                                       coincidences: coincidences)
         let view = StudioEvidenceContent(evidence: evidence,
-                                         onSelect: { _ in XCTFail("Unexpected selection") },
+                                         onSelect: { _, _ in XCTFail("Unexpected selection") },
                                          onReveal: { XCTFail("Unexpected Finder reveal") }, coincidenceIndex: 1)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
             .padding(8)
@@ -48,7 +48,7 @@ final class StudioEvidenceViewTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("moca54-evidence-popover.png")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("moca55-evidence-popover.png")
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
         print("EVIDENCE-SHOT", url.path)
     }

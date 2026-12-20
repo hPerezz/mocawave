@@ -5,7 +5,7 @@ import SwiftUI
 struct StudioEvidenceView: View {
     let set: MidiSet
     let source: URL
-    let onSelect: (Double) -> Void
+    let onSelect: (Double, Bool) -> Void
 
     private struct Context: Equatable {
         let set: MidiSet
@@ -74,7 +74,7 @@ struct StudioEvidenceView: View {
 
 struct StudioEvidenceContent: View {
     let evidence: StudioEvidence
-    let onSelect: (Double) -> Void
+    let onSelect: (Double, Bool) -> Void
     let onReveal: () -> Void
     @State var coincidenceIndex = 0
 
@@ -96,7 +96,7 @@ struct StudioEvidenceContent: View {
                 VStack(spacing: 0) {
                     ForEach(evidence.rows, id: \.id) { summary in
                         let row = summary.id == "groove" ? selectedCoincidence ?? summary : summary
-                        HStack(alignment: .center, spacing: 10) {
+                        HStack(alignment: .center, spacing: 6) {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(color(row.id))
                                 .frame(width: 3, height: 30)
@@ -109,15 +109,24 @@ struct StudioEvidenceContent: View {
                                 }
                             }
                             Spacer(minLength: 8)
-                            Button { onSelect(row.seconds) } label: {
+                            Button { onSelect(row.seconds, false) } label: {
                                 Label(timestamp(row.seconds, milliseconds: true), systemImage: "location.magnifyingglass")
                                     .font(.caption.monospacedDigit().weight(.medium))
                                     .padding(.horizontal, 8).padding(.vertical, 5)
                                     .background(Color.white.opacity(0.09), in: Capsule())
                             }
                             .buttonStyle(.plain)
-                            .help("Select 4 bars")
+                            .help("Select up to 4 bars without seeking")
                             .accessibilityLabel("Select \(row.title) at \(timestamp(row.seconds, milliseconds: true))")
+                            Button { onSelect(row.seconds, true) } label: {
+                                Image(systemName: "repeat")
+                                    .font(.caption.weight(.medium))
+                                    .padding(6)
+                                    .background(Color.white.opacity(0.09), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Set loop and seek to start (up to 4 bars)")
+                            .accessibilityLabel("Loop \(row.title) at \(timestamp(row.seconds, milliseconds: true))")
                         }
                         .padding(10)
                         if row.id != evidence.rows.last?.id { Divider().padding(.horizontal, 10) }
