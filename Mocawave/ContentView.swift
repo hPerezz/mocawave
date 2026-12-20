@@ -835,7 +835,7 @@ struct ContentView: View {
     @State private var openDrawers: Set<InspectorDrawer> = []
     @ObservedObject private var tabStore: TabStore
     private var showTabs: Bool { tabStore.tabs.count > 1 }
-    private enum Adjustment { case key, tempo, speed, details }
+    private enum Adjustment { case key, tempo, speed }
     @State private var adjustment: Adjustment?
     /// Applied stems panel height: follows the content (state, collapsed lanes) a beat later, together with
     /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
@@ -1025,6 +1025,7 @@ struct ContentView: View {
                     .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             }
         }
+        .contextMenu { waveformOptions }
         .padding(.horizontal, 10)
         .padding(.vertical, 20)
     }
@@ -1183,95 +1184,88 @@ struct ContentView: View {
         return (title.isEmpty ? filename : title, artist.isEmpty ? format : artist)
     }
 
+    @ViewBuilder
     private var trackButton: some View {
-        let identity = trackIdentity
-        return Button {
-            if viewModel.loadedURL == nil { requestAudioImport() } else { toggleAdjustment(.details) }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(identity.title)
-                    .font(.system(size: 19, weight: .semibold))
-                    .minimumScaleFactor(0.82)
-                    .truncationMode(.tail)
-                HStack(spacing: 7) {
-                    Text(viewModel.errorMessage ?? identity.artist)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
-                }
-            }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        if viewModel.loadedURL == nil {
+            Button(action: requestAudioImport) { trackIdentityLabel }
+                .buttonStyle(.plain)
+                .help(viewModel.errorMessage ?? "Open audio")
+        } else {
+            trackIdentityLabel.help(viewModel.errorMessage ?? viewModel.fileName)
         }
-        .buttonStyle(.plain)
-        .help(viewModel.errorMessage ?? (viewModel.loadedURL == nil ? "Open audio" : "\(viewModel.fileName) · Track details and options"))
-        .accessibilityHint("Open track details and options")
-        .popover(isPresented: adjustmentBinding(.details), arrowEdge: .bottom) { trackOptions }
     }
 
+    private var trackIdentityLabel: some View {
+        let identity = trackIdentity
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(identity.title)
+                .font(.system(size: 19, weight: .semibold))
+                .minimumScaleFactor(0.82)
+                .truncationMode(.tail)
+            HStack(spacing: 7) {
+                Text(viewModel.errorMessage ?? identity.artist)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
     private var animatedCup: some View {
+        if viewModel.loadedURL == nil {
+            Button(action: requestAudioImport) { cupArtwork }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open audio")
+        } else {
+            cupArtwork.accessibilityHidden(true)
+        }
+    }
+
+    private var cupArtwork: some View {
         let expression = viewModel.isDropMoment ? 1 : viewModel.faceExpression
         let cupHeight = VolumeFaceView.preferredHeight * 1.6
-        return Button {
-            if viewModel.loadedURL == nil { requestAudioImport() } else { toggleAdjustment(.details) }
-        } label: {
-            ZStack(alignment: .bottom) {
-                if viewModel.duration > 0 && !MocaMotion.reduceMotion {
-                    CoffeeSteamView(expression: expression, isDisabled: false, cupHeight: cupHeight,
-                                    style: viewModel.isDropMoment ? .co2 : (viewModel.isPlaying ? .steam : .sleep))
-                        .frame(height: 78)
-                }
-                VolumeFaceView(expression: expression, isDisabled: false,
-                               isSleeping: viewModel.duration > 0 && !viewModel.isPlaying,
-                               isAngry: viewModel.duration == 0, isDropping: viewModel.isDropMoment)
-                    .frame(height: cupHeight)
-                    .animation(MocaMotion.reduceMotion ? nil : .easeOut(duration: viewModel.isDropMoment ? 0.12 : 0.4),
-                               value: viewModel.isDropMoment)
+        return ZStack(alignment: .bottom) {
+            if viewModel.duration > 0 && !MocaMotion.reduceMotion {
+                CoffeeSteamView(expression: expression, isDisabled: false, cupHeight: cupHeight,
+                                style: viewModel.isDropMoment ? .co2 : (viewModel.isPlaying ? .steam : .sleep))
+                    .frame(height: 78)
             }
-            .frame(width: VolumeFaceView.preferredWidth * 1.6, height: 78, alignment: .bottom)
-            .contentShape(Rectangle())
+            VolumeFaceView(expression: expression, isDisabled: false,
+                           isSleeping: viewModel.duration > 0 && !viewModel.isPlaying,
+                           isAngry: viewModel.duration == 0, isDropping: viewModel.isDropMoment)
+                .frame(height: cupHeight)
+                .animation(MocaMotion.reduceMotion ? nil : .easeOut(duration: viewModel.isDropMoment ? 0.12 : 0.4),
+                           value: viewModel.isDropMoment)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Track details and options")
+        .frame(width: VolumeFaceView.preferredWidth * 1.6, height: 78, alignment: .bottom)
+        .contentShape(Rectangle())
     }
 
-    private var trackOptions: some View {
-        VStack(alignment: .leading, spacing: MocaSpace.m) {
-            Text(viewModel.fileName).font(.headline).lineLimit(1).truncationMode(.middle)
-            if let message = viewModel.errorMessage { Text(message).font(.caption).textSelection(.enabled) }
-            if case .ready(let info) = viewModel.trackInfo, !info.localSources.isEmpty {
-                SourceList(info: info, sources: info.localSources)
+    @ViewBuilder
+    private var waveformOptions: some View {
+        if viewModel.loadedURL != nil {
+            Toggle("RGB waveform", isOn: Binding(get: { viewModel.showColoredWaveform },
+                                                 set: { _ in viewModel.toggleColoredWaveform() }))
+            Toggle("Spectrogram", isOn: Binding(get: { viewModel.showSpectrogram },
+                                                set: { _ in viewModel.toggleSpectrogram() }))
+            if FeatureFlags.freqAnalyzer {
+                Button(viewModel.analyzerTargets == [.mix] ? "Close spectrum" : "Mix spectrum") {
+                    adjustment = nil
+                    toggleStemsAnalyzer(.mix, adding: false)
+                }
             }
             Divider()
-            HStack {
-                Toggle("RGB waveform", isOn: Binding(get: { viewModel.showColoredWaveform },
-                                                     set: { _ in viewModel.toggleColoredWaveform() }))
-                Toggle("Spectrogram", isOn: Binding(get: { viewModel.showSpectrogram },
-                                                    set: { _ in viewModel.toggleSpectrogram() }))
-                Spacer()
-                if FeatureFlags.freqAnalyzer {
-                    Button(viewModel.analyzerTargets == [.mix] ? "Close spectrum" : "Mix spectrum") {
-                        adjustment = nil
-                        toggleStemsAnalyzer(.mix, adding: false)
-                    }
-                }
-            }
-            HStack {
-                Button("Previous marker") { viewModel.jumpToCue(forward: false) }
-                    .disabled(!viewModel.cues.contains { $0.time < viewModel.currentTime - 0.6 })
-                Button("Next marker") { viewModel.jumpToCue(forward: true) }
-                    .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
-                if let grid = viewModel.beatGrid {
-                    Text("Bar \(grid.displayBar(at: viewModel.currentTime))").monospacedDigit()
-                }
-                Spacer()
+            Button("Previous marker") { viewModel.jumpToCue(forward: false) }
+                .disabled(!viewModel.cues.contains { $0.time < viewModel.currentTime - 0.6 })
+            Button("Next marker") { viewModel.jumpToCue(forward: true) }
+                .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
+            if let grid = viewModel.beatGrid {
+                Text("Bar \(grid.displayBar(at: viewModel.currentTime))")
             }
         }
-        .controlSize(.small)
-        .padding(MocaSpace.l)
-        .frame(width: 486)
-        .background(MocaTheme.transportGradient.ignoresSafeArea())
-        .preferredColorScheme(.dark)
     }
 
     private var playbackButton: some View {
@@ -1364,6 +1358,7 @@ struct ContentView: View {
                 TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),
                             onRetry: { viewModel.retryTrackInfo() },
                             engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
+                    .id(viewModel.loadedURL)
             }
                 .padding(.horizontal, 24)
                 .frame(height: Self.footerHeight)

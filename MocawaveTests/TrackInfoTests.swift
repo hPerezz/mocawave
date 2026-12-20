@@ -49,6 +49,26 @@ final class TrackInfoTests: XCTestCase {
         XCTAssertNotNil(info.sources.first?.styles?.first)
     }
 
+    func testLocalAnalysisDisplaysDetailRowsAndKeepsStoreSourcesSeparate() {
+        guard case .ready(let info) = TrackInfoClient.shared.decode(Data(Self.distain.utf8)),
+              let audio = info.localSources.first(where: { $0.kind == "audio" }),
+              let tag = info.localSources.first(where: { $0.kind == "tag" }) else {
+            return XCTFail("Expected local audio analysis and file tags")
+        }
+        let analysis = SourceDropdown(source: audio, beatportURL: nil,
+                                      agrees: info.labels.style?.agree.contains(audio.name) ?? false)
+        let localRows = Dictionary(uniqueKeysWithValues: analysis.rows)
+        XCTAssertEqual(localRows["Genre"], "Downtempo & Warmup")
+        XCTAssertEqual(localRows["Energy"], "E4")
+        XCTAssertEqual(localRows["LUFS"], "-10.8")
+        XCTAssertEqual(localRows["Groove"], "4x4")
+        XCTAssertEqual(localRows["Model"], "Deep House 21%, Ambient 16%, House 14%")
+        XCTAssertTrue(analysis.agrees)
+        XCTAssertEqual(SourceDropdown(source: tag, beatportURL: nil, agrees: false).rows.first?.1,
+                       "Электронная музыка")
+        XCTAssertEqual(info.storeSources.map(\.name), ["Beatport", "Apple Music", "Deezer"])
+    }
+
     func testQueuedAndErrorEnvelopes() {
         let client = TrackInfoClient.shared
         XCTAssertEqual(client.decode(Data(#"{"status":"queued","position":3}"#.utf8)), .queued(position: 3))

@@ -8,6 +8,7 @@ struct TrackInfoFooter: View {
     let onRetry: () -> Void
     var engine: EngineStartState = .idle
     var onStartEngine: () -> Void = {}
+    @State private var analysisOpen = false
 
     var body: some View {
         HStack(spacing: MocaSpace.s) {
@@ -49,15 +50,31 @@ struct TrackInfoFooter: View {
         }
         .frame(height: 18)
         .animation(MocaMotion.state, value: state)
+        .onChange(of: state) { newState in
+            if case .ready = newState { return }
+            analysisOpen = false
+        }
     }
 
     @ViewBuilder
     private func ready(_ info: TrackInfo) -> some View {
-        HStack(spacing: MocaSpace.m) {
-            item("tag", genre(info), help: "genre · \(info.labels.genre?.source ?? "consensus")", emphasis: true)
-            if let energy = info.labels.energy, case .number(let e) = energy.value {
-                EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
+        Button { analysisOpen.toggle() } label: {
+            HStack(spacing: MocaSpace.m) {
+                item("tag", genre(info), help: "genre · \(info.labels.genre?.source ?? "consensus")", emphasis: true)
+                if let energy = info.labels.energy, case .number(let e) = energy.value {
+                    EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
+                }
             }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(info.localSources.isEmpty)
+        .help("Open local analysis")
+        .accessibilityHint("Open local analysis")
+        .popover(isPresented: $analysisOpen, arrowEdge: .top) {
+            LocalAnalysisDetails(info: info)
+                .frame(width: 260)
+                .padding(8)
         }
     }
 
@@ -240,7 +257,28 @@ struct SourceList: View {
     }
 }
 
-private struct SourceDropdown: View {
+/// Local analysis is shown immediately, with the file metadata available in the same popover.
+struct LocalAnalysisDetails: View {
+    let info: TrackInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(info.localSources) { source in
+                HStack(spacing: 8) {
+                    SourceIcon(source: source)
+                    Text(source.name).font(.system(size: 12, weight: .medium))
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 27)
+                SourceDropdown(source: source, beatportURL: nil,
+                               agrees: info.labels.style?.agree.contains(source.name) ?? false)
+                if source.id != info.localSources.last?.id { Divider() }
+            }
+        }
+    }
+}
+
+struct SourceDropdown: View {
     let source: TrackInfo.Source
     let beatportURL: URL?
     let agrees: Bool
@@ -274,7 +312,7 @@ private struct SourceDropdown: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var rows: [(String, String)] {
+    var rows: [(String, String)] {
         var out: [(String, String)] = []
         func add(_ title: String, _ value: String?) { if let v = value, !v.isEmpty { out.append((title, v)) } }
         add("Genre", source.genre)
