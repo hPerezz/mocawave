@@ -27,6 +27,7 @@ struct StudioEvidenceView: View {
                 switch result {
                 case .ready(let evidence):
                     StudioEvidenceContent(evidence: evidence, onSelect: onSelect, onReveal: reveal)
+                        .id(context.source.path + "|" + context.set.directory.path)
                 case .failed:
                     VStack(alignment: .leading, spacing: 0) {
                         status("Evidence unavailable", message: "The guide could not be verified or read. Check the exported DNA and regenerate the guide if needed.", icon: "exclamationmark.circle")
@@ -75,6 +76,7 @@ struct StudioEvidenceContent: View {
     let evidence: StudioEvidence
     let onSelect: (Double) -> Void
     let onReveal: () -> Void
+    @State var coincidenceIndex = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -92,7 +94,8 @@ struct StudioEvidenceContent: View {
                     .padding(.vertical, 8)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(evidence.rows, id: \.id) { row in
+                    ForEach(evidence.rows, id: \.id) { summary in
+                        let row = summary.id == "groove" ? selectedCoincidence ?? summary : summary
                         HStack(alignment: .center, spacing: 10) {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(color(row.id))
@@ -101,6 +104,9 @@ struct StudioEvidenceContent: View {
                                 Text(row.title).font(.subheadline.weight(.semibold)).foregroundStyle(color(row.id))
                                 Text(row.detail).font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                if row.id == "groove", !evidence.coincidences.isEmpty {
+                                    coincidenceNavigation
+                                }
                             }
                             Spacer(minLength: 8)
                             Button { onSelect(row.seconds) } label: {
@@ -138,6 +144,46 @@ struct StudioEvidenceContent: View {
         }
         .frame(width: 350, alignment: .leading)
         .padding(16)
+    }
+
+    private var selectedCoincidence: StudioEvidence.Row? {
+        guard !evidence.coincidences.isEmpty else { return nil }
+        return evidence.coincidences[clampedCoincidenceIndex]
+    }
+
+    private var clampedCoincidenceIndex: Int {
+        Self.navigationIndex(from: coincidenceIndex, delta: 0, count: evidence.coincidences.count)
+    }
+
+    static func navigationIndex(from index: Int, delta: Int, count: Int) -> Int {
+        min(max(0, index + delta), max(0, count - 1))
+    }
+
+    private var navigationStep: Int {
+        NSEvent.modifierFlags.contains(.option) ? 10 : 1
+    }
+
+    private var coincidenceNavigation: some View {
+        HStack(spacing: 8) {
+            Button { coincidenceIndex = Self.navigationIndex(from: clampedCoincidenceIndex, delta: -navigationStep, count: evidence.coincidences.count) } label: {
+                Image(systemName: "chevron.left")
+            }
+            .disabled(clampedCoincidenceIndex == 0)
+            .accessibilityLabel("Previous bass / kick coincidence")
+            .help("Previous coincidence (Option-click skips 10)")
+            Text("\(clampedCoincidenceIndex + 1) / \(evidence.coincidences.count)")
+                .monospacedDigit()
+                .accessibilityLabel("Coincidence \(clampedCoincidenceIndex + 1) of \(evidence.coincidences.count)")
+            Button { coincidenceIndex = Self.navigationIndex(from: clampedCoincidenceIndex, delta: navigationStep, count: evidence.coincidences.count) } label: {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(clampedCoincidenceIndex == evidence.coincidences.count - 1)
+            .accessibilityLabel("Next bass / kick coincidence")
+            .help("Next coincidence (Option-click skips 10)")
+        }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 
     private func color(_ id: String) -> Color {

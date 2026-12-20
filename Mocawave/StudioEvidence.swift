@@ -6,6 +6,7 @@ nonisolated struct StudioEvidence: Sendable {
     let duration: Double
     let rows: [Row]
     let uncertainty: [String]
+    var coincidences: [Row] = []
 
     nonisolated struct Row: Identifiable, Sendable {
         let id: String
@@ -93,8 +94,7 @@ nonisolated struct StudioEvidence: Sendable {
         }
 
         let kicks = drums.filter { $0.note == 36 }
-        var coincidentCount = 0
-        var firstCoincidence: (seconds: Double, offset: Double)?
+        var matches: [(seconds: Double, offset: Double)] = []
         if !kicks.isEmpty {
             var kickIndex = 0
             for event in bass {
@@ -104,17 +104,23 @@ nonisolated struct StudioEvidence: Sendable {
                 }
                 let offset = event.start - kicks[kickIndex].start
                 if abs(offset) < 0.040 {
-                    coincidentCount += 1
-                    if firstCoincidence == nil {
-                        firstCoincidence = (event.start, offset)
-                    }
+                    matches.append((event.start, offset))
                 }
             }
         }
 
         guard (drumPart.gm?["36"] ?? 0) == kicks.count,
-              bassPart.near_kick_40ms == coincidentCount else {
+              bassPart.near_kick_40ms == matches.count else {
             throw InvalidGuide.inconsistentEvidence
+        }
+
+        let coincidences = matches.map { match in
+            let direction = match.offset < 0 ? "earlier" : "later"
+            let timing = match.offset == 0 ? "at the nearest kick" :
+                String(format: "%.1f ms %@ than nearest kick", abs(match.offset * 1000), direction)
+            return Row(id: "groove", title: "Bass / kick coincidence",
+                       detail: "Bass \(timing) · \(matches.count) of \(bass.count) bass notes within 40 ms of a kick",
+                       seconds: match.seconds)
         }
 
         var rows: [Row] = []
@@ -133,13 +139,9 @@ nonisolated struct StudioEvidence: Sendable {
             rows.append(Row(id: "bass", title: "First bass note",
                             detail: "\(reported) ms median note duration", seconds: first.start))
         }
-        if let first = firstCoincidence {
-            let direction = first.offset < 0 ? "earlier" : "later"
-            let timing = first.offset == 0 ? "at the nearest kick" :
-                String(format: "%.1f ms %@ than nearest kick", abs(first.offset * 1000), direction)
-            rows.append(Row(id: "groove", title: "First bass / kick coincidence",
-                            detail: "Bass \(timing) · \(coincidentCount) of \(bass.count) bass notes within 40 ms of a kick",
-                            seconds: first.seconds))
+        if let first = coincidences.first {
+            rows.append(Row(id: first.id, title: "First bass / kick coincidence",
+                            detail: first.detail, seconds: first.seconds))
         }
         if let first = vocals.first {
             guard let pitched = voicePart.pitched_pct, pitched.isFinite, (0...100).contains(pitched) else {
@@ -149,7 +151,7 @@ nonisolated struct StudioEvidence: Sendable {
                             detail: String(format: "%.1f%% pitched", pitched), seconds: first.start))
         }
         return StudioEvidence(bpm: dna.bpm, duration: dna.duration, rows: rows,
-                              uncertainty: dna.uncertainty)
+                              uncertainty: dna.uncertainty, coincidences: coincidences)
     }
 }
 #endif
