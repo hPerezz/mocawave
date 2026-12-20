@@ -1331,7 +1331,7 @@ struct ContentView: View {
         if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
             HStack(spacing: 14) {
                 #if MOCA_LIVE_DEV
-                AlbumDNAButton()
+                AlbumDNAButton(shown: $tabStore.showingAlbumDNA)
                 Divider().frame(height: 12)
                 #endif
                 TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),

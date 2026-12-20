@@ -38,16 +38,19 @@ final class TabStore: ObservableObject {
 
     @Published private(set) var tabs: [PlayerTab]
     @Published var selectedID: UUID
+    #if MOCA_LIVE_DEV
+    @Published var showingAlbumDNA = false
+    #endif
     private var watchers: [UUID: AnyCancellable] = [:]
 
     static let supportedContentTypes = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
         .compactMap { UTType(filenameExtension: $0) }
 
-    init() {
-        let first = PlayerTab()
-        tabs = [first]
+    init(initialTabs: [PlayerTab] = []) {
+        let first = initialTabs.first ?? PlayerTab()
+        tabs = initialTabs.isEmpty ? [first] : initialTabs
         selectedID = first.id
-        watch(first)
+        tabs.forEach(watch)
     }
 
     var selected: PlayerTab { tabs.first { $0.id == selectedID } ?? tabs[0] }
@@ -177,8 +180,16 @@ struct MocawaveRootView: View {
     @ObservedObject var store: TabStore
 
     var body: some View {
-        ContentView(tab: store.selected)
-            .id(store.selectedID)
+        ZStack(alignment: .bottomLeading) {
+            ContentView(tab: store.selected)
+                .id(store.selectedID)
+            #if MOCA_LIVE_DEV
+            // Keep the DNA presenter outside the selected tab's identity.
+            AlbumDNAPresenter(tabs: store)
+                .frame(width: 1, height: 1)
+                .padding(.leading, 46).padding(.bottom, 29)
+            #endif
+        }
         .configureWindow { window in
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true

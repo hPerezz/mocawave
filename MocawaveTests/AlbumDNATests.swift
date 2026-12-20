@@ -1,6 +1,7 @@
 #if MOCA_LIVE_DEV
 import SwiftUI
 import XCTest
+import AVFoundation
 @testable import Mocawave
 final class AlbumDNATests: XCTestCase {
     @MainActor func shot<V: View>(_ view: V, _ name: String) throws {
@@ -33,6 +34,52 @@ final class AlbumDNATests: XCTestCase {
             }
         }
         try shot(AlbumDNAView(index: index) { _,_,_ in XCTFail("Unrequested playback") }, "album-dna-41")
+    }
+
+    @MainActor func testComparisonSurvivesTabSelection() async {
+        let first = PlayerTab()
+        let second = PlayerTab()
+        let store = TabStore(initialTabs: [first, second])
+        store.showingAlbumDNA = true
+        XCTAssertNotEqual(first.id, second.id)
+        for index in [0, 1, 0] {
+            store.select(index: index)
+            XCTAssertEqual(store.selected.id, index == 0 ? first.id : second.id)
+            XCTAssertTrue(store.showingAlbumDNA)
+        }
+    }
+
+    func testLoopBounds() {
+        XCTAssertNil(AlbumDNAIndex.loop(start: 1, end: 3, reference: 20, decoded: 21))
+        XCTAssertNil(AlbumDNAIndex.loop(start: 1, end: .nan, reference: 20, decoded: 20))
+        XCTAssertNil(AlbumDNAIndex.loop(start: 19.8, end: 20, reference: 20, decoded: 20))
+        XCTAssertEqual(AlbumDNAIndex.loop(start: 8, end: 20, reference: 20, decoded: 19.98), 8..<19.98)
+    }
+
+    func testAlbumPassagesDecodeOffline() throws {
+        let music = StemExport.root.deletingLastPathComponent().deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: music.appendingPathComponent("Mocawave/DNA/rufus-surrender/browser-1.5.json").path)
+        else { throw XCTSkip("No local pilot") }
+        let index = try AlbumDNAIndex.readLocal()
+        var total = 0
+        for track in index.tracks {
+            let source = try XCTUnwrap(track.source)
+            let url = try XCTUnwrap(AlbumDNAIndex.audioURL(source, under: music))
+            let audio = try AVAudioFile(forReading: url)
+            let rate = audio.processingFormat.sampleRate
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 1024))
+            for passage in track.passages {
+                let range = try XCTUnwrap(AlbumDNAIndex.loop(start: passage.start, end: passage.end,
+                    reference: track.duration, decoded: Double(audio.length)/rate), track.title)
+                for t in [range.lowerBound, range.upperBound - 0.1] {
+                    audio.framePosition = Int64((t * rate).rounded())
+                    try audio.read(into: buffer, frameCount: 1024)
+                    XCTAssertEqual(buffer.frameLength, 1024, track.title)
+                }
+                total += 1
+            }
+        }
+        XCTAssertEqual(total, 23)
     }
 
     func testNoExternalOrMissingAudio() throws {

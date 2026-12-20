@@ -13,6 +13,13 @@ extension AlbumDNAIndex {
         return index
     }
 
+    static func loop(start: Double, end: Double, reference: Double, decoded: Double) -> Range<Double>? {
+        guard start.isFinite, end.isFinite, reference.isFinite, decoded.isFinite,
+              start >= 0, end <= reference, abs(decoded - reference) < 0.5,
+              min(decoded, end) - start >= 0.25 else { return nil }
+        return start..<min(decoded, end)
+    }
+
     static func audioURL(_ source: String, under music: URL) -> URL? {
         let url = URL(fileURLWithPath: source).standardizedFileURL.resolvingSymlinksInPath()
         guard source.hasPrefix("/"), url.path.hasPrefix(music.resolvingSymlinksInPath().path + "/"),
@@ -23,34 +30,48 @@ extension AlbumDNAIndex {
 }
 
 struct AlbumDNAButton: View {
-    @State private var shown = false
-    @State private var index: AlbumDNAIndex?
-    @State private var failure = false
+    @Binding var shown: Bool
 
     var body: some View {
-        Button {
-            index = try? AlbumDNAIndex.readLocal()
-            shown = true
-        } label: {
+        Button { shown = true } label: {
             Label("DNA", systemImage: "waveform.path.ecg").font(.system(size: 11, weight: .semibold))
         }
         .buttonStyle(.plain).foregroundColor(MocaTheme.Stem.bass)
         .help("Compare tracks on Surrender and loop eight bars")
-        .popover(isPresented: $shown, arrowEdge: .top) {
+    }
+}
+
+struct AlbumDNAPresenter: View {
+    @ObservedObject var tabs: TabStore
+
+    var body: some View {
+        Color.clear.popover(isPresented: $tabs.showingAlbumDNA, arrowEdge: .top) {
+            AlbumDNAComparison(tabs: tabs)
+        }
+    }
+}
+
+private struct AlbumDNAComparison: View {
+    @ObservedObject var tabs: TabStore
+    @State private var index: AlbumDNAIndex?
+    @State private var failure = false
+
+    var body: some View {
+        Group {
             if let index {
-                AlbumDNAView(index: index, onSelect: play)
+                AlbumDNAView(index: index, player: tabs.selected.viewModel, onSelect: play)
             } else {
                 Text("Surrender DNA is unavailable. Check the local index in Music/Mocawave/DNA.")
                     .frame(width: 260).padding()
             }
         }
+        .onAppear { index = try? AlbumDNAIndex.readLocal() }
         .alert("Could not open this passage", isPresented: $failure) {
             Button("OK", role: .cancel) {}
         } message: { Text("Check the original track in Music and the length of the selection.") }
     }
 
     private func play(_ id: String, _ start: Double, _ end: Double) {
-        shown = false
         let music = StemExport.root.deletingLastPathComponent().deletingLastPathComponent()
         guard let track = index?.tracks.first(where: { $0.id == id }),
               let source = track.source, let url = AlbumDNAIndex.audioURL(source, under: music),
@@ -58,13 +79,13 @@ struct AlbumDNAButton: View {
             failure = true
             return
         }
-        let tabs = TabStore.shared
         tabs.open(url, autoplay: false)
         let player = tabs.selected.viewModel
         guard player.loadedURL?.standardizedFileURL == url.standardizedFileURL,
-              !player.isPreparingAudio, abs(player.duration - track.duration) < 0.5,
-              player.duration > start else { player.errorMessage = "Track unavailable or duration changed."; return }
-        player.setStudioLoop(start..<min(player.duration, end))
+              !player.isPreparingAudio,
+              let range = AlbumDNAIndex.loop(start: start, end: end, reference: track.duration,
+                                             decoded: player.duration) else { failure = true; return }
+        player.setStudioLoop(range)
         if !player.isPlaying { player.play() }
     }
 }

@@ -23,13 +23,15 @@ struct AlbumDNAIndex: Decodable {
 struct AlbumDNAView: View {
     private typealias Track = AlbumDNAIndex.Track
     private let index: AlbumDNAIndex
+    private let player: AudioPlayerViewModel?
     private let onSelect: (String, Double, Double) -> Void
     @AppStorage("dna.surrender.left") private var leftID = "01"
     @AppStorage("dna.surrender.right") private var rightID = "07"
     @Environment(\.dismiss) private var dismiss
 
-    init(index: AlbumDNAIndex, onSelect: @escaping (String, Double, Double) -> Void) {
+    init(index: AlbumDNAIndex, player: AudioPlayerViewModel? = nil, onSelect: @escaping (String, Double, Double) -> Void) {
         self.index = index
+        self.player = player
         self.onSelect = onSelect
     }
 
@@ -40,6 +42,7 @@ struct AlbumDNAView: View {
                 Text("Album DNA").font(.headline)
                 Text("·  Surrender   /   \(index.tracks.count) tracks").foregroundColor(.secondary)
                 Spacer()
+                if let player { AlbumLoopControl(player: player) }
                 Text("Estimated from stems").font(.caption).foregroundColor(MocaTheme.secondaryText)
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").frame(width: 22, height: 22)
@@ -172,5 +175,21 @@ struct AlbumDNAView: View {
     private func stamp(_ seconds: Double) -> String {
         let tenths = Int((seconds * 10).rounded())
         return String(format: "%02ld:%02ld.%ld", tenths / 600, tenths / 10 % 60, tenths % 10)
+    }
+}
+
+private struct AlbumLoopControl: View {
+    @ObservedObject var player: AudioPlayerViewModel
+
+    var body: some View {
+        if player.studioLoop != nil {
+            Button {
+                player.setStudioLoop(nil)
+            } label: {
+                Label("Stop loop", systemImage: "repeat")
+            }
+            .controlSize(.small)
+            .help("Turn off loop and continue from the current position")
+        }
     }
 }
