@@ -1760,7 +1760,12 @@ struct ContentView: View {
                         VocalViewer24(url: set.directory.appendingPathComponent("vocals.json"),
                                       time: viewModel.currentTime, panelHeight: height)
                     } else {
+                        #if MOCA_LIVE_DEV
+                        MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height,
+                                        source: viewModel.loadedURL)
+                        #else
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
+                        #endif
                     }
                 }
                 if spectrum {

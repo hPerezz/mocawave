@@ -1,5 +1,6 @@
 #if MOCA_LIVE_DEV
 import SwiftUI
+import Darwin
 
 /// Capture the musical context when opening the form, before the transport advances.
 struct ReviewAnchor: Identifiable {
@@ -42,14 +43,27 @@ struct ReviewAnchor: Identifiable {
         !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && note.count <= 2000
     }
 
-    func save(_ note: String, in directory: URL) throws -> URL {
+    /// The sandbox can expose Music through a container symlink. Resolve only that
+    /// root so the review consumer outside the sandbox receives the same path.
+    private static func reviewPath(_ url: URL, musicRoot: URL?) -> String {
+        let path = url.path
+        guard let musicRoot else { return path }
+        let rootPath = musicRoot.path
+        guard path == rootPath || path.hasPrefix(rootPath + "/"),
+              let canonicalRoot = realpath(rootPath, nil) else { return path }
+        defer { free(canonicalRoot) }
+        return String(cString: canonicalRoot) + path.dropFirst(rootPath.count)
+    }
+
+    func save(_ note: String, in directory: URL,
+              musicRoot: URL? = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first) throws -> URL {
         guard Self.valid(note) else { throw CocoaError(.fileWriteInvalidFileName) }
         let requestID = UUID().uuidString
-        var data: [String: Any] = ["id": requestID, "source": source.path,
+        var data: [String: Any] = ["id": requestID, "source": Self.reviewPath(source, musicRoot: musicRoot),
             "note": note.trimmingCharacters(in: .whitespacesAndNewlines),
             "seconds": seconds, "created": ISO8601DateFormatter().string(from: Date())]
         if let selection { data["rangeSeconds"] = [selection.lowerBound, selection.upperBound] }
-        if let guide { data["guide"] = guide.path }
+        if let guide { data["guide"] = Self.reviewPath(guide, musicRoot: musicRoot) }
         if let bpm { data["bpm"] = bpm }
         if let bars { data["bars"] = bars }
         let bytes = try JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys])

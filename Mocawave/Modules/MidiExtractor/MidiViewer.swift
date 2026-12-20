@@ -7,7 +7,7 @@ import SwiftUI
 // MARK: - File
 
 /// The notes of a Standard MIDI File (format 0 or 1, ticks per quarter note).
-struct MidiNotes: Equatable, Sendable {
+nonisolated struct MidiNotes: Equatable, Sendable {
     struct Note: Equatable, Sendable {
         let key: UInt8
         let start: Int          // ticks
@@ -17,6 +17,7 @@ struct MidiNotes: Equatable, Sendable {
 
     let ticksPerQuarter: Int
     let notes: [Note]
+    let tempoMicroseconds: Int?
 
     var keys: [UInt8] { Array(Set(notes.map(\.key))).sorted() }
     var lastTick: Int { notes.map(\.end).max() ?? 0 }
@@ -43,6 +44,7 @@ struct MidiNotes: Equatable, Sendable {
         pos = 8 + headerLength
 
         var notes: [Note] = []
+        var tempoMicroseconds: Int?
         for _ in 0..<trackCount {
             guard pos + 8 <= bytes.count else { break }
             let isTrack = bytes[pos..<pos + 4].elementsEqual("MTrk".utf8)
@@ -78,8 +80,15 @@ struct MidiNotes: Equatable, Sendable {
                 }
                 switch current {
                 case 0xFF:                                           // meta: type, length, data
+                    guard pos < end else { pos = end; break }
+                    let type = bytes[pos]
                     pos += 1
-                    pos += varLen()
+                    let size = varLen()
+                    guard size <= end - pos else { pos = end; break }
+                    if type == 0x51, size == 3, tempoMicroseconds == nil {
+                        tempoMicroseconds = Int(bytes[pos]) << 16 | Int(bytes[pos + 1]) << 8 | Int(bytes[pos + 2])
+                    }
+                    pos += size
                 case 0xF0, 0xF7:                                     // sysex
                     pos += varLen()
                 default:
@@ -107,7 +116,8 @@ struct MidiNotes: Equatable, Sendable {
                                   velocity: started.velocity))
             }
         }
-        return MidiNotes(ticksPerQuarter: division, notes: notes.sorted { $0.start < $1.start })
+        return MidiNotes(ticksPerQuarter: division, notes: notes.sorted { $0.start < $1.start },
+                         tempoMicroseconds: tempoMicroseconds)
     }
 }
 
@@ -153,9 +163,34 @@ struct MidiViewerPanel: View {
     var panelHeight: CGFloat = AnalyzerPanel.height
     static let barsPerPage = 8
 
+    #if MOCA_LIVE_DEV
+    var source: URL? = nil
+    @State private var comparison = MidiProposalComparison()
+
+    private var comparisonContext: MidiProposalComparison.Context? {
+        guard let source, set.manifest.parts[kind.rawValue]?.midi == kind.rawValue + ".mid" else { return nil }
+        return .init(source: source, set: set, kind: kind)
+    }
+    #endif
+
     var body: some View {
         let url = set.midiURL(for: kind.rawValue)
-        let notes = url.flatMap(MidiNotesCache.notes(at:))
+        let baseNotes = url.flatMap(MidiNotesCache.notes(at:))
+        #if MOCA_LIVE_DEV
+        let context = comparisonContext
+        let previews = comparison.previews(for: context)
+        let proposal = comparison.selected(for: context)
+        let notes = proposal?.notes ?? baseNotes
+        let baseBeatScale = previews.isEmpty ? 1 : (MidiProposalPreview.guideBeatScale(
+            tempoMicroseconds: baseNotes?.tempoMicroseconds, guideBPM: set.manifest.bpm) ?? 1)
+        let noteBeatScale = proposal?.beatScale ?? baseBeatScale
+        let comparisonLastBeat = previews.map(\.lastBeat).max()
+        #else
+        let notes = baseNotes
+        let baseBeatScale = 1.0
+        let noteBeatScale = 1.0
+        let comparisonLastBeat: Double? = nil
+        #endif
         HStack(spacing: 0) {
             header(url: url, notes: notes)
                 .padding(.horizontal, 6)
@@ -168,10 +203,11 @@ struct MidiViewerPanel: View {
                 RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
                 if let notes, !notes.notes.isEmpty {
                     PianoRoll(notes: notes, isDrums: kind == .drums, color: kind.color,
-                              page: page(notes), beat: beat(notes),
-                              keyNotes: kind == .drums ? set.manifest.tomNotes : [:])
+                              page: page(baseNotes ?? notes, baseBeatScale: baseBeatScale, comparisonLastBeat: comparisonLastBeat),
+                              beat: beat(notes),
+                              keyNotes: kind == .drums ? set.manifest.tomNotes : [:], noteBeatScale: noteBeatScale)
                 } else {
-                    Text(url == nil ? "No MIDI for \(kind.rawValue)" : "Couldn't read \(url!.lastPathComponent)")
+                    Text(emptyMessage(url: url))
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
                         .foregroundColor(.white.opacity(0.42))
                 }
@@ -179,6 +215,25 @@ struct MidiViewerPanel: View {
             .clipShape(RoundedRectangle(cornerRadius: 4))
         }
         .frame(height: panelHeight)
+        #if MOCA_LIVE_DEV
+        .task(id: context) {
+            guard let context else { comparison = MidiProposalComparison(); return }
+            let token = comparison.begin(context)
+            let proposals = await MidiProposalReader.proposals(for: context.source, guide: context.set.directory,
+                                                                part: context.kind.rawValue)
+            guard !Task.isCancelled else { return }
+            let results = await MidiProposalPreview.prepare(proposals, guideBPM: context.set.manifest.bpm)
+            guard !Task.isCancelled else { return }
+            comparison.finish(results, token: token)
+        }
+        #endif
+    }
+
+    private func emptyMessage(url: URL?) -> String {
+        #if MOCA_LIVE_DEV
+        if comparison.selected(for: comparisonContext) != nil { return "No notes in proposal" }
+        #endif
+        return url.map { "Couldn't read \($0.lastPathComponent)" } ?? "No MIDI for \(kind.rawValue)"
     }
 
     /// Playhead in beats from bar 1 (tick 0); negative before bar 1.
@@ -187,8 +242,10 @@ struct MidiViewerPanel: View {
     }
 
     /// First bar (0-based) of the page holding the playhead, kept within the notes.
-    private func page(_ notes: MidiNotes) -> Int {
-        let lastBar = notes.lastTick / max(notes.ticksPerQuarter * 4, 1)
+    private func page(_ notes: MidiNotes, baseBeatScale: Double, comparisonLastBeat: Double?) -> Int {
+        let baseLastBeat = Double(notes.lastTick) / Double(notes.ticksPerQuarter) * baseBeatScale
+        let lastBeat = max(baseLastBeat, comparisonLastBeat ?? 0)
+        let lastBar = Int(lastBeat / 4)
         let bar = max(0, Int(floor(beat(notes) / 4)))
         return min(bar, lastBar) / Self.barsPerPage * Self.barsPerPage
     }
@@ -201,24 +258,63 @@ struct MidiViewerPanel: View {
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.92))
                 Spacer(minLength: 2)
+                #if MOCA_LIVE_DEV
+                let hasProposals = !comparison.previews(for: comparisonContext).isEmpty
+                Text(hasProposals ? "VISUAL ONLY" : "MIDI")
+                    .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white.opacity(hasProposals ? 0.65 : 0.36))
+                #else
                 Text("MIDI")
                     .font(.system(size: 7, weight: .semibold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.36))
+                #endif
             }
             .padding(.bottom, 3)
+            #if MOCA_LIVE_DEV
+            if !comparison.previews(for: comparisonContext).isEmpty {
+                comparisonPicker
+            }
+            #endif
             row("NOTES", notes.map { "\($0.notes.count)" } ?? "—")
             row(kind == .drums ? "PIECES" : "RANGE", notes.map(rangeText) ?? "—")
             row("BPM", String(format: "%.1f", set.manifest.bpm))
             row("GRID", "1/16 · bar 1")
             Spacer(minLength: 0)
             if let url {
-                QuietButton(title: "Show in Finder", icon: "folder") {
+                #if MOCA_LIVE_DEV
+                let finderTitle = comparison.selected(for: comparisonContext) == nil ? "Show in Finder" : "Show base in Finder"
+                #else
+                let finderTitle = "Show in Finder"
+                #endif
+                QuietButton(title: finderTitle, icon: "folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
                 .help("Reveal \(url.lastPathComponent) (\(kind == .drums ? "the kit" : "the bass samples") sits next to it)")
             }
         }
     }
+
+    #if MOCA_LIVE_DEV
+    private var comparisonPicker: some View {
+        let context = comparisonContext
+        let selected = comparison.selected(for: context)
+        let previews = comparison.previews(for: context)
+        return Picker("Visual MIDI comparison", selection: Binding(
+            get: { comparison.selected(for: context)?.id },
+            set: { comparison.select($0, for: context) }
+        )) {
+            Text("A · Base guide").tag(nil as String?)
+            ForEach(Array(previews.enumerated()), id: \.element.id) { index, preview in
+                Text("B\(index + 1) · \(preview.version.prefix(12))").tag(Optional(preview.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .controlSize(.mini)
+        .help(selected.map { "Visual only · Request \($0.requestID) · Version \($0.version)" }
+              ?? "Visual only · Base guide. Audio and exports use the original guide.")
+    }
+    #endif
 
     private func rangeText(_ notes: MidiNotes) -> String {
         let keys = notes.keys
@@ -252,6 +348,8 @@ struct PianoRoll: View {
     let beat: Double
     /// Drums: the note a piece rings at (toms), shown after its name.
     var keyNotes: [UInt8: String] = [:]
+    /// Proposal ticks mapped onto the base guide's beat grid using the verified proposal tempo.
+    var noteBeatScale: Double = 1
 
     private var labelWidth: CGFloat { keyNotes.isEmpty ? 46 : 74 }
     private static let rulerHeight: CGFloat = 12
@@ -319,11 +417,13 @@ struct PianoRoll: View {
             let index = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1, $0) })
             var layers = [Path(), Path(), Path()]
             let pageEnd = pageStart + pageTicks
-            for note in notes.notes where Double(note.end) > pageStart && Double(note.start) < pageEnd {
-                guard let row = index[note.key] else { continue }
-                let x0 = max(x(Double(note.start)), plot.minX)
+            for note in notes.notes {
+                let start = Double(note.start) * noteBeatScale
+                let noteEnd = Double(note.end) * noteBeatScale
+                guard noteEnd > pageStart, start < pageEnd, let row = index[note.key] else { continue }
+                let x0 = max(x(start), plot.minX)
                 // Drum hits are drawn short (a hit, not a length) so fast patterns stay readable.
-                let end = isDrums ? min(Double(note.end), Double(note.start) + tpq / 4 * 0.6) : Double(note.end)
+                let end = isDrums ? min(noteEnd, start + tpq / 4 * 0.6) : noteEnd
                 let x1 = min(x(end), plot.maxX)
                 let rect = CGRect(x: x0, y: y(row) + 0.5, width: max(x1 - x0 - 0.5, 1.5), height: max(rowHeight - 1, 1))
                 layers[note.velocity > 100 ? 0 : (note.velocity > 64 ? 1 : 2)]
