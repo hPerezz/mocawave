@@ -12,6 +12,16 @@ nonisolated struct MidiProposal: Identifiable, Equatable, Sendable {
     let noteCount: Int
     let duration: Double
     let channel: Int
+    var reviewRange: Range<Double>? = nil
+
+    /// The requested passage is on the source timeline, independently of MIDI duration.
+    func reviewLoop(trackDuration: Double) -> Range<Double>? {
+        guard let range = reviewRange, trackDuration.isFinite,
+              range.lowerBound.isFinite, range.upperBound.isFinite,
+              range.lowerBound >= 0, range.upperBound <= trackDuration,
+              range.upperBound - range.lowerBound >= 0.25 else { return nil }
+        return range
+    }
 
     var id: String { requestID + "/" + version }
 }
@@ -216,7 +226,8 @@ nonisolated enum MidiProposalReader {
                     .appendingPathComponent(version).appendingPathComponent("proposal.mid")
                 matches.append(MidiProposal(requestID: requestID, version: version, part: part,
                                             midiURL: url, midiData: midi, noteCount: validation.notes,
-                                            duration: validation.duration, channel: channel))
+                                            duration: validation.duration, channel: channel,
+                                            reviewRange: request.rangeSeconds.map { $0[0]..<$0[1] }))
             }
         }
         return Task.isCancelled ? [] : matches

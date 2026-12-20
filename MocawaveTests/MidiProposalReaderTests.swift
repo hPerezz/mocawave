@@ -143,6 +143,46 @@ final class MidiProposalReaderTests: XCTestCase {
     }
     #endif
 
+    func testVerifiedReviewRangeUsesSourceTimelineAndIgnoresPlayhead() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        _ = try fixture.publish()
+        let initial = await fixture.scan()
+        let withoutRange = try XCTUnwrap(initial.first)
+        XCTAssertNil(withoutRange.reviewRange)
+        XCTAssertNil(withoutRange.reviewLoop(trackDuration: 10))
+
+        var request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture.request)) as? [String: Any])
+        request["seconds"] = 0
+        request["rangeSeconds"] = [2.0, 4.0]
+        try json(request).write(to: fixture.request)
+        let published = try fixture.publish()
+        let results = await fixture.scan()
+        XCTAssertEqual(results.map(\.version), [published.lastPathComponent])
+        let proposal = try XCTUnwrap(results.first)
+        XCTAssertEqual(proposal.reviewRange, 2.0..<4.0)
+        XCTAssertEqual(proposal.reviewLoop(trackDuration: 4), 2.0..<4.0)
+        XCTAssertEqual(proposal.duration, 1)
+        XCTAssertNil(proposal.reviewLoop(trackDuration: 3.99))
+        XCTAssertNil(proposal.reviewLoop(trackDuration: .infinity))
+        XCTAssertNil(proposal.reviewLoop(trackDuration: .nan))
+
+        request["rangeSeconds"] = [2.0, 2.125]
+        try json(request).write(to: fixture.request)
+        _ = try fixture.publish()
+        let short = await fixture.scan()
+        XCTAssertEqual(short.first?.reviewRange, 2.0..<2.125)
+        XCTAssertNil(short.first?.reviewLoop(trackDuration: 10))
+
+        for invalidRange in [[-1.0, 2.0], [2.0, 1.0], [2.0, 2.0], [2.0]] {
+            request["rangeSeconds"] = invalidRange
+            try json(request).write(to: fixture.request)
+            _ = try fixture.publish()
+            let invalid = await fixture.scan()
+            XCTAssertTrue(invalid.isEmpty)
+        }
+    }
+
     func testPublicationStampAndExplicitPart() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

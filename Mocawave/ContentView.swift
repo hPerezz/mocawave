@@ -1874,6 +1874,19 @@ struct ContentView: View {
                                         }, onEndPair: {
                                             if viewModel.auditionRouteGeneration == auditionRoute,
                                                viewModel.auditioningProposal != nil { viewModel.endAudition() }
+                                        }, trackDuration: viewModel.duration, onLoopReview: { proposal in
+                                            guard tabStore.selectedID == tab.id,
+                                                  midiViewer == kind, displayedMidi.set == set,
+                                                  let source, timelineSource == source, viewModel.loadedURL == source,
+                                                  set.manifest.source.path == source.path,
+                                                  viewModel.auditionRouteGeneration == auditionRoute,
+                                                  let range = proposal.reviewLoop(trackDuration: viewModel.duration) else { return }
+                                            viewModel.setStudioLoop(range)
+                                            guard let actual = viewModel.studioLoop else { return }
+                                            let normalized = (actual.lowerBound / viewModel.duration)..<(actual.upperBound / viewModel.duration)
+                                            selection = normalized
+                                            selectionLoop = actual
+                                            PlayerTabSelection.reveal(normalized, viewport: &viewport)
                                         })
                         #else
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)

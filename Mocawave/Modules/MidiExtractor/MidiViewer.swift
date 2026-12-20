@@ -170,6 +170,8 @@ struct MidiViewerPanel: View {
     var previewUnavailable = false
     var onAuditionPair: (MidiPreviewPair, Bool) -> Void = { _, _ in }
     var onEndPair: () -> Void = {}
+    var trackDuration = 0.0
+    var onLoopReview: (MidiProposal) -> Void = { _ in }
     @State var comparison = MidiProposalComparison()
     @State private var decisionTask: Task<Void, Never>?
     @State private var attemptedPair = false
@@ -280,8 +282,9 @@ struct MidiViewerPanel: View {
             Color.clear.frame(width: StemLaneMetrics.headerGap)
             VStack(spacing: 2) {
                 #if MOCA_LIVE_DEV
-                if case .ready(let pair) = comparison.pairAvailability(for: context) {
-                    pairControls(pair)
+                let pair = readyPair(for: context)
+                if pair != nil || proposal?.proposal.reviewRange != nil {
+                    comparisonControls(pair: pair, proposal: proposal?.proposal, context: context)
                 }
                 #endif
                 ZStack {
@@ -491,10 +494,59 @@ struct MidiViewerPanel: View {
         }
     }
 
-    private func pairControls(_ pair: MidiPreviewPair) -> some View {
+    private func reviewLoopControls(_ proposal: MidiProposal, range: Range<Double>,
+                                    context: MidiProposalComparison.Context?, compact: Bool) -> some View {
+        let label = String(format: "%.2f–%.2f s", range.lowerBound, range.upperBound)
+        let visibleRange = compact
+            ? reviewTime(range.lowerBound) + "–" + reviewTime(range.upperBound)
+            : label
+        return HStack(spacing: 5) {
+            Button {
+                guard comparison.selected(for: context)?.proposal == proposal,
+                      proposal.reviewLoop(trackDuration: trackDuration) != nil else { return }
+                onLoopReview(proposal)
+            } label: {
+                if compact { Image(systemName: "repeat") }
+                else { Text("Loop review") }
+            }
+            .accessibilityLabel("Loop review")
+            .foregroundColor(kind.color)
+            .disabled(proposal.reviewLoop(trackDuration: trackDuration) == nil)
+            .help("Select and loop the review passage from " + label)
+            Text(visibleRange)
+                .accessibilityLabel(label)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+        .buttonStyle(.plain)
+    }
+
+    private func readyPair(for context: MidiProposalComparison.Context?) -> MidiPreviewPair? {
+        if case .ready(let pair) = comparison.pairAvailability(for: context) { return pair }
+        return nil
+    }
+
+    private func reviewTime(_ seconds: Double) -> String {
+        let rounded = (seconds * 10).rounded() / 10
+        if rounded < 60 { return String(format: "%.1f s", rounded) }
+        return String(format: "%.0f:%04.1f", floor(rounded / 60), rounded.truncatingRemainder(dividingBy: 60))
+    }
+
+    private func comparisonControls(pair: MidiPreviewPair?, proposal: MidiProposal?,
+                                    context: MidiProposalComparison.Context?) -> some View {
         GeometryReader { geometry in
-            pairButtons(pair, compact: geometry.size.width < 180)
-                .frame(height: geometry.size.height)
+            let compact = geometry.size.width < (pair != nil && proposal?.reviewRange != nil ? 360 : 180)
+            HStack(spacing: compact ? 8 : 12) {
+                if let pair {
+                    pairButtons(pair, compact: compact)
+                }
+                if let proposal, let range = proposal.reviewRange {
+                    reviewLoopControls(proposal, range: range, context: context, compact: compact)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 6)
         .frame(height: 20)
@@ -522,7 +574,6 @@ struct MidiViewerPanel: View {
                 .help("Restore the mix without changing the visual MIDI selection")
         }
         .fixedSize(horizontal: true, vertical: false)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: 10, weight: .semibold))
         .buttonStyle(.plain)
     }
