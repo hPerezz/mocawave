@@ -323,6 +323,20 @@ final class AudioPlayerViewModel: ObservableObject {
         _showColoredWaveform = Published(initialValue: savedPreference)
     }
 
+    #if DEBUG
+    /// Construct a paused transport over a real audio file without preparing the audio graph or analysis.
+    convenience init(transportTestFile url: URL) throws {
+        self.init()
+        let file = try AVAudioFile(forReading: url)
+        audioFile = file
+        currentURL = url
+        fileName = url.lastPathComponent
+        duration = Double(file.length) / file.processingFormat.sampleRate
+    }
+    var transportTestLoopFrames: Range<Int64>? { loopFrames }
+    var transportTestStartingFrame: Int64 { startingFramePosition }
+    #endif
+
     var prefersColoredWaveform: Bool {
         showColoredWaveform
     }
@@ -560,25 +574,27 @@ final class AudioPlayerViewModel: ObservableObject {
         }
     }
 
-    func setStudioLoop(_ range: Range<Double>?) {
-        guard let audioFile else { return }
+    @discardableResult
+    func setStudioLoop(_ range: Range<Double>?) -> Range<Double>? {
+        guard let audioFile else { return nil }
         let rate = audioFile.processingFormat.sampleRate
         guard let range else {
-            guard loopFrames != nil else { return }
+            guard loopFrames != nil else { return nil }
             // Read the wrapped playhead before dropping the old mapping.
             let frame = isPlaying ? currentFramePosition() : startingFramePosition
             loopFrames = nil
             studioLoop = nil
             seek(to: Double(frame) / rate)
-            return
+            return nil
         }
-        guard range.lowerBound.isFinite, range.upperBound.isFinite else { return }
+        guard range.lowerBound.isFinite, range.upperBound.isFinite else { return nil }
         let first = Int64((min(duration, max(0, range.lowerBound)) * rate).rounded())
         let end = Int64((min(duration, max(0, range.upperBound)) * rate).rounded())
-        guard end > first else { return }
+        guard end > first else { return nil }
         loopFrames = first..<end
         studioLoop = (Double(first) / rate)..<(Double(end) / rate)
         seek(to: Double(first) / rate)
+        return studioLoop
     }
 
     /// The main decoder drives replenishment for every stem. Keep several
@@ -2175,3 +2191,21 @@ final class AudioPlayerViewModel: ObservableObject {
         return String(format: "%02d:%02d", minutes, seconds)
     }
 }
+
+#if MOCA_LIVE_DEV
+@MainActor
+enum ReviewLoopCommand {
+    @discardableResult
+    static func apply(proposal: MidiProposal, player: AudioPlayerViewModel,
+                      selection: inout Range<Double>?, selectionLoop: inout Range<Double>?,
+                      viewport: inout StemViewport) -> Bool {
+        guard let range = proposal.reviewLoop(trackDuration: player.duration),
+              let actual = player.setStudioLoop(range) else { return false }
+        let normalized = (actual.lowerBound / player.duration)..<(actual.upperBound / player.duration)
+        selection = normalized
+        selectionLoop = actual
+        PlayerTabSelection.reveal(normalized, viewport: &viewport)
+        return true
+    }
+}
+#endif

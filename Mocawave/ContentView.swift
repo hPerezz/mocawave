@@ -1882,14 +1882,10 @@ struct ContentView: View {
                                                   midiViewer == kind, displayedMidi.set == set,
                                                   let source, timelineSource == source, viewModel.loadedURL == source,
                                                   set.manifest.source.path == source.path,
-                                                  viewModel.auditionRouteGeneration == auditionRoute,
-                                                  let range = proposal.reviewLoop(trackDuration: viewModel.duration) else { return }
-                                            viewModel.setStudioLoop(range)
-                                            guard let actual = viewModel.studioLoop else { return }
-                                            let normalized = (actual.lowerBound / viewModel.duration)..<(actual.upperBound / viewModel.duration)
-                                            selection = normalized
-                                            selectionLoop = actual
-                                            PlayerTabSelection.reveal(normalized, viewport: &viewport)
+                                                  viewModel.auditionRouteGeneration == auditionRoute else { return }
+                                            ReviewLoopCommand.apply(proposal: proposal, player: viewModel,
+                                                                    selection: &selection, selectionLoop: &selectionLoop,
+                                                                    viewport: &viewport)
                                         })
                         #else
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
