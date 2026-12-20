@@ -1677,6 +1677,9 @@ struct ContentView: View {
                 }
                 Divider()
                 #endif
+                if viewModel.studioFallback {
+                    Text("Studio unavailable · Legacy fallback")
+                }
                 if let route = viewModel.midiRoute {
                     Text(route == "Legacy" ? "Legacy · MIDI only" : "Studio 26 · MIDI + DNA")
                 }

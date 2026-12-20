@@ -138,17 +138,55 @@ struct AgentAPI: Sendable {
     static let defaultMidiBase = URL(string: "http://127.0.0.1:47322")!
     var midiBase: URL = AgentAPI.defaultMidiBase
     var studioTempo: Double?
-    static let studio = URL(string: "http://127.0.0.1:47323")!
+    nonisolated static let studio = URL(string: "http://127.0.0.1:47323")!
+
+    #if MOCA_LIVE_DEV
+    nonisolated static func isStudioPath(_ path: String) -> Bool {
+        guard let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first else {
+            return false
+        }
+        return path.hasPrefix(music.resolvingSymlinksInPath().path + "/")
+    }
+
+    enum StudioHealth: Equatable, Sendable {
+        case ready, absent, occupied
+    }
+
+    private final class StudioHealthDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                   willPerformHTTPRedirection response: HTTPURLResponse,
+                                   newRequest request: URLRequest,
+                                   completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    nonisolated static func studioHealth() async -> StudioHealth {
+        let request = URLRequest(url: studio.appendingPathComponent("health"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 1
+        configuration.timeoutIntervalForResource = 1
+        let session = URLSession(configuration: configuration, delegate: StudioHealthDelegate(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            let (bytes, response) = try await session.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let data = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                  data["service"] as? String == "mocawave-studio-v1" else { return .occupied }
+            return .ready
+        } catch let error as URLError where error.code == .cannotConnectToHost {
+            return .absent
+        } catch {
+            return .occupied
+        }
+    }
+    #endif
 
     static func availableStudio(for path: String) async -> Bool {
         #if MOCA_LIVE_DEV
-        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first!
-        guard path.hasPrefix(music.resolvingSymlinksInPath().path + "/") else { return false }
-        let request = URLRequest(url: studio.appendingPathComponent("health"),
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
-        guard let (bytes, _) = try? await URLSession.shared.data(for: request),
-              let data = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { return false }
-        return data["service"] as? String == "mocawave-studio-v1"
+        guard isStudioPath(path) else { return false }
+        return await studioHealth() == .ready
         #else
         return false
         #endif

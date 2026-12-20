@@ -110,6 +110,31 @@ final class StudioRestoreTests: XCTestCase {
         XCTAssertEqual(StudioTransport.methods(), ["GET", "GET"])
     }
 
+    @MainActor func testStudioRestoreWaitsForActualTempo() async {
+        var reads = 0
+        let tempo = await AudioPlayerViewModel.awaitStudioTempo {
+            reads += 1
+            return reads < 3 ? nil : 126.4
+        }
+        XCTAssertEqual(tempo, 126.4)
+    }
+
+    @MainActor func testRestoreWithoutTempoTimesOutWithoutInventing120() async {
+        let tempo = await AudioPlayerViewModel.awaitStudioTempo(timeout: 0) { nil }
+        XCTAssertNil(tempo)
+        let invalid = await AudioPlayerViewModel.awaitStudioTempo(timeout: 0) { 0 }
+        XCTAssertNil(invalid)
+    }
+
+    @MainActor func testCancelledTempoWaitDoesNotReturnDefault() async {
+        let task = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await AudioPlayerViewModel.awaitStudioTempo { 120 }
+        }
+        let tempo = await task.value
+        XCTAssertNil(tempo)
+    }
+
     func testOpeningChecksOnlyGET() throws {
         for base in [AgentAPI.studio,AgentAPI.defaultBase] {
             let api = AgentAPI(base:base)
