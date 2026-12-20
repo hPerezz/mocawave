@@ -15,6 +15,7 @@ final class MidiReviewDecisionTests: XCTestCase {
 
         var state: URL { folder.appendingPathComponent("state.json") }
         var destination: URL { folder.deletingLastPathComponent() }
+        var exports: URL { music.appendingPathComponent("Mocawave/MIDI/Exports", isDirectory: true) }
 
         init() throws {
             let temporary = try XCTUnwrap(realpath(FileManager.default.temporaryDirectory.path, nil))
@@ -67,6 +68,15 @@ final class MidiReviewDecisionTests: XCTestCase {
 
         func undo(_ proposal: MidiProposal, _ revision: Int) async throws -> MidiReviewDecision {
             try await .undo(for: proposal, source: source, guide: guide, expectedRevision: revision, musicRoot: music)
+        }
+
+        func export(_ proposal: MidiProposal, _ revision: Int) async throws -> URL {
+            try await MidiReviewDecision.exportAccepted(for: proposal, source: source, guide: guide,
+                                                        expectedRevision: revision, musicRoot: music)
+        }
+
+        func exportName(_ proposal: MidiProposal, suffix: String = "") -> String {
+            "song - \(proposal.part.capitalized) - \(proposal.version.prefix(8))\(suffix).mid"
         }
 
         func writeState(revision: Int, accepted: String?, history: [String?]) throws {
@@ -174,12 +184,12 @@ final class MidiReviewDecisionTests: XCTestCase {
         let otherSource = fixture.music.appendingPathComponent("other.wav")
         try Data(contentsOf: fixture.source).write(to: otherSource)
         await assertError(.invalidProposal) {
-            try await .accept(for: second, source: otherSource, guide: fixture.guide, expectedRevision: 1, musicRoot: fixture.music)
+            try await MidiReviewDecision.accept(for: second, source: otherSource, guide: fixture.guide, expectedRevision: 1, musicRoot: fixture.music)
         }
         let otherGuide = fixture.music.appendingPathComponent("other-guide")
         try FileManager.default.copyItem(at: fixture.guide, to: otherGuide)
         await assertError(.invalidProposal) {
-            try await .accept(for: second, source: fixture.source, guide: otherGuide, expectedRevision: 1, musicRoot: fixture.music)
+            try await MidiReviewDecision.accept(for: second, source: fixture.source, guide: otherGuide, expectedRevision: 1, musicRoot: fixture.music)
         }
         XCTAssertEqual(try Data(contentsOf: fixture.state), state)
     }
@@ -234,6 +244,120 @@ final class MidiReviewDecisionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: moved.appendingPathComponent("state.json")), original)
     }
 
+    func testExportAcceptedBytesAndDecisionSurviveUndo() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let first = try await fixture.publish(pitch: 40)
+        let second = try await fixture.publish(pitch: 45)
+        let origins = [fixture.source, fixture.base("bass"), fixture.request, first.midiURL, second.midiURL]
+        let originalBytes = try origins.map { try Data(contentsOf: $0) }
+
+        await assertError(.notAccepted) { try await fixture.export(first, 0) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.exports.path))
+        let accepted = try await fixture.accept(first, 0)
+        let state = try Data(contentsOf: fixture.state)
+        await assertError(.staleRevision) { try await fixture.export(first, 0) }
+        await assertError(.notAccepted) { try await fixture.export(second, 1) }
+        let firstExport = try await fixture.export(first, 1)
+        XCTAssertEqual(firstExport.path, fixture.exports.appendingPathComponent(fixture.exportName(first)).path)
+        XCTAssertEqual(try Data(contentsOf: firstExport), first.midiData)
+        XCTAssertEqual(try Data(contentsOf: fixture.state), state)
+        let loaded = try await fixture.load(first)
+        XCTAssertEqual(loaded, accepted)
+
+        _ = try await fixture.accept(second, 1)
+        await assertError(.staleRevision) { try await fixture.export(first, 1) }
+        await assertError(.notAccepted) { try await fixture.export(first, 2) }
+        let secondExport = try await fixture.export(second, 2)
+        XCTAssertEqual(try Data(contentsOf: secondExport), second.midiData)
+
+        _ = try await fixture.undo(second, 2)
+        let previous = try await fixture.export(first, 3)
+        XCTAssertNotEqual(previous, firstExport)
+        XCTAssertEqual(try Data(contentsOf: previous), first.midiData)
+        _ = try await fixture.undo(first, 3)
+        let finalState = try Data(contentsOf: fixture.state)
+        await assertError(.notAccepted) { try await fixture.export(first, 4) }
+        XCTAssertEqual(try Data(contentsOf: fixture.state), finalState)
+        XCTAssertEqual(try Data(contentsOf: firstExport), first.midiData)
+        XCTAssertEqual(try Data(contentsOf: secondExport), second.midiData)
+        XCTAssertEqual(try origins.map { try Data(contentsOf: $0) }, originalBytes)
+    }
+
+    func testExportRejectsChangedOrLinkedOriginsAndProposal() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let proposal = try await fixture.publish(pitch: 40)
+        _ = try await fixture.accept(proposal, 0)
+        let state = try Data(contentsOf: fixture.state)
+        for path in [fixture.source, fixture.base("bass"), fixture.request, proposal.midiURL] {
+            let original = try Data(contentsOf: path)
+            try (original + Data([0])).write(to: path)
+            await assertError(.invalidProposal) { try await fixture.export(proposal, 1) }
+            try original.write(to: path)
+
+            let outside = fixture.root.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.moveItem(at: path, to: outside)
+            try FileManager.default.createSymbolicLink(at: path, withDestinationURL: outside)
+            await assertError(.invalidProposal) { try await fixture.export(proposal, 1) }
+            XCTAssertEqual(try Data(contentsOf: outside), original)
+            try FileManager.default.removeItem(at: path)
+            try FileManager.default.moveItem(at: outside, to: path)
+        }
+        let forged = MidiProposal(requestID: proposal.requestID, version: proposal.version, part: proposal.part,
+                                  midiURL: proposal.midiURL, midiData: proposal.midiData + Data([0]),
+                                  noteCount: proposal.noteCount, duration: proposal.duration, channel: proposal.channel)
+        await assertError(.invalidProposal) { try await fixture.export(forged, 1) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.exports.path))
+        XCTAssertEqual(try Data(contentsOf: fixture.state), state)
+    }
+
+    func testExportRejectsLinkedDirectoryAndNeverReplacesExistingEntries() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let proposal = try await fixture.publish(pitch: 40)
+        _ = try await fixture.accept(proposal, 0)
+        let state = try Data(contentsOf: fixture.state)
+        let outside = fixture.root.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: false)
+        let sentinel = outside.appendingPathComponent("existing.mid")
+        let sentinelBytes = Data("external file".utf8)
+        try sentinelBytes.write(to: sentinel)
+        try FileManager.default.createSymbolicLink(at: fixture.exports, withDestinationURL: outside)
+        await assertError(.invalidLocation) { try await fixture.export(proposal, 1) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), ["existing.mid"])
+        try FileManager.default.removeItem(at: fixture.exports)
+        try FileManager.default.createDirectory(at: fixture.exports, withIntermediateDirectories: false)
+
+        let first = fixture.exports.appendingPathComponent(fixture.exportName(proposal))
+        let second = fixture.exports.appendingPathComponent(fixture.exportName(proposal, suffix: " (2)"))
+        let third = fixture.exports.appendingPathComponent(fixture.exportName(proposal, suffix: " (3)"))
+        let fourth = fixture.exports.appendingPathComponent(fixture.exportName(proposal, suffix: " (4)"))
+        try FileManager.default.createSymbolicLink(at: first, withDestinationURL: sentinel)
+        try FileManager.default.linkItem(at: sentinel, to: second)
+        let existing = Data("existing export".utf8)
+        try existing.write(to: third)
+        try FileManager.default.createSymbolicLink(at: fourth, withDestinationURL: outside.appendingPathComponent("missing.mid"))
+
+        async let a = fixture.export(proposal, 1)
+        async let b = fixture.export(proposal, 1)
+        let exported = try await [a, b]
+        XCTAssertEqual(Set(exported.map(\.lastPathComponent)), Set([
+            fixture.exportName(proposal, suffix: " (5)"),
+            fixture.exportName(proposal, suffix: " (6)")
+        ]))
+        for url in exported {
+            XCTAssertEqual(try Data(contentsOf: url), proposal.midiData)
+        }
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: first.path), sentinel.path)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: fourth.path), outside.appendingPathComponent("missing.mid").path)
+        XCTAssertEqual(try Data(contentsOf: sentinel), sentinelBytes)
+        XCTAssertEqual(try Data(contentsOf: second), sentinelBytes)
+        XCTAssertEqual(try Data(contentsOf: third), existing)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fixture.exports.path).count, 6)
+        XCTAssertEqual(try Data(contentsOf: fixture.state), state)
+    }
+
     /// Set the same publisher environment as MidiProposalReaderTests to exercise actual Python state
     /// transitions in both directions. This runs entirely inside the test's temporary directory.
     func testPythonAndSwiftReadAndWriteTheSameState() async throws {
@@ -280,8 +404,8 @@ final class MidiReviewDecisionTests: XCTestCase {
         XCTAssertEqual(final, .init(revision: 4, acceptedVersion: nil))
     }
 
-    private func assertError(_ expected: MidiReviewDecision.Error, file: StaticString = #filePath, line: UInt = #line,
-                             _ operation: () async throws -> MidiReviewDecision) async {
+    private func assertError<T>(_ expected: MidiReviewDecision.Error, file: StaticString = #filePath, line: UInt = #line,
+                                _ operation: () async throws -> T) async {
         do {
             _ = try await operation()
             XCTFail("Expected review decision error", file: file, line: line)

@@ -90,6 +90,78 @@ final class MidiProposalDecisionPanelTests: XCTestCase {
     }
 
     @MainActor
+    func testExportOnlyAcceptedVersionAndKeepsReviewAndComparison() throws {
+        let context = context()
+        let first = try preview("first", pitch: 45)
+        let second = try preview("second", pitch: 48)
+        var comparison = selected(first, other: second, context: context)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        let pair = try makePair(comparison: &comparison, selection: selection)
+        let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
+        XCTAssertNil(comparison.beginDecisionChange(.export, for: selection))
+        comparison.finishDecision(.init(revision: 1, acceptedVersion: second.version), token: load)
+        XCTAssertNil(comparison.beginDecisionChange(.export, for: selection))
+        let accept = try XCTUnwrap(comparison.beginDecisionChange(.accept, for: selection))
+        let accepted = MidiReviewDecision(revision: 2, acceptedVersion: first.version)
+        comparison.finishDecision(accepted, token: accept.token)
+
+        let export = try XCTUnwrap(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertEqual(export.revision, 2)
+        XCTAssertEqual(comparison.reviewAvailability(for: context), .exporting(accepted))
+        XCTAssertNil(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertNil(comparison.beginDecisionChange(.undo, for: selection))
+        XCTAssertNil(comparison.beginDecisionChange(.accept, for: selection))
+        XCTAssertTrue(comparison.finishExport(token: export.token))
+        XCTAssertFalse(comparison.finishExport(token: export.token))
+        XCTAssertEqual(comparison.reviewAvailability(for: context), .ready(accepted))
+        XCTAssertNil(comparison.reviewNotice(for: context))
+        XCTAssertEqual(comparison.pairAvailability(for: context), .ready(pair))
+        XCTAssertEqual(comparison.selected(for: context)?.id, first.id)
+    }
+
+    @MainActor
+    func testExportFailureReloadAndSelectionRejectLateFinderReveal() throws {
+        let context = context()
+        let first = try preview("first", pitch: 45)
+        let second = try preview("second", pitch: 48)
+        var comparison = selected(first, other: second, context: context)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
+        comparison.finishDecision(.init(revision: 2, acceptedVersion: first.version), token: load)
+        let failed = try XCTUnwrap(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertTrue(comparison.beginDecisionReload(token: failed.token, notice: .exportFailed))
+        XCTAssertNil(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertFalse(comparison.finishExport(token: failed.token))
+        comparison.finishDecision(.init(revision: 3, acceptedVersion: first.version), token: failed.token)
+        XCTAssertEqual(comparison.reviewNotice(for: context), .exportFailed)
+        let conflict = try XCTUnwrap(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertEqual(conflict.revision, 3)
+        XCTAssertTrue(comparison.beginDecisionReload(token: conflict.token, notice: .changed))
+        comparison.finishDecision(.init(revision: 4, acceptedVersion: second.version), token: conflict.token)
+        XCTAssertEqual(comparison.reviewNotice(for: context), .changed)
+        XCTAssertNil(comparison.beginDecisionChange(.export, for: selection))
+
+        comparison.select(second.id, for: context)
+        let secondSelection = try XCTUnwrap(comparison.pairContext(for: context))
+        let secondLoad = try XCTUnwrap(comparison.beginDecisionLoad(secondSelection))
+        comparison.finishDecision(.init(revision: 4, acceptedVersion: second.version), token: secondLoad)
+        let export = try XCTUnwrap(comparison.beginDecisionChange(.export, for: secondSelection))
+        comparison.select(nil, for: context)
+        XCTAssertFalse(comparison.finishExport(token: export.token))
+        XCTAssertFalse(comparison.beginDecisionReload(token: export.token, notice: .changed))
+        XCTAssertNil(comparison.reviewNotice(for: context))
+
+        comparison.select(second.id, for: context)
+        let nextLoad = try XCTUnwrap(comparison.beginDecisionLoad(secondSelection))
+        comparison.finishDecision(.init(revision: 4, acceptedVersion: second.version), token: nextLoad)
+        let partSwitch = try XCTUnwrap(comparison.beginDecisionChange(.export, for: secondSelection))
+        let otherPart = MidiProposalComparison.Context(source: context.source, set: context.set, kind: .drums)
+        _ = comparison.begin(otherPart)
+        XCTAssertFalse(comparison.finishExport(token: partSwitch.token))
+        XCTAssertEqual(comparison.reviewAvailability(for: otherPart), .none)
+    }
+
+    @MainActor
     func testCompactPanelAlongsideSpectrum() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -102,20 +174,30 @@ final class MidiProposalDecisionPanelTests: XCTestCase {
         _ = try makePair(comparison: &comparison, selection: selection)
         let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
         comparison.finishDecision(.init(revision: 0, acceptedVersion: nil), token: load)
-        try shot(context: context, comparison: comparison, height: 84, name: "moca45-review-pending")
+        try shot(context: context, comparison: comparison, height: 84, name: "moca46-review-pending")
         let acceptance = try XCTUnwrap(comparison.beginDecisionChange(.accept, for: selection))
         comparison.finishDecision(.init(revision: 1, acceptedVersion: candidate.version), token: acceptance.token)
-        try shot(context: context, comparison: comparison, height: 84, name: "moca45-review-accepted")
-        try shot(context: context, comparison: comparison, height: 56, name: "moca45-review-minimum")
-        let undo = try XCTUnwrap(comparison.beginDecisionChange(.undo, for: selection))
-        XCTAssertTrue(comparison.beginDecisionReload(token: undo.token, notice: .changed))
-        comparison.finishDecision(.init(revision: 2, acceptedVersion: candidate.version), token: undo.token)
-        try shot(context: context, comparison: comparison, height: 84, name: "moca45-review-conflict")
+        try shot(context: context, comparison: comparison, height: 84, name: "moca46-review-accepted")
+        try shot(context: context, comparison: comparison, height: 56, name: "moca46-review-minimum")
+        try shot(context: context, comparison: comparison, height: 56, name: "moca46-review-midi-only", spectrum: false)
+        let export = try XCTUnwrap(comparison.beginDecisionChange(.export, for: selection))
+        try shot(context: context, comparison: comparison, height: 56, name: "moca46-review-exporting")
+        XCTAssertTrue(comparison.beginDecisionReload(token: export.token, notice: .exportFailed))
+        comparison.finishDecision(.init(revision: 1, acceptedVersion: candidate.version), token: export.token)
+        try shot(context: context, comparison: comparison, height: 56, name: "moca46-review-export-failed")
+        let conflict = try XCTUnwrap(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertTrue(comparison.beginDecisionReload(token: conflict.token, notice: .changed))
+        comparison.finishDecision(.init(revision: 2, acceptedVersion: candidate.version), token: conflict.token)
+        try shot(context: context, comparison: comparison, height: 84, name: "moca46-review-conflict")
+        let other = try XCTUnwrap(comparison.beginDecisionChange(.export, for: selection))
+        XCTAssertTrue(comparison.beginDecisionReload(token: other.token, notice: .changed))
+        comparison.finishDecision(.init(revision: 3, acceptedVersion: "different"), token: other.token)
+        try shot(context: context, comparison: comparison, height: 56, name: "moca46-review-other-accepted")
     }
 
     @MainActor
     private func shot(context: MidiProposalComparison.Context, comparison: MidiProposalComparison,
-                      height: CGFloat, name: String) throws {
+                      height: CGFloat, name: String, spectrum: Bool = true) throws {
         let panel = MidiViewerPanel(kind: .bass, set: context.set, time: 0.3, panelHeight: height,
                                     source: context.source, canAudition: true,
                                     onAuditionPair: { _, _ in XCTFail("Unexpected playback") },
@@ -127,7 +209,9 @@ final class MidiProposalDecisionPanelTests: XCTestCase {
         let feed = AnalyzerFeed(layers: [.init(target: .mix, frame: frame)])
         let view = HStack(spacing: 8) {
             panel.panelContent
-            AnalyzerPanel(panelHeight: height, targets: [.mix], feed: feed, compact: true)
+            if spectrum {
+                AnalyzerPanel(panelHeight: height, targets: [.mix], feed: feed, compact: true)
+            }
         }
         .frame(width: 800, height: height)
         .padding(8)

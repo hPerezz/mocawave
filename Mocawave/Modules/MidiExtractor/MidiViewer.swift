@@ -423,7 +423,7 @@ struct MidiViewerPanel: View {
         .labelsHidden()
         .controlSize(.mini)
         .help(selected.map { "Visual MIDI · Request \($0.requestID) · Version \($0.version)" }
-              ?? "Visual MIDI · Base guide. Exports use the original guide.")
+              ?? "Visual MIDI · Original base guide.")
     }
 
     private func changeDecision(_ action: MidiProposalComparison.DecisionAction) {
@@ -443,13 +443,21 @@ struct MidiViewerPanel: View {
                 case .undo:
                     updated = try await MidiReviewDecision.undo(for: proposal, source: source, guide: guide,
                                                                expectedRevision: change.revision)
+                case .export:
+                    let exported = try await MidiReviewDecision.exportAccepted(for: proposal, source: source, guide: guide,
+                                                                              expectedRevision: change.revision)
+                    guard !Task.isCancelled, comparison.finishExport(token: change.token) else { return }
+                    NSWorkspace.shared.activateFileViewerSelecting([exported])
+                    return
                 }
                 guard !Task.isCancelled else { return }
                 comparison.finishDecision(updated, token: change.token)
             } catch {
                 let notice: MidiProposalComparison.DecisionNotice
-                if let decisionError = error as? MidiReviewDecision.Error, case .staleRevision = decisionError { notice = .changed }
-                else { notice = .failed }
+                switch error as? MidiReviewDecision.Error {
+                case .staleRevision, .notAccepted: notice = .changed
+                default: notice = action == .export ? .exportFailed : .failed
+                }
                 guard !Task.isCancelled, comparison.beginDecisionReload(token: change.token, notice: notice) else { return }
                 let refreshed = try? await MidiReviewDecision.load(for: proposal, source: source, guide: guide)
                 guard !Task.isCancelled else { return }
@@ -528,7 +536,7 @@ struct MidiReviewDecisionRow: View {
     let onChange: (MidiProposalComparison.DecisionAction) -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 3) {
             switch availability {
             case .none, .checking:
                 status(notice == nil ? "Checking review…" : "Refreshing review…")
@@ -537,30 +545,59 @@ struct MidiReviewDecisionRow: View {
             case .unavailable:
                 status("Review unavailable")
             case .ready(let decision):
-                let accepted = decision.acceptedVersion == version
-                Button(accepted ? "Undo" : "Accept MIDI") {
-                    onChange(accepted ? .undo : .accept)
-                }
-                .controlSize(.mini)
-                .accessibilityLabel(accepted ? "Undo acceptance" : "Accept MIDI")
-                .disabled(accepted && !decision.canUndo)
-                .help(accepted ? "Undo acceptance of this MIDI proposal" : "Accept this version for review")
-                if accepted {
-                    status("Accepted", color: .green)
-                } else if let acceptedVersion = decision.acceptedVersion {
-                    status("Other accepted").help("Accepted version \(acceptedVersion)")
-                } else if notice == nil {
-                    status("Pending review")
-                }
+                decisionControls(decision, exporting: false)
+            case .exporting(let decision):
+                decisionControls(decision, exporting: true)
             }
             if let notice {
-                status(notice == .changed ? "State changed" : "Write failed", color: .orange)
-                    .help(notice == .changed ? "Review state changed. Check the current review state before taking another action."
-                          : "The review write failed. Check the refreshed state before taking another action.")
+                switch notice {
+                case .changed:
+                    status("State changed", color: .orange)
+                        .help("Review state changed. Check the current review state before taking another action.")
+                case .failed:
+                    status("Write failed", color: .orange)
+                        .help("The review write failed. Check the refreshed state before taking another action.")
+                case .exportFailed:
+                    status("Export failed", color: .orange)
+                        .help("MIDI export failed. Check the refreshed review before explicitly trying again.")
+                }
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 16)
+    }
+
+    @ViewBuilder
+    private func decisionControls(_ decision: MidiReviewDecision, exporting: Bool) -> some View {
+        let accepted = decision.acceptedVersion == version
+        Button(accepted ? "Undo" : "Accept MIDI") {
+            onChange(accepted ? .undo : .accept)
+        }
+        .controlSize(.mini)
+        .accessibilityLabel(accepted ? "Undo acceptance" : "Accept MIDI")
+        .disabled(exporting || (accepted && !decision.canUndo))
+        .help(accepted ? "Undo acceptance of this MIDI proposal" : "Accept this version for review")
+        if accepted {
+            Button {
+                onChange(.export)
+            } label: {
+                Label("Export", systemImage: "folder")
+            }
+            .controlSize(.mini)
+            .fixedSize()
+            .disabled(exporting)
+            .accessibilityLabel("Export accepted MIDI and show in Finder")
+            .help("Copy the accepted MIDI to Music/Mocawave/MIDI/Exports and reveal the copy in Finder")
+            if exporting {
+                status("Exporting…")
+            } else {
+                status("Accepted", color: .green)
+            }
+        } else if let acceptedVersion = decision.acceptedVersion {
+            status("Other accepted").help("Accepted version \(acceptedVersion)")
+        } else if notice == nil {
+            status("Pending review")
+        }
     }
 
     private func status(_ text: String, color: Color = .secondary) -> some View {

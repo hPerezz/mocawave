@@ -10,7 +10,7 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
 
     enum Error: LocalizedError, Equatable {
         case invalidLocation, invalidState, staleRevision, invalidProposal, incompatibleSelection, nothingToUndo
-        case storage
+        case notAccepted, storage
 
         var errorDescription: String? {
             switch self {
@@ -20,32 +20,45 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
             case .invalidProposal: "The proposal, original audio or guide has changed."
             case .incompatibleSelection: "The selection history contains a different or unavailable guide part."
             case .nothingToUndo: "Only the currently accepted version can be undone."
-            case .storage: "Unable to access or save the private review state."
+            case .notAccepted: "Only the currently accepted version can be exported."
+            case .storage: "Unable to access or save the review files."
             }
         }
     }
 
     static func load(for proposal: MidiProposal, source: URL, guide: URL,
                      musicRoot: URL? = nil) async throws -> Self {
-        try await perform(.load, proposal: proposal, source: source, guide: guide, musicRoot: musicRoot)
+        try await perform(.load, proposal: proposal, source: source, guide: guide, musicRoot: musicRoot).decision
     }
 
     static func accept(for proposal: MidiProposal, source: URL, guide: URL, expectedRevision: Int,
                        musicRoot: URL? = nil) async throws -> Self {
-        try await perform(.accept(expectedRevision), proposal: proposal, source: source, guide: guide, musicRoot: musicRoot)
+        try await perform(.accept(expectedRevision), proposal: proposal, source: source, guide: guide, musicRoot: musicRoot).decision
     }
 
     static func undo(for proposal: MidiProposal, source: URL, guide: URL, expectedRevision: Int,
                      musicRoot: URL? = nil) async throws -> Self {
-        try await perform(.undo(expectedRevision), proposal: proposal, source: source, guide: guide, musicRoot: musicRoot)
+        try await perform(.undo(expectedRevision), proposal: proposal, source: source, guide: guide, musicRoot: musicRoot).decision
+    }
+
+    static func exportAccepted(for proposal: MidiProposal, source: URL, guide: URL, expectedRevision: Int,
+                               musicRoot: URL? = nil) async throws -> URL {
+        let result = try await perform(.export(expectedRevision), proposal: proposal, source: source, guide: guide, musicRoot: musicRoot)
+        guard let url = result.exportedURL else { throw Error.storage }
+        return url
     }
 
     private enum Operation: Sendable {
-        case load, accept(Int), undo(Int)
+        case load, accept(Int), undo(Int), export(Int)
+    }
+
+    private struct TransactionResult: Sendable {
+        let decision: MidiReviewDecision
+        var exportedURL: URL?
     }
 
     private static func perform(_ operation: Operation, proposal: MidiProposal, source: URL,
-                                guide: URL, musicRoot: URL?) async throws -> Self {
+                                guide: URL, musicRoot: URL?) async throws -> TransactionResult {
         let task = Task.detached(priority: .utility) {
             try await transact(operation, proposal: proposal, source: source, guide: guide, musicRoot: musicRoot)
         }
@@ -57,7 +70,7 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
     }
 
     private static func transact(_ operation: Operation, proposal: MidiProposal, source: URL,
-                                 guide: URL, musicRoot: URL?) async throws -> Self {
+                                 guide: URL, musicRoot: URL?) async throws -> TransactionResult {
         // The production Music directory may be a system sandbox alias. Explicit test roots and
         // all descendants must be ordinary directories, as in MidiProposalReader.
         guard let uuid = UUID(uuidString: proposal.requestID),
@@ -72,7 +85,8 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
             defer { free(actual) }
             root = URL(fileURLWithPath: String(cString: actual), isDirectory: true)
         }
-        let directory = try Directory.request(root: root, requestID: proposal.requestID, trustedRoot: musicRoot == nil)
+        let midiDirectory = try Directory.midi(root: root, trustedRoot: musicRoot == nil)
+        let directory = try midiDirectory.directory(["Proposals", proposal.requestID])
         let lock = try await directory.openLock()
         defer { close(lock) }
         try directory.checkFile(lock, named: ".lock")
@@ -90,7 +104,7 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
         var next = state
         switch operation {
         case .load: break
-        case .accept(let expected), .undo(let expected):
+        case .accept(let expected), .undo(let expected), .export(let expected):
             guard state.revision == expected else { throw Error.staleRevision }
         }
 
@@ -114,20 +128,54 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
         case .undo:
             guard state.acceptedVersion == proposal.version, !state.history.isEmpty else { throw Error.nothingToUndo }
             next.acceptedVersion = next.history.removeLast()
+        case .export:
+            guard state.acceptedVersion == proposal.version else { throw Error.notAccepted }
         }
 
-        // Reopen the directory and check both inode and lock to detect a displaced request while
-        // validation was in flight. All writes are relative to the descriptor we actually locked.
-        let current = try Directory.request(root: root, requestID: proposal.requestID, trustedRoot: musicRoot == nil)
-        try directory.checkSameDirectory(current)
-        try current.checkFile(lock, named: ".lock")
-        guard try current.readState(requestID: proposal.requestID) == state else { throw Error.invalidState }
+        // Check the original descriptors against the current paths before a write.
+        func revalidateLocation() throws -> Directory {
+            let currentMidi = try Directory.midi(root: root, trustedRoot: musicRoot == nil)
+            try midiDirectory.checkSameDirectory(currentMidi)
+            let current = try currentMidi.directory(["Proposals", proposal.requestID])
+            try directory.checkSameDirectory(current)
+            try current.checkFile(lock, named: ".lock")
+            guard try current.readState(requestID: proposal.requestID) == state else { throw Error.invalidState }
+            return currentMidi
+        }
+        _ = try revalidateLocation()
+        if case .export = operation {
+            let exports = try midiDirectory.directory(["Exports"], createIfMissing: true)
+            let filename = try exports.writeExport(proposal.midiData, stem: exportStem(source: source, proposal: proposal)) {
+                let currentMidi = try revalidateLocation()
+                try exports.checkSameDirectory(currentMidi.directory(["Exports"]))
+            }
+            let url = root.appendingPathComponent("Mocawave/MIDI/Exports", isDirectory: true)
+                .appendingPathComponent(filename)
+            return TransactionResult(decision: Self(revision: state.revision, acceptedVersion: state.acceptedVersion),
+                                     exportedURL: url)
+        }
         if next != state {
             guard next.revision < Int.max else { throw Error.invalidState }
             next.revision += 1
             try directory.writeState(next)
         }
-        return Self(revision: next.revision, acceptedVersion: next.acceptedVersion)
+        return TransactionResult(decision: Self(revision: next.revision, acceptedVersion: next.acceptedVersion))
+    }
+
+    private static func exportStem(source: URL, proposal: MidiProposal) -> String {
+        let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:\\?*<>|\""))
+        var title = ""
+        var bytes = 0
+        for character in source.deletingPathExtension().lastPathComponent {
+            let sanitized = character.unicodeScalars.contains(where: forbidden.contains) ? "-" : String(character)
+            let length = sanitized.decomposedStringWithCanonicalMapping.utf8.count
+            guard bytes + length <= 120 else { break }
+            title += sanitized
+            bytes += length
+        }
+        title = title.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        if title.isEmpty { title = "Track" }
+        return "\(title) - \(proposal.part.capitalized) - \(proposal.version.prefix(8))"
     }
 
     private static func isDigest(_ value: String) -> Bool {
@@ -187,18 +235,27 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
         private init(_ fd: Int32) { self.fd = fd }
         deinit { close(fd) }
 
-        static func request(root: URL, requestID: String, trustedRoot: Bool) throws -> Directory {
+        static func midi(root: URL, trustedRoot: Bool) throws -> Directory {
             guard root.isFileURL, root.pathComponents.first == "/" else { throw Error.invalidLocation }
             let components = trustedRoot ? [] : Array(root.pathComponents.dropFirst())
             let start = open(trustedRoot ? root.path : "/", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
             guard start >= 0 else { throw Error.invalidLocation }
-            var directory = Directory(start)
-            for component in components + ["Mocawave", "MIDI", "Proposals", requestID] {
+            return try Directory(start).directory(components + ["Mocawave", "MIDI"])
+        }
+
+        func directory(_ components: [String], createIfMissing: Bool = false) throws -> Directory {
+            var directory = self
+            for component in components {
                 guard !component.isEmpty, component != ".", component != "..", !component.contains("/"),
                       !component.utf8.contains(0) else { throw Error.invalidLocation }
-                let fd = openat(directory.fd, component, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-                guard fd >= 0 else { throw Error.invalidLocation }
-                directory = Directory(fd)
+                let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW
+                var child = openat(directory.fd, component, flags)
+                if child < 0, errno == ENOENT, createIfMissing {
+                    guard mkdirat(directory.fd, component, 0o700) == 0 || errno == EEXIST else { throw Error.storage }
+                    child = openat(directory.fd, component, flags)
+                }
+                guard child >= 0 else { throw Error.invalidLocation }
+                directory = Directory(child)
             }
             return directory
         }
@@ -254,6 +311,35 @@ nonisolated struct MidiReviewDecision: Sendable, Equatable {
                   before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec else { throw Error.invalidState }
             try checkFile(descriptor, named: "state.json")
             return try State.parse(data, requestID: requestID)
+        }
+
+        func writeExport(_ data: Data, stem: String, revalidate: () throws -> Void) throws -> String {
+            let temporary = ".export-\(UUID().uuidString)"
+            let descriptor = openat(fd, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard descriptor >= 0 else { throw Error.storage }
+            var published = false
+            defer {
+                close(descriptor)
+                if !published { unlinkat(fd, temporary, 0) }
+            }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+            try handle.write(contentsOf: data)
+            guard fsync(descriptor) == 0 else { throw Error.storage }
+            for index in 1...10_000 {
+                let filename = stem + (index == 1 ? "" : " (\(index))") + ".mid"
+                try Task.checkCancellation()
+                try revalidate()
+                try checkFile(descriptor, named: temporary)
+                // Publish the complete, synced file with an exclusive rename. Existing files,
+                // symlinks and concurrent exports are collisions, never destinations to replace.
+                if renameatx_np(fd, temporary, fd, filename, UInt32(RENAME_EXCL)) == 0 {
+                    published = true
+                    guard fsync(fd) == 0 else { throw Error.storage }
+                    return filename
+                }
+                guard errno == EEXIST else { throw Error.storage }
+            }
+            throw Error.storage
         }
 
         func writeState(_ state: State) throws {

@@ -62,14 +62,15 @@ struct MidiProposalComparison {
     enum DecisionAvailability: Equatable {
         case none, checking, saving, unavailable
         case ready(MidiReviewDecision)
+        case exporting(MidiReviewDecision)
     }
 
     enum DecisionNotice: Equatable {
-        case changed, failed
+        case changed, failed, exportFailed
     }
 
     enum DecisionAction {
-        case accept, undo
+        case accept, undo, export
     }
 
     struct DecisionChange {
@@ -166,12 +167,20 @@ struct MidiProposalComparison {
         switch action {
         case .accept: guard !isAccepted else { return nil }
         case .undo: guard isAccepted, decision.canUndo else { return nil }
+        case .export: guard isAccepted else { return nil }
         }
         let token = UUID()
         decisionToken = token
-        decisionAvailability = .saving
+        decisionAvailability = action == .export ? .exporting(decision) : .saving
         decisionNotice = nil
         return .init(token: token, revision: decision.revision)
+    }
+
+    /// Restore the observed review after export. Only the still-selected proposal may reveal its copy.
+    mutating func finishExport(token: UUID) -> Bool {
+        guard decisionToken == token, case let .exporting(decision) = decisionAvailability else { return false }
+        finishDecision(decision, token: token)
+        return true
     }
 
     /// Reload after a failed write using the same token; never replay the write.
