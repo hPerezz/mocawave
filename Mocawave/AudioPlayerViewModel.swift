@@ -144,13 +144,17 @@ final class AudioPlayerViewModel: ObservableObject {
     @Published private(set) var engineStart: EngineStartState = .idle
     private var engineTask: Task<Void, Never>?
     private var engineAutoStartURL: URL?
+    @Published private(set) var studioStemsPhase: String?
     private var stemsTask: Task<Void, Never>?
     /// MIDI from the stems (drums + bass), made by the local midi agent (dev builds).
     @Published private(set) var studioGuide: MidiSet?
     @Published private(set) var midiRoute: String?
     @Published private(set) var studioFallback = false
     @Published private(set) var midiState: MidiState = FeatureFlags.trackInfo ? .idle : .unavailable
+    @Published private(set) var studioMidiPhase: String?
     private var midiTask: Task<Void, Never>?
+    private var midiStateBeforePreparation: MidiState?
+    private var midiRouteBeforePreparation: String?
     /// Live spectrum + stereo field (Modules/FreqAnalyzer): what is analyzed (several stems overlay), empty = off.
     @Published private(set) var analyzerTargets: [AnalyzerTarget] = []
     private let freqAnalyzer = FreqAnalyzerController()
@@ -1496,6 +1500,7 @@ final class AudioPlayerViewModel: ObservableObject {
     private func resetStems() {
         stemsTask?.cancel()
         stemsTask = nil
+        studioStemsPhase = nil
         if analyzerTargets.contains(where: { if case .stem = $0 { return true } else { return false } }) {
             setAnalyzer([])   // the stem nodes are about to go
         }
@@ -1512,6 +1517,9 @@ final class AudioPlayerViewModel: ObservableObject {
         // The mix mode follows the drawer, which may stay open across tracks.
         midiTask?.cancel()
         midiTask = nil
+        studioMidiPhase = nil
+        midiStateBeforePreparation = nil
+        midiRouteBeforePreparation = nil
         studioGuide = nil
         midiRoute = nil
         studioFallback = false
@@ -1572,6 +1580,9 @@ final class AudioPlayerViewModel: ObservableObject {
         guard FeatureFlags.trackInfo else { return }
         let path = agentURL(url).path
         midiTask?.cancel()
+        studioMidiPhase = nil
+        midiStateBeforePreparation = nil
+        midiRouteBeforePreparation = nil
         midiTask = Task { [weak self] in
             #if MOCA_LIVE_DEV
             let saved = await MidiClient.shared.savedStudio(for: path)
@@ -1623,12 +1634,28 @@ final class AudioPlayerViewModel: ObservableObject {
         return nil
     }
 
+    static func prepareStudioMidiClient(timeout: TimeInterval = 5,
+                                        current: () -> Double?,
+                                        makeClient: (Double) -> MidiClient = {
+                                            MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: $0))
+                                        }) async -> MidiClient? {
+        guard let tempo = await awaitStudioTempo(timeout: timeout, current),
+              !Task.isCancelled else { return nil }
+        return makeClient(tempo)
+    }
+
     /// Make the drums + bass MIDI for the open track (needs its stems). Progress lands in `midiState`.
     func makeMidi() {
         guard FeatureFlags.trackInfo, let url = currentURL, !midiState.isWorking else { return }
         let path = agentURL(url).path
         midiTask?.cancel()
+        midiStateBeforePreparation = midiState
+        midiRouteBeforePreparation = midiRoute
         midiRoute = nil
+        studioMidiPhase = nil
+        #if MOCA_LIVE_DEV
+        if AgentAPI.isStudioPath(path) { studioMidiPhase = "Starting Studio…" }
+        #endif
         midiState = .queued(position: 0)
         midiTask = Task { [weak self] in
             #if MOCA_LIVE_DEV
@@ -1641,12 +1668,28 @@ final class AudioPlayerViewModel: ObservableObject {
             #endif
             guard !Task.isCancelled, self?.currentURL == url else { return }
             self?.midiRoute = studio ? "Studio 26" : "Legacy"
-            let tempo = self?.beatGrid?.bpm ?? self?.displayBPM.map(Double.init) ?? 120
-            if !studio, let installed = MidiClient.installed(sourcePath: path) {
-                self?.midiState = .ready(installed)
-                return
+            let client: MidiClient
+            if studio {
+                self?.studioMidiPhase = "Detecting tempo…"
+                let prepared = await Self.prepareStudioMidiClient(current: { [weak self] in
+                    guard let self, self.currentURL == url else { return nil }
+                    return self.beatGrid?.bpm ?? self.displayBPM.map(Double.init)
+                })
+                guard !Task.isCancelled, self?.currentURL == url else { return }
+                self?.clearStudioMidiPreparation()
+                guard let prepared else {
+                    self?.midiState = .failed("Couldn't detect tempo. Wait for BPM detection, then retry.")
+                    return
+                }
+                client = prepared
+            } else {
+                self?.clearStudioMidiPreparation()
+                if let installed = MidiClient.installed(sourcePath: path) {
+                    self?.midiState = .ready(installed)
+                    return
+                }
+                client = .shared
             }
-            let client = studio ? MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo)) : .shared
             let result = await client.make(sourcePath: path) { [weak self] state in
                 await self?.applyMidiProgress(state, for: url)
             }
@@ -1669,6 +1712,25 @@ final class AudioPlayerViewModel: ObservableObject {
         }
     }
 
+    private func clearStudioMidiPreparation() {
+        studioMidiPhase = nil
+        midiStateBeforePreparation = nil
+        midiRouteBeforePreparation = nil
+    }
+
+    func cancelStudioMidiPreparation() {
+        guard studioMidiPhase != nil else { return }
+        midiTask?.cancel()
+        midiTask = nil
+        if let previous = midiStateBeforePreparation, case .ready = previous {
+            midiState = previous
+        } else {
+            midiState = studioGuide.map { .ready($0) } ?? midiStateBeforePreparation ?? .idle
+        }
+        midiRoute = midiRouteBeforePreparation
+        clearStudioMidiPreparation()
+    }
+
     private func applyMidiProgress(_ state: MidiState, for url: URL) {
         guard !Task.isCancelled, currentURL == url, midiTask?.isCancelled == false else { return }
         midiState = state
@@ -1678,9 +1740,13 @@ final class AudioPlayerViewModel: ObservableObject {
     func separateStems() {
         guard FeatureFlags.trackInfo, let url = currentURL, !stemsState.isWorking, stemsState != .ready else { return }
         stemsTask?.cancel()
+        let path = agentURL(url).path
+        studioStemsPhase = nil
+        #if MOCA_LIVE_DEV
+        if AgentAPI.isStudioPath(path) { studioStemsPhase = "Starting Studio…" }
+        #endif
         stemsState = .queued(position: 0)
         stemsTask = Task { [weak self] in
-            let path = self?.agentURL(url).path ?? url.path
             #if MOCA_LIVE_DEV
             let route = await StudioStartup.shared.route(for: path)
             guard !Task.isCancelled, self?.currentURL == url else { return }
@@ -1690,6 +1756,7 @@ final class AudioPlayerViewModel: ObservableObject {
             let studio = false
             #endif
             guard !Task.isCancelled, self?.currentURL == url else { return }
+            self?.studioStemsPhase = nil
             let client = studio ? StemClient(base: AgentAPI.studio) : .shared
             let result = await client.separate(url, agentPath: path) { [weak self] state in
                 await self?.applyStemsProgress(state, for: url)
@@ -1751,6 +1818,7 @@ final class AudioPlayerViewModel: ObservableObject {
     func cancelStems() {
         stemsTask?.cancel()
         stemsTask = nil
+        studioStemsPhase = nil
         stemsState = StemsState.initial
     }
 

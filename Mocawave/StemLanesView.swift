@@ -126,6 +126,8 @@ struct StemLanesView: View {
     var duration: Double = 0
     /// MIDI from the drums / bass stems (chip on those lanes).
     var midi: MidiState = .unavailable
+    var midiPhase: String? = nil
+    var midiFailure: String? = nil
     /// What the analyzer listens to (empty = off) and its frames; a nil feed hides the analyzer toggles.
     var analyzerTargets: [AnalyzerTarget] = []
     var analyzerFeed: AnalyzerFeed? = nil
@@ -158,7 +160,7 @@ struct StemLanesView: View {
     init(state: StemsState, lanes: [StemLane], progress: Double, hasTrack: Bool, columns: StemLaneColumns,
          actions: StemLaneActions = StemLaneActions(), engine: EngineStartState = .idle,
          sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0,
-         midi: MidiState = .unavailable, analyzerTargets: [AnalyzerTarget] = [], analyzerFeed: AnalyzerFeed? = nil,
+         midi: MidiState = .unavailable, midiPhase: String? = nil, midiFailure: String? = nil, analyzerTargets: [AnalyzerTarget] = [], analyzerFeed: AnalyzerFeed? = nil,
          midiViewer: StemKind? = nil, viewport: StemViewport = .init(), folded: Set<StemKind> = [],
          selection: Range<Double>? = nil) {
         self.viewport = viewport
@@ -166,6 +168,8 @@ struct StemLanesView: View {
         self.selection = selection
         self.engine = engine
         self.midi = midi
+        self.midiPhase = midiPhase
+        self.midiFailure = midiFailure
         self.analyzerTargets = analyzerTargets
         self.analyzerFeed = analyzerFeed
         self.midiViewer = midiViewer
@@ -226,7 +230,8 @@ struct StemLanesView: View {
             if ready {
                 StemGlobalRow(trackCount: lanes.count, progress: progress, allMuted: lanes.allSatisfy(\.isMuted), anySolo: anySolo, sections: sections, viewport: viewport, activeLoop: actions.looping ? selection : nil,
                               columns: columns, actions: actions,
-                              analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix))
+                              analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.mix),
+                              midiPhase: midiPhase, midiFailure: midiFailure)
                 ForEach(Array(lanes.enumerated()), id: \.element.kind) { index, lane in
                     StemLaneRow(lane: lane, index: index, anySolo: anySolo, isRevealed: index < revealed,
                                 progress: progress, columns: columns, actions: actions, layout: layout, viewport: viewport, folded: folded.contains(lane.kind), midi: midi,
@@ -320,6 +325,7 @@ struct StemsHeaderAccessory: View {
     let isMixDirty: Bool
     let audition: StudioAudition?
     var proposalAudition: Bool? = nil
+    var studioPhase: String? = nil
     let trailingWidth: CGFloat
     let onCancel: () -> Void
     let onReset: () -> Void
@@ -352,21 +358,21 @@ struct StemsHeaderAccessory: View {
 
     @ViewBuilder
     private var working: some View {
-        Text(state.stageLabel.uppercased())
+        Text(studioPhase ?? state.stageLabel.uppercased())
             .font(.system(size: 8, weight: .semibold, design: .monospaced))
             .foregroundColor(.white.opacity(0.72))
             .lineLimit(1)
             .fixedSize()
-        StemProgressBar(progress: state.displayProgress)
+        StemProgressBar(progress: studioPhase == nil ? state.displayProgress : nil)
             .frame(height: 4)
-        if let p = state.displayProgress {
+        if studioPhase == nil, let p = state.displayProgress {
             Text("\(Int((p * 100).rounded(.down)))%")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.92))
                 .monospacedDigit()
                 .fixedSize()
         }
-        if let eta = state.etaText {
+        if studioPhase == nil, let eta = state.etaText {
             Text(eta)
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
                 .foregroundColor(.white.opacity(0.5))
@@ -1180,13 +1186,34 @@ struct StemGlobalRow: View {
     let actions: StemLaneActions
     /// MIX analyzer toggle state; nil hides it.
     var analyzerOn: Bool? = nil
+    var midiPhase: String? = nil
+    var midiFailure: String? = nil
 
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text("TRACKS   /   " + String(format: "%02d", trackCount))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(MocaTheme.secondaryText)
+                if let midiPhase {
+                    Text(midiPhase == "Detecting tempo…" ? "BPM…" : "Starting…")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(MocaTheme.secondaryText)
+                        .lineLimit(1)
+                        .help(midiPhase)
+                        .accessibilityLabel("MIDI: " + midiPhase)
+                } else if let midiFailure {
+                    Button(action: actions.makeMidi) {
+                        Text("MIDI · Retry")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.orange)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .help(midiFailure)
+                    .accessibilityLabel("Retry MIDI: " + midiFailure)
+                } else {
+                    Text("TRACKS   /   " + String(format: "%02d", trackCount))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(MocaTheme.secondaryText)
+                }
                 Spacer(minLength: 4)
                 if let analyzerOn {
                     AnalyzerToggle(isOn: analyzerOn, color: AnalyzerTarget.mix.color,
@@ -1206,6 +1233,7 @@ struct StemGlobalRow: View {
             SectionRuler(sections: sections, progress: progress, viewport: viewport,
                          activeLoop: activeLoop, seek: actions.seek, loopRange: actions.loopRange)
                 .padding(.trailing, columns.trailing)
+
         }
         .frame(height: StemLaneMetrics.globalRowHeight)
     }

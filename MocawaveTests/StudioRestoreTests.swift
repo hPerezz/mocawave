@@ -122,8 +122,14 @@ final class StudioRestoreTests: XCTestCase {
     @MainActor func testRestoreWithoutTempoTimesOutWithoutInventing120() async {
         let tempo = await AudioPlayerViewModel.awaitStudioTempo(timeout: 0) { nil }
         XCTAssertNil(tempo)
-        let invalid = await AudioPlayerViewModel.awaitStudioTempo(timeout: 0) { 0 }
-        XCTAssertNil(invalid)
+        for bpm in [0, 19.9, 400.1, .nan, .infinity] {
+            let invalid = await AudioPlayerViewModel.awaitStudioTempo(timeout: 0) { bpm }
+            XCTAssertNil(invalid)
+        }
+        for bpm in [20.0, 400.0] {
+            let valid = await AudioPlayerViewModel.awaitStudioTempo(timeout: 0) { bpm }
+            XCTAssertEqual(valid, bpm)
+        }
     }
 
     @MainActor func testCancelledTempoWaitDoesNotReturnDefault() async {
@@ -133,6 +139,29 @@ final class StudioRestoreTests: XCTestCase {
         }
         let tempo = await task.value
         XCTAssertNil(tempo)
+    }
+
+    @MainActor func testCancelledStudioPreparationDoesNotSubmit() async {
+        let session = mockStudioSession()
+        let began = expectation(description: "Tempo wait began")
+        let task = Task { @MainActor in
+            var firstRead = true
+            let client = await AudioPlayerViewModel.prepareStudioMidiClient(current: {
+                if firstRead {
+                    began.fulfill()
+                    firstRead = false
+                }
+                return nil
+            }, makeClient: {
+                MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: $0), session: session)
+            })
+            guard let client else { return }
+            _ = await client.make(sourcePath: "/Music/unused.mp3") { _ in }
+        }
+        await fulfillment(of: [began], timeout: 1)
+        task.cancel()
+        await task.value
+        XCTAssertEqual(StudioTransport.methods(), [])
     }
 
     func testOpeningChecksOnlyGET() throws {

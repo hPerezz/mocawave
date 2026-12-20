@@ -866,6 +866,7 @@ struct ContentView: View {
     @State private var preferLab = true
     @State private var autoGuide = true
     @State private var showSavedStudio = false
+    @State private var pendingStudioGuideSelection = false
     @State private var viewport = StemViewport()
     @State private var folded: Set<StemKind> = []
     @State private var selection: Range<Double>?
@@ -1095,6 +1096,7 @@ struct ContentView: View {
             midiViewer = nil
         }
         .task(id: viewModel.loadedURL) {
+            pendingStudioGuideSelection = false
             baseline = nil
             revision = nil
             let restoring = tab.timelineURL == viewModel.loadedURL
@@ -1125,8 +1127,14 @@ struct ContentView: View {
         }
         .onChange(of: midiViewer) { _ in viewModel.endAudition() }
         .onChange(of: displayedMidi) { state in
+            if viewModel.studioMidiPhase != nil { return }
             if viewModel.auditioningProposal != nil { viewModel.endAudition() }
             if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
+        }
+        .onChange(of: viewModel.midiState) { state in
+            guard pendingStudioGuideSelection, !state.isWorking else { return }
+            pendingStudioGuideSelection = false
+            if case .ready = state { chooseGuide(0) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
         .onChange(of: targetStemsLayout) { layout in
@@ -1464,6 +1472,7 @@ struct ContentView: View {
                     isMixDirty: viewModel.isStemMixDirty,
                     audition: viewModel.audition,
                     proposalAudition: viewModel.auditioningProposal,
+                    studioPhase: viewModel.studioStemsPhase,
                     trailingWidth: Self.stemColumns.trailing,
                     onCancel: { viewModel.cancelStems() },
                     onReset: { withAnimation(MocaMotion.state) { viewModel.resetStemMix() } }
@@ -1514,6 +1523,8 @@ struct ContentView: View {
                     grid: viewModel.beatGrid,
                     duration: viewModel.duration,
                     midi: displayedMidi,
+                    midiPhase: viewModel.studioMidiPhase,
+                    midiFailure: midiFailure,
                     analyzerTargets: viewModel.analyzerTargets,
                     analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil,
                     midiViewer: midiViewer, viewport: viewport, folded: folded, selection: selection
@@ -1562,8 +1573,15 @@ struct ContentView: View {
     }
 
     private func generateMidi() {
-        chooseGuide(0)
+        guard !viewModel.midiState.isWorking else { return }
         viewModel.makeMidi()
+        pendingStudioGuideSelection = viewModel.studioMidiPhase != nil
+        if !pendingStudioGuideSelection { chooseGuide(0) }
+    }
+
+    private func cancelMidiPreparation() {
+        pendingStudioGuideSelection = false
+        viewModel.cancelStudioMidiPreparation()
     }
 
     private func planner(_ count: Int) -> StemLoopPlanner? {
@@ -1666,6 +1684,11 @@ struct ContentView: View {
     }
     #endif
 
+    private var midiFailure: String? {
+        if case .failed(let reason) = viewModel.midiState { return reason }
+        return nil
+    }
+
     private var timelineTools: some View {
         let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
         return HStack(spacing: 6) {
@@ -1683,8 +1706,15 @@ struct ContentView: View {
                 if let route = viewModel.midiRoute {
                     Text(route == "Legacy" ? "Legacy · MIDI only" : "Studio 26 · MIDI + DNA")
                 }
-                Button("Generate MIDI + DNA", action: generateMidi)
-                    .disabled(viewModel.midiState.isWorking)
+                if let phase = viewModel.studioMidiPhase {
+                    Text(phase)
+                    Button("Cancel preparation", action: cancelMidiPreparation)
+                }
+                if let failure = midiFailure {
+                    Text(failure)
+                }
+                Button(midiFailure == nil ? "Generate MIDI + DNA" : "Retry MIDI + DNA", action: generateMidi)
+                    .disabled(viewModel.midiState.isWorking || viewModel.studioMidiPhase != nil)
                 if labSet != nil || viewModel.studioGuide != nil {
                     Divider()
                     if viewModel.studioGuide != nil {
@@ -1697,7 +1727,11 @@ struct ContentView: View {
                     }
                 }
             } label: {
-                if displayedMidi.set?.manifest.version == 26 {
+                if viewModel.studioMidiPhase != nil {
+                    Text("MIDI…")
+                } else if midiFailure != nil {
+                    Text("MIDI!").foregroundColor(.orange)
+                } else if displayedMidi.set?.manifest.version == 26 {
                     Text("ST 26").foregroundColor(MocaTheme.Stem.bass)
                 } else if preferLab, let labSet {
                     Text("LAB " + String(labSet.manifest.version)).foregroundColor(MocaTheme.Stem.bass)
@@ -1714,7 +1748,7 @@ struct ContentView: View {
             }
             .onChange(of: viewModel.loadedURL) { _ in reviewAnchor = nil; reviewNote = "" }
             #endif
-            .help("Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
+            .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
             Divider().frame(height: 12)
             loopTools
             Divider().frame(height: 12)
