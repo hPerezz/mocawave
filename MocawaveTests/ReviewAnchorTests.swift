@@ -57,7 +57,7 @@ final class ReviewAnchorTests: XCTestCase {
         let anchor = ReviewAnchor(source: source, seconds: 5, selection: nil, duration: 60,
                                   guideSet: set, grid: nil)
         XCTAssertEqual(anchor.availableParts, [.bass])
-        XCTAssertEqual(anchor.guideLabel, "Studio 26 · MIDI + DNA")
+        XCTAssertEqual(anchor.guideLabel, "Studio 26 · MIDI")
         let file = try anchor.save("Bass", part: .bass, in: root)
         let data = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         XCTAssertEqual(data["part"] as? String, "bass")

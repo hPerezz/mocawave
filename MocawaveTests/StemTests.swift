@@ -3,6 +3,33 @@ import XCTest
 @testable import Mocawave
 
 final class StemTests: XCTestCase {
+    func testStemSelectionShiftTogglesAndPlainClickReplaces() {
+        let drums = StemSelection.clicked(.drums, in: [], adding: false)
+        let pair = StemSelection.clicked(.bass, in: drums, adding: true)
+        XCTAssertEqual(pair, [.drums, .bass])
+        XCTAssertEqual(StemSelection.clicked(.drums, in: pair, adding: true), [.bass])
+        XCTAssertEqual(StemSelection.clicked(.vocals, in: pair, adding: false), [.vocals])
+    }
+
+    func testGroupedStemToggleNormalizesMixedStateAndKeepsOtherLanes() {
+        var drums = StemLane(kind: .drums, peaks: [1], rmsDb: nil)
+        drums.isMuted = true
+        let bass = StemLane(kind: .bass, peaks: [1], rmsDb: nil)
+        var vocals = StemLane(kind: .vocals, peaks: [1], rmsDb: nil)
+        vocals.isSoloed = true
+        let lanes = [drums, bass, vocals]
+        let selected: Set<StemKind> = [.drums, .bass]
+        let muted = StemSelection.toggled(lanes, selected: selected, property: \.isMuted)
+        XCTAssertEqual(muted.map(\.isMuted), [true, true, false])
+        let unmuted = StemSelection.toggled(muted, selected: selected, property: \.isMuted)
+        XCTAssertEqual(unmuted.map(\.isMuted), [false, false, false])
+        let soloed = StemSelection.toggled(unmuted, selected: selected, property: \.isSoloed)
+        XCTAssertEqual(soloed.map(\.isSoloed), [true, true, true])
+        let unsoloed = StemSelection.toggled(soloed, selected: selected, property: \.isSoloed)
+        XCTAssertEqual(unsoloed.map(\.isSoloed), [false, false, true])
+        XCTAssertEqual(StemSelection.toggled(lanes, selected: [.other], property: \.isMuted), lanes)
+    }
+
     @MainActor
     func testStemPromptActions() {
         XCTAssertEqual(StemPromptAction.resolve(.idle, track: true, engine: .idle), .generate)

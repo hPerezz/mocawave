@@ -38,7 +38,6 @@ struct TrackInfoFooter: View {
             }
             Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 11).accessibilityHidden(true)
             HStack(spacing: 5) {
-                Text("REAL QUALITY").font(.system(size: 9, weight: .medium, design: .monospaced))
                 Text(quality).font(.system(size: 10, weight: .semibold, design: .monospaced))
             }
             .foregroundColor(Color(white: 0.79))

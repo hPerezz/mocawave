@@ -869,6 +869,7 @@ struct ContentView: View {
     @State private var pendingStudioGuideSelection = false
     @State private var viewport = StemViewport()
     @State private var folded: Set<StemKind> = []
+    @State private var selectedStems: Set<StemKind> = []
     @State private var selection: Range<Double>?
     @State private var timelineSource: URL?
     @State private var selectionLoop: Range<Double>?
@@ -1079,9 +1080,7 @@ struct ContentView: View {
             installKeyMonitor()
         }
         .onDisappear {
-            #if MOCA_LIVE_DEV
-            evidenceRoute = nil
-            #endif
+            selectedStems = []
             viewModel.endAudition()
             removeKeyMonitor()
             tab.timelineURL = timelineSource
@@ -1102,6 +1101,7 @@ struct ContentView: View {
             midiViewer = nil
         }
         .task(id: viewModel.loadedURL) {
+            selectedStems = []
             pendingStudioGuideSelection = false
             baseline = nil
             revision = nil
@@ -1120,7 +1120,6 @@ struct ContentView: View {
             if let selection { PlayerTabSelection.reveal(selection, viewport: &viewport) }
             midiViewer = nil
             #if MOCA_LIVE_DEV
-            applyAlbumDNAPassage()
             if let url = viewModel.loadedURL {
                 let original = await MidiClient.lab(for: url, version: 24)
                 guard !Task.isCancelled, url == viewModel.loadedURL else { return }
@@ -1137,11 +1136,6 @@ struct ContentView: View {
             selectionLoop = loop
             if let loop, viewModel.duration > 0 { selectSeconds(loop, loop: false) }
         }
-        #if MOCA_LIVE_DEV
-        .onChange(of: tab.albumDNAPassage) { _ in
-            applyAlbumDNAPassage()
-        }
-        #endif
         .onChange(of: midiViewer) { _ in viewModel.endAudition() }
         .onChange(of: displayedMidi) { state in
             if viewModel.studioMidiPhase != nil { return }
@@ -1153,7 +1147,10 @@ struct ContentView: View {
             pendingStudioGuideSelection = false
             if case .ready = state { chooseGuide(0) }
         }
-        .onChange(of: openDrawers) { tab.openDrawers = $0 }
+        .onChange(of: openDrawers) { drawers in
+            tab.openDrawers = drawers
+            if !drawers.contains(.stems) { selectedStems = [] }
+        }
         .onChange(of: targetStemsLayout) { layout in
             scheduleStemsResize(to: layout)
         }
@@ -1356,10 +1353,6 @@ struct ContentView: View {
     private var playerFooter: some View {
         if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
             HStack(spacing: 14) {
-                #if MOCA_LIVE_DEV
-                AlbumDNAButton(shown: $tabStore.showingAlbumDNA)
-                Divider().frame(height: 12)
-                #endif
                 TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),
                             onRetry: { viewModel.retryTrackInfo() },
                             engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
@@ -1552,7 +1545,8 @@ struct ContentView: View {
                     midiViewer: midiViewer, viewport: viewport, folded: folded, selection: selection,
                     activeLoop: viewModel.duration > 0
                         ? viewModel.studioLoop.map { ($0.lowerBound / viewModel.duration)..<($0.upperBound / viewModel.duration) }
-                        : nil
+                        : nil,
+                    selectedKinds: $selectedStems
                 )
                 .stemTimelineScroll(viewport: $viewport, leading: Self.stemColumns.leading,
                                     trailing: Self.stemColumns.trailing,
@@ -1599,9 +1593,6 @@ struct ContentView: View {
     }
 
     private func chooseGuide(_ version: Int) {
-        #if MOCA_LIVE_DEV
-        evidenceRoute = nil
-        #endif
         viewModel.endAudition()
         if version == 0 && midiViewer == .vocals { midiViewer = nil }
         autoGuide = false
@@ -1682,48 +1673,6 @@ struct ContentView: View {
     }
 
     #if MOCA_LIVE_DEV
-    @State private var evidenceRoute: StudioEvidenceRoute?
-    private var evidenceGuide: MidiSet? {
-        guard viewModel.loadedURL != nil, let saved = viewModel.studioGuide,
-              displayedMidi.set == saved,
-              saved.manifest.version == 26 else { return nil }
-        guard saved.manifest.source.path != nil else { return nil }
-        return saved
-    }
-
-    private func beginEvidence() {
-        guard let source = viewModel.loadedURL, let set = evidenceGuide,
-              MidiClient.validStudioManifest(set.manifest, source: source) else { return }
-        evidenceRoute = StudioEvidenceRoute(source: source, set: set, tabID: tab.id)
-    }
-
-    private func applyAlbumDNAPassage() {
-        guard tabStore.selectedID == tab.id,
-              timelineSource == viewModel.loadedURL,
-              viewModel.duration > 0,
-              let request = tab.takeAlbumDNAPassage(for: timelineSource),
-              request.range == viewModel.studioLoop else { return }
-        let range = (request.range.lowerBound / viewModel.duration)..<(request.range.upperBound / viewModel.duration)
-        selection = range
-        selectionLoop = viewModel.studioLoop
-        PlayerTabSelection.reveal(range, viewport: &viewport)
-    }
-
-    private func selectEvidence(_ seconds: Double, loop: Bool, route: StudioEvidenceRoute) {
-        guard evidenceRoute == route,
-              route.matches(source: viewModel.loadedURL, set: evidenceGuide, tabID: tabStore.selectedID),
-              MidiClient.validStudioManifest(route.set.manifest, source: route.source),
-              let range = StudioEvidenceRoute.window(at: seconds, duration: viewModel.duration,
-                                                      grid: viewModel.beatGrid, bpm: route.set.manifest.bpm) else { return }
-        if loop {
-            guard let loopRange = StudioEvidenceRoute.loopSeconds(for: range, duration: viewModel.duration) else { return }
-            viewModel.setStudioLoop(loopRange)
-        }
-        selection = range
-        StudioEvidenceRoute.reveal(range, viewport: &viewport)
-        evidenceRoute = nil
-    }
-
     @State private var reviewAnchor: ReviewAnchor?
     @State private var reviewNote = ""
     private var reviews: URL { MidiClient.root.appendingPathComponent("Review", isDirectory: true) }
@@ -1765,16 +1714,13 @@ struct ContentView: View {
                 Divider()
                 #if MOCA_LIVE_DEV
                 Button("Ask Brisa…", action: beginReview)
-                if evidenceGuide != nil {
-                    Button("Show Studio DNA", action: beginEvidence)
-                }
                 Divider()
                 #endif
                 if viewModel.studioFallback {
                     Text("Studio unavailable · Legacy fallback")
                 }
                 if let route = viewModel.midiRoute {
-                    Text(route == "Legacy" ? "Legacy · MIDI only" : "Studio 26 · MIDI + DNA")
+                    Text(route == "Legacy" ? "Legacy · MIDI" : "Studio 26 · MIDI")
                 }
                 if let phase = viewModel.studioMidiPhase {
                     Text(phase)
@@ -1783,12 +1729,12 @@ struct ContentView: View {
                 if let failure = midiFailure {
                     Text(failure)
                 }
-                Button(midiFailure == nil ? "Generate MIDI + DNA" : "Retry MIDI + DNA", action: generateMidi)
+                Button(midiFailure == nil ? "Generate MIDI" : "Retry MIDI", action: generateMidi)
                     .disabled(viewModel.midiState.isWorking || viewModel.studioMidiPhase != nil)
                 if labSet != nil || viewModel.studioGuide != nil {
                     Divider()
                     if viewModel.studioGuide != nil {
-                        Button("Studio 26 · MIDI + DNA") { chooseGuide(26) }
+                        Button("Studio 26 · MIDI") { chooseGuide(26) }
                     }
                     if baseline != nil { Button("Lab 24 · Baseline") { chooseGuide(24) } }
                     if revision != nil { Button("Lab 25 · Revised + vocal bends") { chooseGuide(25) } }
@@ -1829,21 +1775,10 @@ struct ContentView: View {
             .onChange(of: viewModel.loadedURL) { _ in
                 reviewAnchor = nil
                 reviewNote = ""
-                evidenceRoute = nil
             }
-            .onChange(of: tabStore.selectedID) { _ in evidenceRoute = nil }
-            .onChange(of: displayedMidi) { _ in evidenceRoute = nil }
-            .onChange(of: viewModel.studioGuide) { _ in evidenceRoute = nil }
             #endif
-            .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
+            .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI for tracks in Music. Offline fallback generates legacy MIDI.")
         })
-        #if MOCA_LIVE_DEV
-        .popover(item: $evidenceRoute, arrowEdge: .bottom) { route in
-            StudioEvidenceView(set: route.set, source: route.source) { seconds, loop in
-                selectEvidence(seconds, loop: loop, route: route)
-            }
-        }
-        #endif
     }
 
     @ViewBuilder private var auditionControls: some View {
@@ -2074,7 +2009,7 @@ struct ContentView: View {
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
         #if MOCA_LIVE_DEV
-        if reviewAnchor != nil || evidenceRoute != nil { return false }
+        if reviewAnchor != nil { return false }
         #endif
         // Numeric tempo entry must never trigger mute, delete-cue or seek shortcuts.
         if event.window?.firstResponder is NSTextView { return false }
@@ -2098,6 +2033,17 @@ struct ContentView: View {
         }
         let stemsOpen = openDrawers.contains(.stems)
         if stemsOpen, flags.isEmpty, adjustment == nil {
+            let targets = selectedStems.intersection(viewModel.visibleStemLanes.map(\.kind))
+            if viewModel.stemsState == .ready, !targets.isEmpty,
+               timelineSource == viewModel.loadedURL, tabStore.selectedID == tab.id,
+               event.keyCode == 1 || event.keyCode == 46 {
+                if !event.isARepeat {
+                    viewModel.stemLanes = StemSelection.toggled(
+                        viewModel.stemLanes, selected: targets,
+                        property: event.keyCode == 1 ? \.isSoloed : \.isMuted)
+                }
+                return true
+            }
             let parts: [UInt16: StemKind] = [35: .vocals, 11: .bass, 2: .drums]
             if let kind = parts[event.keyCode], displayedMidi.set?.manifest.parts[kind.rawValue] != nil,
                viewModel.visibleStemLanes.contains(where: { $0.kind == kind }) {

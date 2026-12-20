@@ -80,6 +80,26 @@ struct StemLane: Identifiable, Equatable, Sendable {
     }
 }
 
+enum StemSelection {
+    static func clicked(_ kind: StemKind, in selected: Set<StemKind>, adding: Bool) -> Set<StemKind> {
+        guard adding else { return [kind] }
+        return selected.symmetricDifference([kind])
+    }
+
+    static func toggled(_ lanes: [StemLane], selected: Set<StemKind>,
+                        property: WritableKeyPath<StemLane, Bool>) -> [StemLane] {
+        let targets = lanes.filter { selected.contains($0.kind) }
+        guard !targets.isEmpty else { return lanes }
+        let enabled = !targets.allSatisfy { $0[keyPath: property] }
+        return lanes.map { lane in
+            guard selected.contains(lane.kind) else { return lane }
+            var updated = lane
+            updated[keyPath: property] = enabled
+            return updated
+        }
+    }
+}
+
 enum StemsState: Equatable, Sendable {
     /// Nothing cached and no way to separate (release build without the agent).
     case unavailable

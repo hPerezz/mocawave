@@ -240,12 +240,6 @@ struct MocawaveRootView: View {
         ZStack(alignment: .bottomLeading) {
             ContentView(tab: store.selected)
                 .id(store.selectedID)
-            #if MOCA_LIVE_DEV
-            // Keep the DNA presenter outside the selected tab's identity.
-            AlbumDNAPresenter(tabs: store)
-                .frame(width: 1, height: 1)
-                .padding(.leading, 46).padding(.bottom, 29)
-            #endif
         }
         .configureWindow { window in
             window.titleVisibility = .hidden

@@ -145,7 +145,11 @@ struct StemLanesView: View {
     /// How many lanes have been revealed (they come in one by one when separation finishes).
     @State private var revealed: Int
     @State private var revealGeneration = 0
-    @State private var selectedKind: StemKind?
+    @Binding private var selectedKinds: Set<StemKind>
+
+    private func select(_ kind: StemKind) {
+        selectedKinds = StemSelection.clicked(kind, in: selectedKinds, adding: NSEvent.modifierFlags.contains(.shift))
+    }
 
     /// Selection is independent of gain and routing. Clicking the time ruler only seeks.
     private func selectLane(at y: CGFloat) {
@@ -153,7 +157,7 @@ struct StemLanesView: View {
         for lane in lanes {
             let bottom = top + (folded.contains(lane.kind) ? StemLaneMetrics.foldedHeight : StemLaneMetrics.laneHeight)
             if (top..<bottom).contains(y) {
-                if selectedKind != lane.kind { selectedKind = lane.kind }
+                select(lane.kind)
                 return
             }
             top = bottom + StemLaneMetrics.spacing
@@ -165,7 +169,9 @@ struct StemLanesView: View {
          sections: [WaveformSection] = [], grid: BeatGrid? = nil, duration: Double = 0,
          midi: MidiState = .unavailable, midiPhase: String? = nil, midiFailure: String? = nil, analyzerTargets: [AnalyzerTarget] = [], analyzerFeed: AnalyzerFeed? = nil,
          midiViewer: StemKind? = nil, viewport: StemViewport = .init(), folded: Set<StemKind> = [],
-         selection: Range<Double>? = nil, activeLoop: Range<Double>? = nil) {
+         selection: Range<Double>? = nil, activeLoop: Range<Double>? = nil,
+         selectedKinds: Binding<Set<StemKind>> = .constant([])) {
+        _selectedKinds = selectedKinds
         self.viewport = viewport
         self.folded = folded
         self.selection = selection
@@ -241,9 +247,8 @@ struct StemLanesView: View {
                                 progress: progress, columns: columns, actions: actions, layout: layout, viewport: viewport, folded: folded.contains(lane.kind), midi: midi,
                                 analyzerOn: analyzerFeed == nil ? nil : analyzerTargets.contains(.stem(lane.kind)),
                                 isViewingMidi: midiViewer == lane.kind,
-                                isSelected: selectedKind == lane.kind || lane.isSoloed ||
-                                    analyzerTargets.contains(.stem(lane.kind)) || midiViewer == lane.kind,
-                                select: { selectedKind = lane.kind })
+                                isSelected: selectedKinds.contains(lane.kind),
+                                select: { select(lane.kind) })
                 }
                 if FeatureFlags.barRuler, let grid, duration > 0 {
                     // Bar numbers under the lanes, on the lanes' time axis (same columns as the waveforms).
@@ -286,9 +291,7 @@ struct StemLanesView: View {
     /// Uses the key's values, not `self`: on macOS 12/13 onChange closures can see the previous view's
     /// properties (the cue flags never revealed because of that).
     private func reveal(_ key: RevealKey) {
-        if let selectedKind, !key.ready || !key.kinds.contains(selectedKind) {
-            self.selectedKind = nil
-        }
+        selectedKinds = key.ready ? selectedKinds.intersection(key.kinds) : []
         revealGeneration += 1
         let generation = revealGeneration
         guard key.ready, !key.kinds.isEmpty else {
@@ -700,9 +703,13 @@ struct StemLaneRow: View {
         }
         .frame(height: height)
         .background(Rectangle()
-            .fill(isSelected ? lane.kind.color.opacity(0.085) : Color.white.opacity(hovered ? 0.035 : 0)))
+            .fill(isSelected ? lane.kind.color.opacity(0.20) : Color.white.opacity(hovered ? 0.035 : 0)))
         .overlay(alignment: .bottom) {
             LanePalette.divider.frame(height: 1).allowsHitTesting(false)
+        }
+        .overlay {
+            Rectangle().strokeBorder(isSelected ? lane.kind.color.opacity(0.85) : .clear, lineWidth: 1)
+                .allowsHitTesting(false)
         }
         .animation(MocaMotion.state, value: isSelected)
         .contextMenu { fileMenu }
@@ -724,7 +731,7 @@ struct StemLaneRow: View {
                 dragHandle.layoutPriority(1)
                 Spacer(minLength: 1)
                 if lane.kind == .vocals, midi.set?.manifest.parts["vocals"] != nil {
-                    Button { select(); actions.toggleMidiViewer(.vocals) } label: {
+                    Button { actions.toggleMidiViewer(.vocals) } label: {
                         Text("PITCH").font(.system(size: 8, weight: .bold, design: .monospaced))
                             .foregroundColor(.black).frame(width: 42, height: 16)
                             .background(Capsule().fill(tint))
@@ -735,16 +742,15 @@ struct StemLaneRow: View {
                         return NSItemProvider(object: file as NSURL)
                     }
                 } else if midi != .unavailable, MidiState.supports(lane.kind) {
-                    MidiChip(kind: lane.kind, state: midi, onMake: { select(); actions.makeMidi() },
-                             isViewing: isViewingMidi, onView: { select(); actions.toggleMidiViewer(lane.kind) })
+                    MidiChip(kind: lane.kind, state: midi, onMake: { actions.makeMidi() },
+                             isViewing: isViewingMidi, onView: { actions.toggleMidiViewer(lane.kind) })
                         .scaleEffect(1.15)
                         .frame(width: 48, height: 22)
                 }
                 if let analyzerOn {
                     AnalyzerToggle(isOn: analyzerOn, color: lane.kind.color,
                                    help: analyzerOn ? "Close the \(lane.kind.rawValue) analyzer (⇧-click: take it out of the overlay)"
-                                       : "Analyze \(lane.kind.rawValue): spectrum + stereo field, pre-fader (⇧-click: overlay it on the others)") { adding in
-                        select()
+                                       : "Analyze \(lane.kind.rawValue): frequency spectrum, pre-fader (⇧-click: overlay it on the others)") { adding in
                         actions.toggleAnalyzer(.stem(lane.kind), adding)
                     }
                     .scaleEffect(1.3)
@@ -797,7 +803,6 @@ struct StemLaneRow: View {
                       help: "Mute \(lane.kind.rawValue) (\(index + 1))") { _ in actions.toggleMute(lane.kind) }
             MixToggle(letter: "S", isOn: lane.isSoloed, color: MocaTheme.Mix.solo,
                       help: "Solo \(lane.kind.rawValue) (⌥-click: solo only this)") { exclusive in
-                select()
                 actions.toggleSolo(lane.kind, exclusive)
             }
         }
@@ -1103,7 +1108,7 @@ private struct PlayheadLayer: View {
                         } else {
                             selectRange(range)
                         }
-                    } else {
+                    } else if !NSEvent.modifierFlags.contains(.shift) {
                         onSeek(viewport.source(value.location.x / w))
                     }
                     dragRange = nil
@@ -1224,7 +1229,7 @@ struct StemGlobalRow: View {
                 Spacer(minLength: 4)
                 if let analyzerOn {
                     AnalyzerToggle(isOn: analyzerOn, color: AnalyzerTarget.mix.color,
-                                   help: analyzerOn ? "Close the mix analyzer" : "Analyze the mix: spectrum + stereo field (⇧-click: overlay it on the stems)") { adding in
+                                   help: analyzerOn ? "Close the mix analyzer" : "Analyze the mix: frequency spectrum (⇧-click: overlay it on the stems)") { adding in
                         actions.toggleAnalyzer(.mix, adding)
                     }
                 }

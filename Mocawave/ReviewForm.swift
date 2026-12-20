@@ -50,7 +50,7 @@ struct ReviewAnchor: Identifiable {
 
     var guideLabel: String {
         switch guideVersion {
-        case 26: return "Studio 26 · MIDI + DNA"
+        case 26: return "Studio 26 · MIDI"
         case 24: return "Lab 24 · Baseline"
         case 25: return "Lab 25 · Revised + vocal bends"
         default: return guide == nil ? "No active MIDI guide" : "Legacy · Track MIDI"

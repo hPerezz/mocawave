@@ -48,8 +48,8 @@ enum AnalyzerFormat {
 
 // MARK: - Panel
 
-/// The analyzer strip: readouts in the lane-header column, then the spectrum and the stereo field, on the
-/// stems drawer's grid. Several sources (⇧-click) overlay in their own colours.
+/// The analyzer strip: readouts in the lane-header column and the spectrum on the stems drawer's grid.
+/// Several sources (⇧-click) overlay in their own colours. Stereo details are optional.
 struct AnalyzerPanel: View {
     static let height: CGFloat = 132
     var panelHeight: CGFloat = Self.height
@@ -59,12 +59,14 @@ struct AnalyzerPanel: View {
     @ObservedObject var feed: AnalyzerFeed
     var headerWidth: CGFloat = StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap
     var compact = false
+    @State private var showStereoDetails = false
 
     var body: some View {
         let layers = targets.map { AnalyzerLayer(target: $0, frame: feed.frame(for: $0)) }
         HStack(spacing: 0) {
             if !compact && panelHeight >= 112 {
-                AnalyzerReadouts(items: layers.map { .init(target: $0.target, readout: $0.frame.readout) })
+                AnalyzerReadouts(items: layers.map { .init(target: $0.target, readout: $0.frame.readout) },
+                                 showStereoDetails: showStereoDetails)
                     .equatable()   // redrawn ~4× a second, not 30
                     .padding(.horizontal, 6)
                     .padding(.vertical, 5)
@@ -78,9 +80,15 @@ struct AnalyzerPanel: View {
                 SpectrumMarks(layers: layers)
             }
             .clipShape(RoundedRectangle(cornerRadius: 4))
-            Color.clear.frame(width: StemLaneMetrics.headerGap)
-            StereoFieldView(layers: layers)
-                .frame(width: compact ? 116 : Self.fieldWidth)
+            .contentShape(Rectangle())
+            .contextMenu {
+                Toggle("Show stereo details", isOn: $showStereoDetails)
+            }
+            if showStereoDetails {
+                Color.clear.frame(width: StemLaneMetrics.headerGap)
+                StereoFieldView(layers: layers)
+                    .frame(width: compact ? 116 : Self.fieldWidth)
+            }
         }
         .frame(height: panelHeight)
         .accessibilityElement(children: .ignore)
@@ -94,8 +102,10 @@ struct AnalyzerPanel: View {
         var parts = ["Analyzer, \(name)"]
         if let peak = frame.peakHz { parts.append("peak \(AnalyzerFormat.hz(peak))") }
         if let r = frame.range { parts.append("range \(AnalyzerFormat.hz(r.lowerBound)) to \(AnalyzerFormat.hz(r.upperBound))") }
-        parts.append("width \(Int((frame.width * 100).rounded())) percent")
-        parts.append("correlation \(String(format: "%.2f", frame.correlation))")
+        if showStereoDetails {
+            parts.append("width \(Int((frame.width * 100).rounded())) percent")
+            parts.append("correlation \(String(format: "%.2f", frame.correlation))")
+        }
         return parts.joined(separator: ", ")
     }
 }
@@ -109,6 +119,7 @@ struct AnalyzerReadouts: View, Equatable {
     }
 
     let items: [Item]
+    var showStereoDetails = false
 
     var body: some View {
         if items.count == 1, let item = items.first {
@@ -142,13 +153,15 @@ struct AnalyzerReadouts: View, Equatable {
                 help: "Strongest frequency right now")
             row("RANGE", rangeText(frame),
                 help: "Where this element lives: the bands within \(Int(AnalyzerFrame.rangeDB)) dB of its loudest band")
-            row("LEVEL", frame.isSilent ? "—" : String(format: "%.1f dB", frame.levelDB), help: "RMS level, smoothed over about half a second (dBFS)")
-            row("WIDTH", frame.isSilent ? "—" : "\(Int((frame.width * 100).rounded())) %",
-                help: "Side share of the energy: 0 % mono, 50 % wide stereo, over 50 % phasey")
-            row("BAL", frame.isSilent ? "—" : AnalyzerFormat.balance(frame.balance), help: "Left / right balance")
-            row("CORR", frame.isSilent ? "—" : AnalyzerFormat.signed(frame.correlation),
-                warn: !frame.isSilent && frame.correlation < 0,
-                help: "Phase correlation: +1 mono, 0 wide, below 0 cancels in mono")
+            if showStereoDetails {
+                row("LEVEL", frame.isSilent ? "—" : String(format: "%.1f dB", frame.levelDB), help: "RMS level, smoothed over about half a second (dBFS)")
+                row("WIDTH", frame.isSilent ? "—" : "\(Int((frame.width * 100).rounded())) %",
+                    help: "Side share of the energy: 0 % mono, 50 % wide stereo, over 50 % phasey")
+                row("BAL", frame.isSilent ? "—" : AnalyzerFormat.balance(frame.balance), help: "Left / right balance")
+                row("CORR", frame.isSilent ? "—" : AnalyzerFormat.signed(frame.correlation),
+                    warn: !frame.isSilent && frame.correlation < 0,
+                    help: "Phase correlation: +1 mono, 0 wide, below 0 cancels in mono")
+            }
         }
     }
 
@@ -161,7 +174,7 @@ struct AnalyzerReadouts: View, Equatable {
                 .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
                 .foregroundColor(.white.opacity(0.8))
                 .padding(.leading, 11)
-            if lines > 1 {
+            if showStereoDetails && lines > 1 {
                 Text(frame.isSilent ? "—" : "W \(Int((frame.width * 100).rounded()))% · \(AnalyzerFormat.balance(frame.balance)) · \(AnalyzerFormat.signed(frame.correlation))")
                     .font(.system(size: 8, weight: .medium, design: .monospaced))
                     .foregroundColor(!frame.isSilent && frame.correlation < 0 ? MocaTheme.Cue.drop : .white.opacity(0.5))
@@ -169,7 +182,8 @@ struct AnalyzerReadouts: View, Equatable {
             }
         }
         .lineLimit(1)
-        .help("\(item.target.title): peak, range (bands within \(Int(AnalyzerFrame.rangeDB)) dB of the loudest), width · balance · correlation")
+        .help("\(item.target.title): peak, range (bands within \(Int(AnalyzerFrame.rangeDB)) dB of the loudest)" +
+              (showStereoDetails ? ", width · balance · correlation" : ""))
     }
 
     private func rangeText(_ frame: AnalyzerReadout) -> String {
