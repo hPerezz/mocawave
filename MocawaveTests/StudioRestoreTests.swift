@@ -49,6 +49,67 @@ final class StudioRestoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf:url).count,2)
     }
 
+    private final class StudioTransport: URLProtocol {
+        private static let lock = NSLock()
+        private static var calls: [String] = []
+
+        static func reset() { lock.lock(); defer { lock.unlock() }; calls = [] }
+        static func methods() -> [String] { lock.lock(); defer { lock.unlock() }; return calls }
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            Self.lock.lock()
+            Self.calls.append(request.httpMethod ?? "GET")
+            let first = Self.calls.count == 1
+            Self.lock.unlock()
+            let body = first ? #"{"status":"queued","key":"job","position":1}"# : #"{"status":"unknown"}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: first ? 202 : 404,
+                                           httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    private func mockStudioSession() -> URLSession {
+        StudioTransport.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StudioTransport.self]
+        return URLSession(configuration: config)
+    }
+
+    func testExplicitStudioRequestNeverRepostsWhenJobDisappears() async {
+        let source = URL(fileURLWithPath: "/Music/unused.mp3")
+        let stems = StemClient(base: AgentAPI.studio, session: mockStudioSession())
+        let stemResult = await stems.separate(source) { _ in }
+        if case .success = stemResult { XCTFail("Unknown job should return a retryable failure") }
+        XCTAssertEqual(StudioTransport.methods(), ["POST", "GET"])
+
+        let midi = MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: 120),
+                              session: mockStudioSession())
+        let midiResult = await midi.make(sourcePath: source.path) { _ in }
+        if case .success = midiResult { XCTFail("Unknown job should return a retryable failure") }
+        XCTAssertEqual(StudioTransport.methods(), ["POST", "GET"])
+    }
+
+    func testReopeningFollowsStudioJobWithoutSubmitting() async {
+        let source = URL(fileURLWithPath: "/Music/unused.mp3")
+        let stems = StemClient(base: AgentAPI.studio, session: mockStudioSession())
+        let stemResult = await stems.existing(source) { _ in }
+        XCTAssertNil(stemResult)
+        XCTAssertEqual(StudioTransport.methods(), ["GET", "GET"])
+
+        let midi = MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: 120),
+                              session: mockStudioSession())
+        let midiResult = await midi.existing(sourcePath: source.path) { _ in }
+        XCTAssertNil(midiResult)
+        XCTAssertEqual(StudioTransport.methods(), ["GET", "GET"])
+    }
+
     func testOpeningChecksOnlyGET() throws {
         for base in [AgentAPI.studio,AgentAPI.defaultBase] {
             let api = AgentAPI(base:base)

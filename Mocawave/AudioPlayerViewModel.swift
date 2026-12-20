@@ -1579,7 +1579,23 @@ final class AudioPlayerViewModel: ObservableObject {
                 self?.midiState = .ready(saved)
                 return
             }
+            if await AgentAPI.availableStudio(for: path), !Task.isCancelled {
+                let tempo = self?.beatGrid?.bpm ?? self?.displayBPM.map(Double.init) ?? 120
+                let client = MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo))
+                let restored = await client.existing(sourcePath: path) { [weak self] state in
+                    await self?.applyMidiProgress(state, for: url)
+                }
+                guard !Task.isCancelled, self?.currentURL == url else { return }
+                if let restored {
+                    self?.studioGuide = restored
+                    self?.midiState = .ready(restored)
+                    self?.midiRoute = "Studio 26"
+                    StudioSelection.local.remember(restored, for: URL(fileURLWithPath: path))
+                    return
+                }
+            }
             #endif
+            guard !Task.isCancelled else { return }
             let set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
                 await self?.applyMidiProgress(state, for: url)
             }

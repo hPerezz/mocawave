@@ -123,14 +123,18 @@ actor MidiClient {
     #endif
 
     private let api: AgentAPI
-    init(api: AgentAPI = AgentAPI()) { self.api = api }
-    private let session: URLSession = {
+    init(api: AgentAPI = AgentAPI(), session: URLSession? = nil) {
+        self.api = api
+        self.session = session ?? Self.makeSession()
+    }
+    private let session: URLSession
+    private static func makeSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 600
         config.waitsForConnectivity = false
         return URLSession(configuration: config)
-    }()
+    }
 
     static var root: URL {
         StemExport.root.deletingLastPathComponent().appendingPathComponent("MIDI", isDirectory: true)
@@ -158,8 +162,24 @@ actor MidiClient {
 
     /// Already installed, or already made on the agent (GET only: never starts a job) → installed set.
     func existing(sourcePath: String, progress: @Sendable @escaping (MidiState) async -> Void) async -> MidiSet? {
-        if let set = Self.installed(sourcePath: sourcePath) { return set }
-        guard case .ready(let key, let manifest) = await send(api.midiStatus(path: sourcePath)) else { return nil }
+        if api.midiBase != AgentAPI.studio, let set = Self.installed(sourcePath: sourcePath) { return set }
+        let poll = api.midiStatus(path: sourcePath)
+        var status = await send(poll)
+        if api.midiBase == AgentAPI.studio {
+            let deadline = Date().addingTimeInterval(30 * 60)
+            while !Task.isCancelled, Date() < deadline {
+                switch status {
+                case .queued(_, let position): await progress(.queued(position: position))
+                case .running(_, let p, _, let stage): await progress(.working(progress: p, stage: stage))
+                default: break
+                }
+                guard Self.isPending(status) else { break }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled else { return nil }
+                status = await send(poll)
+            }
+        }
+        guard case .ready(let key, let manifest) = status, !Task.isCancelled else { return nil }
         if case .success(let set) = await install(key: key, manifest: manifest, sourcePath: sourcePath, progress: progress) {
             return set
         }
@@ -170,6 +190,9 @@ actor MidiClient {
     func make(sourcePath: String, progress: @Sendable @escaping (MidiState) async -> Void) async -> Result<MidiSet, MidiError> {
         let post = api.makeMidi(path: sourcePath)
         let poll = api.midiStatus(path: sourcePath)
+        let studio = api.midiBase == AgentAPI.studio
+        guard !Task.isCancelled else { return .failure(.cancelled) }
+        // An explicit click may retry a failed job; the agent deduplicates active jobs.
         var status = await send(post)
         let deadline = Date().addingTimeInterval(30 * 60)
         while !Task.isCancelled, Date() < deadline {
@@ -182,9 +205,11 @@ actor MidiClient {
                 return .failure(.offline)
             case .error(let message):
                 return .failure(.agent(message))
-            case .unknown:                                   // agent restarted and forgot the job: ask again
+            case .unknown:
+                if studio { return .failure(.agent("Studio lost the job. Click to retry.")) }
                 await progress(.queued(position: 0))
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled else { return .failure(.cancelled) }
                 status = await send(post)
             case .queued(_, let position):
                 await progress(.queued(position: position))
@@ -197,6 +222,13 @@ actor MidiClient {
             }
         }
         return .failure(Task.isCancelled ? .cancelled : .agent("timed out"))
+    }
+
+    static func isPending(_ status: AgentMidiStatus) -> Bool {
+        switch status {
+        case .queued, .running: return true
+        default: return false
+        }
     }
 
     private func send(_ request: URLRequest) async -> AgentMidiStatus {

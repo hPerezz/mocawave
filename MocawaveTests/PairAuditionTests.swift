@@ -89,6 +89,91 @@ final class PairAuditionTests: XCTestCase {
     }
 
     @MainActor
+    func testPairLoopClockWith48kTransportAnd441kPreview() throws {
+        let outputRate = 48_000.0
+        let loop: Range<Int64> = 4096..<8192
+        let marker = 3584
+        let block = 4096
+        for offset in [-17, 17] {
+            try withPlayer(offset: offset, impulses: [Int(loop.lowerBound) + marker],
+                           sourceRate: outputRate, markerWidth: 96) { player, engine, pair in
+                let lanes = [StemLane(kind: .bass, peaks: [1], rmsDb: -10)]
+                for turn in 0..<10 {
+                    player.scheduleLoopSegment(loop, at: Int64(turn * block), sourceRate: outputRate)
+                }
+                let selections: [Bool?] = [false, true, nil, nil, nil, nil, true, false, true, nil]
+                let out = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat,
+                                                        frameCapacity: AVAudioFrameCount(block)))
+                player.apply(lanes, audible: true, proposed: selections[0])
+                player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: outputRate))
+                var convertedMarker: Int?
+                for (turn, selection) in selections.enumerated() {
+                    player.apply(lanes, audible: true, proposed: selection)
+                    XCTAssertTrue(player.hasPreviewPair(.bass, pair: pair))
+                    XCTAssertEqual(try engine.renderOffline(AVAudioFrameCount(block), to: out), .success)
+                    let channel = selection == false ? 0 : 1
+                    let gain: Float = selection == nil ? 0.125 : 0.5
+                    let audible = out.floatChannelData![channel]
+                    let silent = out.floatChannelData![1 - channel]
+                    let hits = (0..<block).filter { audible[$0] > gain / 2 }
+                    let first = try XCTUnwrap(hits.first)
+                    let last = try XCTUnwrap(hits.last)
+                    // The mix is native 48kHz, while the mixer resamples the pair.
+                    // Core Audio adds a small fixed filter delay (18 output frames on this runner).
+                    // Bound the absolute delay and separately enforce continuity to within
+                    // two frames across switches/loops despite fractional frame rounding.
+                    if selection == nil {
+                        XCTAssertEqual(first, marker, accuracy: 1)
+                    } else {
+                        XCTAssertLessThanOrEqual(abs(first - marker), 24)
+                        if convertedMarker == nil { convertedMarker = first }
+                        XCTAssertEqual(first, try XCTUnwrap(convertedMarker), accuracy: 2,
+                                       "offset \(offset), turn \(turn)")
+                    }
+                    XCTAssertEqual(last - first, 95, accuracy: 2)
+                    XCTAssertTrue((first + 24..<first + 72).allSatisfy {
+                        abs(audible[$0] - gain) < 0.005
+                    })
+                    XCTAssertTrue((0..<block).allSatisfy { abs(silent[$0]) < 0.005 })
+                    XCTAssertTrue((0..<first - 64).allSatisfy { abs(audible[$0]) < 0.005 })
+                    XCTAssertTrue((last + 64..<block).allSatisfy { abs(audible[$0]) < 0.005 })
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testOfflineRenderCostWithMutedPair() throws {
+        let outputRate = 48_000.0
+        var timings: [Bool: [Double]] = [:]
+        for _ in 0..<3 {
+            for installPair in [false, true] {
+                try withPlayer(offset: 17, impulses: [7680], sourceRate: outputRate,
+                               includePair: installPair) { player, engine, _ in
+                    let lanes = [StemLane(kind: .bass, peaks: [1], rmsDb: -10)]
+                    let block: Int64 = 4096
+                    for turn in 0..<128 {
+                        player.scheduleLoopSegment(4096..<8192, at: Int64(turn) * block, sourceRate: outputRate)
+                    }
+                    player.apply(lanes, audible: true)
+                    player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: outputRate))
+                    let out = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat,
+                                                            frameCapacity: AVAudioFrameCount(block)))
+                    for _ in 0..<8 {
+                        XCTAssertEqual(try engine.renderOffline(AVAudioFrameCount(block), to: out), .success)
+                    }
+                    let start = ProcessInfo.processInfo.systemUptime
+                    for _ in 0..<120 {
+                        XCTAssertEqual(try engine.renderOffline(AVAudioFrameCount(block), to: out), .success)
+                    }
+                    timings[installPair, default: []].append(ProcessInfo.processInfo.systemUptime - start)
+                }
+            }
+        }
+        print("Offline 120 x 4096 frames, seconds: without pair \(timings[false, default: []]); muted pair \(timings[true, default: []])")
+    }
+
+    @MainActor
     func testPairTransitionPreservesCombinedGain() throws {
         try withPlayer(offset: 17, impulses: [1024, 3584, 5120, 7680]) { player, engine, _ in
             let lanes = [StemLane(kind: .bass, peaks: [1], rmsDb: -10)]
@@ -176,31 +261,38 @@ final class PairAuditionTests: XCTestCase {
 
     @MainActor
     private func withPlayer(offset: Int, impulses: [Int],
+                            sourceRate: Double? = nil, markerWidth: Int = 1, includePair: Bool = true,
                             body: (StemPlayer, AVAudioEngine, MidiPreviewPair) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let frames = 16_384
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+        let sourceRate = sourceRate ?? rate
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sourceRate, channels: 2))
 
-        func fixture(_ name: String, channel: Int, amplitude: Float) throws -> URL {
+        func fixture(_ name: String, channel: Int, amplitude: Float, fixtureRate: Double) throws -> URL {
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: fixtureRate, channels: 2))
             let url = directory.appendingPathComponent(name + ".wav")
             let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
             buffer.frameLength = buffer.frameCapacity
             for c in 0..<2 { buffer.floatChannelData![c].update(repeating: 0, count: frames) }
-            for index in impulses { buffer.floatChannelData![channel][index + offset] = amplitude }
+            for index in impulses {
+                let start = Int((Double(index + offset) * fixtureRate / sourceRate).rounded())
+                let end = Int((Double(index + offset + markerWidth) * fixtureRate / sourceRate).rounded())
+                for frame in start..<max(start + 1, end) { buffer.floatChannelData![channel][frame] = amplitude }
+            }
             try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
             return url
         }
 
-        let stem = try fixture("stem", channel: 1, amplitude: 0.125)
-        let ordinary = try fixture("ordinary", channel: 0, amplitude: 0.25)
-        let base = try fixture("base", channel: 0, amplitude: 0.5)
-        let proposal = try fixture("proposal", channel: 1, amplitude: 0.5)
+        let stem = try fixture("stem", channel: 1, amplitude: 0.125, fixtureRate: sourceRate)
+        let ordinary = try fixture("ordinary", channel: 0, amplitude: 0.25, fixtureRate: sourceRate)
+        let base = try fixture("base", channel: 0, amplitude: 0.5, fixtureRate: rate)
+        let proposal = try fixture("proposal", channel: 1, amplitude: 0.5, fixtureRate: rate)
         // The shared gain was already applied in the render. Playback must use unity.
         let pair = MidiPreviewPair(baseURL: base, proposalURL: proposal, frames: Int64(frames), gain: 0.5)
         let manifest = StemManifest(version: 1, model: "synthetic", source: .init(path: "impulse", size: nil, duration: 1),
-                                    sampleRate: rate, created: nil, stems: [])
+                                    sampleRate: sourceRate, created: nil, stems: [])
         let set = StemSet(directory: directory, manifest: manifest, files: [(.bass, stem, -10)])
         let engine = AVAudioEngine()
         let player = StemPlayer()
@@ -208,7 +300,7 @@ final class PairAuditionTests: XCTestCase {
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
         XCTAssertTrue(player.attach(set, to: engine, offsetFrames: offset))
         XCTAssertTrue(player.installPreview(.bass, url: ordinary))
-        XCTAssertTrue(player.installPreviewPair(.bass, pair: pair))
+        if includePair { XCTAssertTrue(player.installPreviewPair(.bass, pair: pair)) }
         try engine.start()
         try body(player, engine, pair)
     }

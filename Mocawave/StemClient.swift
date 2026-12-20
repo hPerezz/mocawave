@@ -8,13 +8,13 @@ actor StemClient {
     let api: AgentAPI
     private let session: URLSession
 
-    init(base: URL = AgentAPI.defaultBase) {
+    init(base: URL = AgentAPI.defaultBase, session: URLSession? = nil) {
         api = AgentAPI(base: base)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 600
         config.waitsForConnectivity = false
-        session = URLSession(configuration: config)
+        self.session = session ?? URLSession(configuration: config)
     }
 
     enum Step: Equatable {
@@ -29,6 +29,9 @@ actor StemClient {
         let post = api.separate(path: agentPath ?? url.path, model: model)
         let poll = api.status(path: agentPath ?? url.path)
 
+        let studio = api.base == AgentAPI.studio
+        guard !Task.isCancelled else { return .failure(.cancelled) }
+        // An explicit click may retry a failed job; the agent deduplicates active jobs.
         var step = await send(post)
         let deadline = Date().addingTimeInterval(30 * 60)
         while !Task.isCancelled, Date() < deadline {
@@ -39,9 +42,11 @@ actor StemClient {
                 return .failure(.offline)
             case .state(.failed(let message)):
                 return .failure(.agent(message))
-            case .state(.idle):                     // agent restarted and forgot the job: ask again
+            case .state(.idle):
+                if studio { return .failure(.agent("Studio lost the job. Click to retry.")) }
                 await progress(.queued(position: 0))
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return .failure(.cancelled) }
                 step = await send(post)
             case .state(let state):
                 await progress(state)
@@ -81,7 +86,19 @@ actor StemClient {
     /// offering the button.
     func existing(_ url: URL, agentPath: String? = nil, store: StemStore = .shared,
                   progress: @Sendable @escaping (StemsState) async -> Void) async -> StemSet? {
-        guard case .ready(let key, let manifest) = await send(api.status(path: agentPath ?? url.path)), !Task.isCancelled else {
+        let poll = api.status(path: agentPath ?? url.path)
+        var step = await send(poll)
+        if api.base == AgentAPI.studio {
+            let deadline = Date().addingTimeInterval(30 * 60)
+            while !Task.isCancelled, Date() < deadline {
+                guard case .state(let state) = step, state.isWorking else { break }
+                await progress(state)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return nil }
+                step = await send(poll)
+            }
+        }
+        guard case .ready(let key, let manifest) = step, !Task.isCancelled else {
             return nil
         }
         if case .success(let set) = await download(key: key, manifest: manifest, for: url, source: agentPath ?? url.path, store: store, progress: progress) {
@@ -94,7 +111,7 @@ actor StemClient {
         do {
             let (data, _) = try await session.data(for: request)
             return Self.decode(data)
-        } catch let error as URLError where error.code == .networkConnectionLost && !retried {
+        } catch let error as URLError where error.code == .networkConnectionLost && !retried && (api.base != AgentAPI.studio || request.httpMethod != "POST") {
             return await send(request, retried: true)
         } catch let error as URLError where [.cannotConnectToHost, .cannotFindHost].contains(error.code) {
             return .state(.offline)
