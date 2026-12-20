@@ -27,8 +27,8 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
 
     static let gap: CGFloat = 10
     static let bottomInset: CGFloat = 14
-    /// Panel chrome around the content: top padding 6 + header 22 + spacing 6 + bottom padding 10.
-    static let chromeHeight: CGFloat = 44
+    /// Panel chrome around the content: top padding 6 + header 24 + spacing 6 + bottom padding 10.
+    static let chromeHeight: CGFloat = 46
 
     /// Extra window content height needed for a set of open drawers.
     static func extraHeight(for open: [InspectorDrawer], stemsHeight: CGFloat) -> CGFloat {
@@ -38,45 +38,51 @@ enum InspectorDrawer: String, CaseIterable, Identifiable {
 }
 
 /// Shared chrome for every drawer: same surface as the waveform box, a small header and a close button.
-/// `accessory` sits in the header between the title and the close button; with `titleWidth` set, the title
-/// gets a fixed column so the accessory lines up with content below (the stems lanes' waveform column).
+/// The accessory receives whether the actual panel width calls for compact controls.
 struct DrawerPanel<Content: View, Accessory: View>: View {
     let drawer: InspectorDrawer
     let height: CGFloat
-    var titleWidth: CGFloat? = nil
     var inline = false
     let onClose: () -> Void
-    @ViewBuilder let accessory: () -> Accessory
+    @ViewBuilder let accessory: (Bool) -> Accessory
     @ViewBuilder let content: () -> Content
 
     @State private var isCloseHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: titleWidth == nil ? 6 : 0) {
-                if inline {
-                    content().frame(maxWidth: .infinity).padding(.trailing, 14)
-                } else {
-                    Text(drawer.title)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(MocaTheme.secondaryText)
-                        .frame(width: titleWidth, alignment: .leading)
-                    accessory()
-                    Spacer(minLength: 0)
+            GeometryReader { geometry in
+                HStack(spacing: 8) {
+                    if inline {
+                        content().frame(maxWidth: .infinity).padding(.trailing, 6)
+                    } else {
+                        Text(drawer.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(MocaTheme.secondaryText)
+                            .fixedSize()
+                        Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 12)
+                        HStack(spacing: 8) {
+                            accessory(geometry.size.width < 826)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 14)
+                    }
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.white.opacity(isCloseHovered ? 0.95 : 0.6))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(Color.white.opacity(isCloseHovered ? 0.1 : 0)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isCloseHovered = $0 }
+                    .help("Close (\(drawer.shortcutHint))")
+                    .accessibilityLabel("Close \(drawer.title.lowercased()) panel")
                 }
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.white.opacity(isCloseHovered ? 0.95 : 0.6))
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(Color.white.opacity(isCloseHovered ? 0.1 : 0)))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .onHover { isCloseHovered = $0 }
-                .help("Close (\(drawer.shortcutHint))")
-                .accessibilityLabel("Close \(drawer.title.lowercased()) panel")
+                .frame(maxHeight: .infinity)
             }
+            .frame(height: inline ? max(0, height - 16) : 24)
             if !inline {
                 content().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -94,7 +100,7 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
 
 extension DrawerPanel where Accessory == EmptyView {
     init(drawer: InspectorDrawer, height: CGFloat, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
-        self.init(drawer: drawer, height: height, onClose: onClose, accessory: { EmptyView() }, content: content)
+        self.init(drawer: drawer, height: height, onClose: onClose, accessory: { _ in EmptyView() }, content: content)
     }
 }
 

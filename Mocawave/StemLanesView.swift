@@ -333,40 +333,35 @@ struct StemsHeaderAccessory: View {
     let onReset: () -> Void
 
     private var monitorLabel: String {
-        if let proposalAudition { return proposalAudition ? "B · PROPOSAL" : "A · GUIDE" }
+        if let proposalAudition { return proposalAudition ? "B · Proposal" : "A · Guide" }
         switch audition {
         case .stem(let kind): return "A · " + kind.title
         case .midi(let kind): return "B · " + kind.title + " MIDI"
-        case nil: return isMixDirty ? "STEM MIX" : "ORIGINAL"
+        case nil: return isMixDirty ? "Stem mix" : "Original"
         }
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: MocaSpace.s) {
-                if state.isWorking {
-                    working
-                } else if state == .ready {
-                    ready
-                }
+        HStack(spacing: MocaSpace.s) {
+            if state.isWorking {
+                working
+            } else if state == .ready {
+                ready
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // The close button (22) sits in the right column; keep the rest of that column free.
-            Color.clear.frame(width: max(trailingWidth - 22, 0), height: 1)
         }
-        .frame(height: 22)
+        .frame(height: 24)
         .animation(MocaMotion.state, value: state.isWorking)
     }
 
     @ViewBuilder
     private var working: some View {
-        Text(studioPhase ?? state.stageLabel.uppercased())
-            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+        Text(studioPhase ?? state.stageLabel)
+            .font(.system(size: 10, weight: .medium))
             .foregroundColor(.white.opacity(0.72))
             .lineLimit(1)
             .fixedSize()
         StemProgressBar(progress: studioPhase == nil ? state.displayProgress : nil)
-            .frame(height: 4)
+            .frame(minWidth: 40, maxWidth: .infinity, minHeight: 4, maxHeight: 4)
         if studioPhase == nil, let p = state.displayProgress {
             Text("\(Int((p * 100).rounded(.down)))%")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -387,22 +382,22 @@ struct StemsHeaderAccessory: View {
     @ViewBuilder
     private var ready: some View {
         if let modelName {
-            Text(modelName.uppercased())
-                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.72))
+            Text(modelName)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundColor(.white.opacity(0.55))
                 .padding(.horizontal, 5)
-                .frame(height: 13)
+                .frame(height: 15)
                 .background(Capsule().fill(Color.white.opacity(0.08)))
                 .help("Separated with \(modelName)")
         }
         HStack(spacing: 4) {
             Circle().fill(Color.accentColor).frame(width: 5, height: 5)
             Text(monitorLabel)
-                .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.5))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.white.opacity(0.72))
         }
+        .lineLimit(1)
         .help("Solo, mute or adjust a fader to hear the stems. Reset restores the original mix.")
-        Spacer(minLength: 0)
         if isMixDirty {
             QuietButton(title: "Reset", icon: "arrow.counterclockwise", action: onReset)
                 .help("Unmute, unsolo and set every fader back to 0 dB")
