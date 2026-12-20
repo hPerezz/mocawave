@@ -170,7 +170,8 @@ struct MidiViewerPanel: View {
     var previewUnavailable = false
     var onAuditionPair: (MidiPreviewPair, Bool) -> Void = { _, _ in }
     var onEndPair: () -> Void = {}
-    @State private var comparison = MidiProposalComparison()
+    @State var comparison = MidiProposalComparison()
+    @State private var decisionTask: Task<Void, Never>?
     @State private var attemptedPair = false
 
     private var comparisonContext: MidiProposalComparison.Context? {
@@ -181,13 +182,58 @@ struct MidiViewerPanel: View {
     #endif
 
     var body: some View {
+        #if MOCA_LIVE_DEV
+        let context = comparisonContext
+        let pairContext = comparison.pairContext(for: context)
+        panelContent
+            .task(id: context) {
+                guard let context else { comparison = MidiProposalComparison(); return }
+                let token = comparison.begin(context)
+                let proposals = await MidiProposalReader.proposals(for: context.source, guide: context.set.directory,
+                                                                    part: context.kind.rawValue)
+                guard !Task.isCancelled else { return }
+                let results = await MidiProposalPreview.prepare(proposals, guideBPM: context.set.manifest.bpm)
+                guard !Task.isCancelled else { return }
+                comparison.finish(results, token: token)
+            }
+            .task(id: pairContext) {
+                guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal,
+                      let token = comparison.beginPairCheck(pairContext) else { return }
+                let pair = await MidiPreviewPairReader.pair(for: proposal, source: pairContext.comparison.source,
+                                                           guide: pairContext.comparison.set.directory)
+                guard !Task.isCancelled else { return }
+                comparison.finishPairCheck(pair, token: token)
+            }
+            .task(id: pairContext) {
+                guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal,
+                      let token = comparison.beginDecisionLoad(pairContext) else { return }
+                let decision = try? await MidiReviewDecision.load(for: proposal, source: pairContext.comparison.source,
+                                                                 guide: pairContext.comparison.set.directory)
+                guard !Task.isCancelled else { return }
+                comparison.finishDecision(decision, token: token)
+            }
+            .onChange(of: context) { _ in
+                decisionTask?.cancel()
+                stopPair()
+            }
+            .onDisappear {
+                decisionTask?.cancel()
+                comparison = MidiProposalComparison()
+                onEndPair()
+            }
+        #else
+        panelContent
+        #endif
+    }
+
+    /// Render the inspector content independently of the asynchronous readers.
+    @ViewBuilder var panelContent: some View {
         let url = set.midiURL(for: kind.rawValue)
         let baseNotes = url.flatMap(MidiNotesCache.notes(at:))
         #if MOCA_LIVE_DEV
         let context = comparisonContext
         let previews = comparison.previews(for: context)
         let proposal = comparison.selected(for: context)
-        let pairContext = comparison.pairContext(for: context)
         let notes = proposal?.notes ?? baseNotes
         let baseBeatScale = previews.isEmpty ? 1 : (MidiProposalPreview.guideBeatScale(
             tempoMicroseconds: baseNotes?.tempoMicroseconds, guideBPM: set.manifest.bpm) ?? 1)
@@ -202,7 +248,7 @@ struct MidiViewerPanel: View {
         HStack(spacing: 0) {
             header(url: url, notes: notes)
                 .padding(.horizontal, 6)
-                .padding(.vertical, 5)
+                .padding(.vertical, headerPadding)
                 .frame(width: StemLaneMetrics.headerWidth - StemLaneMetrics.headerGap, height: panelHeight,
                        alignment: .topLeading)
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
@@ -230,28 +276,6 @@ struct MidiViewerPanel: View {
             }
         }
         .frame(height: panelHeight)
-        #if MOCA_LIVE_DEV
-        .task(id: context) {
-            guard let context else { comparison = MidiProposalComparison(); return }
-            let token = comparison.begin(context)
-            let proposals = await MidiProposalReader.proposals(for: context.source, guide: context.set.directory,
-                                                                part: context.kind.rawValue)
-            guard !Task.isCancelled else { return }
-            let results = await MidiProposalPreview.prepare(proposals, guideBPM: context.set.manifest.bpm)
-            guard !Task.isCancelled else { return }
-            comparison.finish(results, token: token)
-        }
-        .task(id: pairContext) {
-            guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal,
-                  let token = comparison.beginPairCheck(pairContext) else { return }
-            let pair = await MidiPreviewPairReader.pair(for: proposal, source: pairContext.comparison.source,
-                                                       guide: pairContext.comparison.set.directory)
-            guard !Task.isCancelled else { return }
-            comparison.finishPairCheck(pair, token: token)
-        }
-        .onChange(of: context) { _ in stopPair() }
-        .onDisappear { onEndPair() }
-        #endif
     }
 
     private func emptyMessage(url: URL?) -> String {
@@ -275,8 +299,18 @@ struct MidiViewerPanel: View {
         return min(bar, lastBar) / Self.barsPerPage * Self.barsPerPage
     }
 
+    private var compactComparison: Bool {
+        #if MOCA_LIVE_DEV
+        panelHeight < 112 && !comparison.previews(for: comparisonContext).isEmpty
+        #else
+        false
+        #endif
+    }
+
+    private var headerPadding: CGFloat { compactComparison ? 3 : 5 }
+
     private func header(url: URL?, notes: MidiNotes?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: compactComparison ? 2 : 3) {
             HStack(spacing: 5) {
                 Circle().fill(kind.color).frame(width: 6, height: 6)
                 Text(kind.title)
@@ -293,19 +327,48 @@ struct MidiViewerPanel: View {
                     .font(.system(size: 7, weight: .semibold, design: .monospaced))
                     .foregroundColor(.white.opacity(0.36))
                 #endif
+                if compactComparison, let url {
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                        Image(systemName: "folder").font(.system(size: 9, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundColor(.secondary)
+                    .help("Show base guide in Finder")
+                    .accessibilityLabel("Show base guide in Finder")
+                }
             }
-            .padding(.bottom, 3)
+            .padding(.bottom, compactComparison ? 0 : 3)
             #if MOCA_LIVE_DEV
             if !comparison.previews(for: comparisonContext).isEmpty {
                 comparisonPicker
+                if let proposal = comparison.selected(for: comparisonContext) {
+                    MidiReviewDecisionRow(availability: comparison.reviewAvailability(for: comparisonContext),
+                                          notice: comparison.reviewNotice(for: comparisonContext),
+                                          version: proposal.version, onChange: changeDecision)
+                }
             }
             #endif
-            row("NOTES", notes.map { "\($0.notes.count)" } ?? "—")
-            row(kind == .drums ? "PIECES" : "RANGE", notes.map(rangeText) ?? "—")
-            row("BPM", String(format: "%.1f", set.manifest.bpm))
-            row("GRID", "1/16 · bar 1")
+            if compactComparison {
+                if panelHeight >= 70 || comparisonWithoutReview {
+                    HStack(spacing: 5) {
+                        row("NOTES", notes.map { "\($0.notes.count)" } ?? "—")
+                        row("BPM", String(format: "%.1f", set.manifest.bpm))
+                    }
+                }
+                if panelHeight >= 86 {
+                    HStack(spacing: 5) {
+                        row(kind == .drums ? "PIECES" : "RANGE", notes.map(rangeText) ?? "—")
+                        row("GRID", "1/16 · bar 1")
+                    }
+                }
+            } else {
+                row("NOTES", notes.map { "\($0.notes.count)" } ?? "—")
+                row(kind == .drums ? "PIECES" : "RANGE", notes.map(rangeText) ?? "—")
+                row("BPM", String(format: "%.1f", set.manifest.bpm))
+                row("GRID", "1/16 · bar 1")
+            }
             Spacer(minLength: 0)
-            if let url {
+            if !compactComparison, let url {
                 #if MOCA_LIVE_DEV
                 let finderTitle = comparison.selected(for: comparisonContext) == nil ? "Show in Finder" : "Show base in Finder"
                 #else
@@ -317,6 +380,14 @@ struct MidiViewerPanel: View {
                 .help("Reveal \(url.lastPathComponent) (\(kind == .drums ? "the kit" : "the bass samples") sits next to it)")
             }
         }
+    }
+
+    private var comparisonWithoutReview: Bool {
+        #if MOCA_LIVE_DEV
+        comparison.selected(for: comparisonContext) == nil
+        #else
+        true
+        #endif
     }
 
     #if MOCA_LIVE_DEV
@@ -338,6 +409,7 @@ struct MidiViewerPanel: View {
             get: { comparison.selected(for: context)?.id },
             set: { id in
                 guard id != comparison.selected(for: context)?.id else { return }
+                decisionTask?.cancel()
                 stopPair()
                 comparison.select(id, for: context)
             }
@@ -354,30 +426,72 @@ struct MidiViewerPanel: View {
               ?? "Visual MIDI · Base guide. Exports use the original guide.")
     }
 
+    private func changeDecision(_ action: MidiProposalComparison.DecisionAction) {
+        guard let context = comparison.pairContext(for: comparisonContext),
+              let proposal = comparison.selected(for: context.comparison)?.proposal,
+              let change = comparison.beginDecisionChange(action, for: context) else { return }
+        decisionTask = Task {
+            let source = context.comparison.source
+            let guide = context.comparison.set.directory
+            do {
+                try Task.checkCancellation()
+                let updated: MidiReviewDecision
+                switch action {
+                case .accept:
+                    updated = try await MidiReviewDecision.accept(for: proposal, source: source, guide: guide,
+                                                                 expectedRevision: change.revision)
+                case .undo:
+                    updated = try await MidiReviewDecision.undo(for: proposal, source: source, guide: guide,
+                                                               expectedRevision: change.revision)
+                }
+                guard !Task.isCancelled else { return }
+                comparison.finishDecision(updated, token: change.token)
+            } catch {
+                let notice: MidiProposalComparison.DecisionNotice
+                if let decisionError = error as? MidiReviewDecision.Error, case .staleRevision = decisionError { notice = .changed }
+                else { notice = .failed }
+                guard !Task.isCancelled, comparison.beginDecisionReload(token: change.token, notice: notice) else { return }
+                let refreshed = try? await MidiReviewDecision.load(for: proposal, source: source, guide: guide)
+                guard !Task.isCancelled else { return }
+                comparison.finishDecision(refreshed, token: change.token)
+            }
+        }
+    }
+
     private func pairControls(_ pair: MidiPreviewPair) -> some View {
-        HStack(spacing: 8) {
+        GeometryReader { geometry in
+            pairButtons(pair, compact: geometry.size.width < 180)
+                .frame(height: geometry.size.height)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 20)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
+    }
+
+    private func pairButtons(_ pair: MidiPreviewPair, compact: Bool) -> some View {
+        HStack(spacing: compact ? 5 : 8) {
             ForEach([false, true], id: \.self) { proposed in
                 let selected = auditioningProposal == proposed
-                Button(proposed ? "B · Proposal" : "A · Guide") {
+                Button(proposed ? (compact ? "B" : "B · Proposal") : (compact ? "A" : "A · Guide")) {
                     attemptedPair = true
                     onAuditionPair(pair, proposed)
                 }
                 .foregroundColor(selected ? kind.color : .secondary)
                 .disabled(!canAudition)
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityLabel(proposed ? "B · Proposal" : "A · Guide")
                 .help(proposed ? "Listen to the proposed MIDI render" : "Listen to the base guide render")
             }
-            Button("Exit preview", action: stopPair)
+            Button(compact ? "Exit" : "Exit preview", action: stopPair)
+                .accessibilityLabel("Exit preview")
                 .foregroundColor(.secondary)
                 .disabled(auditioningProposal == nil && !(attemptedPair && previewUnavailable))
                 .help("Restore the mix without changing the visual MIDI selection")
-            Spacer(minLength: 0)
         }
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: 10, weight: .semibold))
         .buttonStyle(.plain)
-        .padding(.horizontal, 6)
-        .frame(height: 20)
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
     }
 
     private func stopPair() {
@@ -405,6 +519,56 @@ struct MidiViewerPanel: View {
         }
     }
 }
+
+#if MOCA_LIVE_DEV
+struct MidiReviewDecisionRow: View {
+    let availability: MidiProposalComparison.DecisionAvailability
+    let notice: MidiProposalComparison.DecisionNotice?
+    let version: String
+    let onChange: (MidiProposalComparison.DecisionAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            switch availability {
+            case .none, .checking:
+                status(notice == nil ? "Checking review…" : "Refreshing review…")
+            case .saving:
+                status("Saving review…")
+            case .unavailable:
+                status("Review unavailable")
+            case .ready(let decision):
+                let accepted = decision.acceptedVersion == version
+                Button(accepted ? "Undo" : "Accept MIDI") {
+                    onChange(accepted ? .undo : .accept)
+                }
+                .controlSize(.mini)
+                .accessibilityLabel(accepted ? "Undo acceptance" : "Accept MIDI")
+                .disabled(accepted && !decision.canUndo)
+                .help(accepted ? "Undo acceptance of this MIDI proposal" : "Accept this version for review")
+                if accepted {
+                    status("Accepted", color: .green)
+                } else if let acceptedVersion = decision.acceptedVersion {
+                    status("Other accepted").help("Accepted version \(acceptedVersion)")
+                } else if notice == nil {
+                    status("Pending review")
+                }
+            }
+            if let notice {
+                status(notice == .changed ? "State changed" : "Write failed", color: .orange)
+                    .help(notice == .changed ? "Review state changed. Check the current review state before taking another action."
+                          : "The review write failed. Check the refreshed state before taking another action.")
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 16)
+    }
+
+    private func status(_ text: String, color: Color = .secondary) -> some View {
+        Text(text).font(.system(size: 9, weight: .medium)).foregroundColor(color)
+            .lineLimit(1)
+    }
+}
+#endif
 
 /// Eight bars of notes: one row per drum piece (named) or per semitone (piano-roll shading), bar / beat lines,
 /// bar numbers, and the playhead.

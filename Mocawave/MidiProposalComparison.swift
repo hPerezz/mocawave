@@ -59,6 +59,28 @@ struct MidiProposalComparison {
         case ready(MidiPreviewPair)
     }
 
+    enum DecisionAvailability: Equatable {
+        case none, checking, saving, unavailable
+        case ready(MidiReviewDecision)
+    }
+
+    enum DecisionNotice: Equatable {
+        case changed, failed
+    }
+
+    enum DecisionAction {
+        case accept, undo
+    }
+
+    struct DecisionChange {
+        let token: UUID
+        let revision: Int
+    }
+
+    private var decisionToken: UUID?
+    private var decisionAvailability: DecisionAvailability = .none
+    private var decisionNotice: DecisionNotice?
+
     private var context: Context?
     private var token: UUID?
     private var available: [MidiProposalPreview] = []
@@ -74,6 +96,7 @@ struct MidiProposalComparison {
         selectedID = nil
         pairToken = nil
         pairAvailability = .none
+        resetDecision(selected: false)
         return newToken
     }
 
@@ -98,6 +121,7 @@ struct MidiProposalComparison {
         selectedID = nextID
         pairToken = nil
         pairAvailability = nextID == nil ? .none : .checking
+        resetDecision(selected: nextID != nil)
     }
 
     func pairContext(for context: Context?) -> PairContext? {
@@ -115,6 +139,59 @@ struct MidiProposalComparison {
         pairToken = token
         pairAvailability = .checking
         return token
+    }
+
+    func reviewAvailability(for context: Context?) -> DecisionAvailability {
+        pairContext(for: context) == nil ? .none : decisionAvailability
+    }
+
+    func reviewNotice(for context: Context?) -> DecisionNotice? {
+        pairContext(for: context) == nil ? nil : decisionNotice
+    }
+
+    mutating func beginDecisionLoad(_ context: PairContext) -> UUID? {
+        guard pairContext(for: context.comparison) == context else { return nil }
+        let token = UUID()
+        decisionToken = token
+        decisionAvailability = .checking
+        decisionNotice = nil
+        return token
+    }
+
+    mutating func beginDecisionChange(_ action: DecisionAction, for context: PairContext) -> DecisionChange? {
+        guard pairContext(for: context.comparison) == context,
+              let proposal = selected(for: context.comparison),
+              case let .ready(decision) = decisionAvailability else { return nil }
+        let isAccepted = decision.acceptedVersion == proposal.version
+        switch action {
+        case .accept: guard !isAccepted else { return nil }
+        case .undo: guard isAccepted, decision.canUndo else { return nil }
+        }
+        let token = UUID()
+        decisionToken = token
+        decisionAvailability = .saving
+        decisionNotice = nil
+        return .init(token: token, revision: decision.revision)
+    }
+
+    /// Reload after a failed write using the same token; never replay the write.
+    mutating func beginDecisionReload(token: UUID, notice: DecisionNotice) -> Bool {
+        guard decisionToken == token else { return false }
+        decisionAvailability = .checking
+        decisionNotice = notice
+        return true
+    }
+
+    mutating func finishDecision(_ decision: MidiReviewDecision?, token: UUID) {
+        guard decisionToken == token else { return }
+        decisionToken = nil
+        decisionAvailability = decision.map(DecisionAvailability.ready) ?? .unavailable
+    }
+
+    private mutating func resetDecision(selected: Bool) {
+        decisionToken = nil
+        decisionAvailability = selected ? .checking : .none
+        decisionNotice = nil
     }
 
     mutating func finishPairCheck(_ pair: MidiPreviewPair?, token: UUID) {

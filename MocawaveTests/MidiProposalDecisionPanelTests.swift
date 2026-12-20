@@ -1,0 +1,193 @@
+#if MOCA_LIVE_DEV
+import AppKit
+import SwiftUI
+import XCTest
+@testable import Mocawave
+
+final class MidiProposalDecisionPanelTests: XCTestCase {
+    @MainActor
+    func testDecisionIsExplicitAndKeepsPairAndVisualSelection() throws {
+        let context = context()
+        let first = try preview("first", pitch: 45)
+        let second = try preview("second", pitch: 48)
+        var comparison = selected(first, other: second, context: context)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        let pair = try makePair(comparison: &comparison, selection: selection)
+        let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
+        XCTAssertNil(comparison.beginDecisionChange(.accept, for: selection))
+        comparison.finishDecision(.init(revision: 0, acceptedVersion: nil), token: load)
+        XCTAssertNil(comparison.beginDecisionChange(.undo, for: selection))
+
+        let acceptance = try XCTUnwrap(comparison.beginDecisionChange(.accept, for: selection))
+        XCTAssertEqual(acceptance.revision, 0)
+        XCTAssertNil(comparison.beginDecisionChange(.accept, for: selection))
+        comparison.finishDecision(.init(revision: 1, acceptedVersion: first.version), token: acceptance.token)
+        XCTAssertEqual(comparison.selected(for: context)?.id, first.id)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .ready(pair))
+        XCTAssertNil(comparison.beginDecisionChange(.accept, for: selection))
+
+        let undo = try XCTUnwrap(comparison.beginDecisionChange(.undo, for: selection))
+        XCTAssertEqual(undo.revision, 1)
+        comparison.finishDecision(.init(revision: 2, acceptedVersion: nil), token: undo.token)
+        XCTAssertEqual(comparison.selected(for: context)?.id, first.id)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .ready(pair))
+        XCTAssertEqual(comparison.reviewAvailability(for: context), .ready(.init(revision: 2, acceptedVersion: nil)))
+
+        comparison.select(second.id, for: context)
+        let secondSelection = try XCTUnwrap(comparison.pairContext(for: context))
+        let secondLoad = try XCTUnwrap(comparison.beginDecisionLoad(secondSelection))
+        comparison.finishDecision(.init(revision: 3, acceptedVersion: first.version), token: secondLoad)
+        XCTAssertNil(comparison.beginDecisionChange(.undo, for: secondSelection))
+        XCTAssertNotNil(comparison.beginDecisionChange(.accept, for: secondSelection))
+    }
+
+    @MainActor
+    func testConflictReloadRequiresFreshExplicitAction() throws {
+        let context = context()
+        let candidate = try preview("candidate", pitch: 45)
+        var comparison = selected(candidate, context: context)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
+        comparison.finishDecision(.init(revision: 0, acceptedVersion: nil), token: load)
+        let acceptance = try XCTUnwrap(comparison.beginDecisionChange(.accept, for: selection))
+        XCTAssertTrue(comparison.beginDecisionReload(token: acceptance.token, notice: .changed))
+        XCTAssertEqual(comparison.reviewAvailability(for: context), .checking)
+        XCTAssertNil(comparison.beginDecisionChange(.accept, for: selection))
+        comparison.finishDecision(.init(revision: 7, acceptedVersion: candidate.version), token: acceptance.token)
+        XCTAssertEqual(comparison.reviewNotice(for: context), .changed)
+        XCTAssertEqual(comparison.reviewAvailability(for: context), .ready(.init(revision: 7, acceptedVersion: candidate.version)))
+        XCTAssertEqual(comparison.selected(for: context)?.id, candidate.id)
+        XCTAssertNil(comparison.beginDecisionChange(.accept, for: selection))
+        let undo = try XCTUnwrap(comparison.beginDecisionChange(.undo, for: selection))
+        XCTAssertEqual(undo.revision, 7)
+    }
+
+    @MainActor
+    func testSelectionAndContextRejectLateDecisionResponses() throws {
+        let context = context()
+        let changed = self.context(source: "new.wav")
+        let first = try preview("first", pitch: 45)
+        let second = try preview("second", pitch: 48)
+        var comparison = selected(first, other: second, context: context)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
+        comparison.finishDecision(.init(revision: 0, acceptedVersion: nil), token: load)
+        let acceptance = try XCTUnwrap(comparison.beginDecisionChange(.accept, for: selection))
+        comparison.select(second.id, for: context)
+        XCTAssertFalse(comparison.beginDecisionReload(token: acceptance.token, notice: .changed))
+        comparison.finishDecision(.init(revision: 1, acceptedVersion: first.version), token: acceptance.token)
+        XCTAssertEqual(comparison.reviewAvailability(for: context), .checking)
+        let secondSelection = try XCTUnwrap(comparison.pairContext(for: context))
+        let secondLoad = try XCTUnwrap(comparison.beginDecisionLoad(secondSelection))
+        XCTAssertEqual(comparison.reviewAvailability(for: changed), .none)
+        let newToken = comparison.begin(changed)
+        comparison.finish([second], token: newToken)
+        comparison.select(second.id, for: changed)
+        comparison.finishDecision(.init(revision: 8, acceptedVersion: second.version), token: secondLoad)
+        XCTAssertEqual(comparison.reviewAvailability(for: changed), .checking)
+        comparison.select(nil, for: changed)
+        XCTAssertEqual(comparison.reviewAvailability(for: changed), .none)
+    }
+
+    @MainActor
+    func testCompactPanelAlongsideSpectrum() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try midi(pitch: 40).write(to: directory.appendingPathComponent("bass.mid"))
+        let context = self.context(directory: directory)
+        let candidate = try preview("d8c74ea28f3a7dc8", pitch: 45)
+        var comparison = selected(candidate, context: context)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        _ = try makePair(comparison: &comparison, selection: selection)
+        let load = try XCTUnwrap(comparison.beginDecisionLoad(selection))
+        comparison.finishDecision(.init(revision: 0, acceptedVersion: nil), token: load)
+        try shot(context: context, comparison: comparison, height: 84, name: "moca45-review-pending")
+        let acceptance = try XCTUnwrap(comparison.beginDecisionChange(.accept, for: selection))
+        comparison.finishDecision(.init(revision: 1, acceptedVersion: candidate.version), token: acceptance.token)
+        try shot(context: context, comparison: comparison, height: 84, name: "moca45-review-accepted")
+        try shot(context: context, comparison: comparison, height: 56, name: "moca45-review-minimum")
+        let undo = try XCTUnwrap(comparison.beginDecisionChange(.undo, for: selection))
+        XCTAssertTrue(comparison.beginDecisionReload(token: undo.token, notice: .changed))
+        comparison.finishDecision(.init(revision: 2, acceptedVersion: candidate.version), token: undo.token)
+        try shot(context: context, comparison: comparison, height: 84, name: "moca45-review-conflict")
+    }
+
+    @MainActor
+    private func shot(context: MidiProposalComparison.Context, comparison: MidiProposalComparison,
+                      height: CGFloat, name: String) throws {
+        let panel = MidiViewerPanel(kind: .bass, set: context.set, time: 0.3, panelHeight: height,
+                                    source: context.source, canAudition: true,
+                                    onAuditionPair: { _, _ in XCTFail("Unexpected playback") },
+                                    onEndPair: { XCTFail("Unexpected playback change") }, comparison: comparison)
+        var frame = AnalyzerFrame.silent
+        frame.isSilent = false
+        frame.spectrum = (0..<AnalyzerFrame.pointCount).map { -15 - Float($0) * 0.75 }
+        frame.peaks = frame.spectrum.map { $0 + 4 }
+        let feed = AnalyzerFeed(layers: [.init(target: .mix, frame: frame)])
+        let view = HStack(spacing: 8) {
+            panel.panelContent
+            AnalyzerPanel(panelHeight: height, targets: [.mix], feed: feed, compact: true)
+        }
+        .frame(width: 800, height: height)
+        .padding(8)
+        .background(Color(white: 0.115))
+        .environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+        print("REVIEW-SHOT", url.path)
+    }
+
+    @MainActor
+    private func context(source: String = "song.wav", directory: URL = URL(fileURLWithPath: "/synthetic/guide")) -> MidiProposalComparison.Context {
+        let sourceURL = URL(fileURLWithPath: "/synthetic/" + source)
+        let set = MidiSet(directory: directory,
+                          manifest: MidiManifest(version: 26, bpm: 120, tick0Seconds: 0,
+                                                 source: .init(path: sourceURL.path, size: 1),
+                                                 parts: ["bass": .init(midi: "bass.mid")], files: []))
+        return .init(source: sourceURL, set: set, kind: .bass)
+    }
+
+    @MainActor
+    private func selected(_ preview: MidiProposalPreview, other: MidiProposalPreview? = nil,
+                          context: MidiProposalComparison.Context) -> MidiProposalComparison {
+        var comparison = MidiProposalComparison()
+        let token = comparison.begin(context)
+        comparison.finish([preview] + [other].compactMap { $0 }, token: token)
+        comparison.select(preview.id, for: context)
+        return comparison
+    }
+
+    @MainActor
+    private func makePair(comparison: inout MidiProposalComparison,
+                          selection: MidiProposalComparison.PairContext) throws -> MidiPreviewPair {
+        let token = try XCTUnwrap(comparison.beginPairCheck(selection))
+        let pair = MidiPreviewPair(baseURL: URL(fileURLWithPath: "/synthetic/base.flac"),
+                                   proposalURL: URL(fileURLWithPath: "/synthetic/proposal.flac"), frames: 22_050, gain: 1)
+        comparison.finishPairCheck(pair, token: token)
+        return pair
+    }
+
+    private func preview(_ version: String, pitch: UInt8) throws -> MidiProposalPreview {
+        let proposal = MidiProposal(requestID: "request", version: version, part: "bass",
+                                    midiURL: URL(fileURLWithPath: "/synthetic/proposal.mid"), midiData: midi(pitch: pitch),
+                                    noteCount: 1, duration: 0.5, channel: 0)
+        return try XCTUnwrap(MidiProposalPreview(proposal: proposal, guideBPM: 120))
+    }
+
+    private func midi(pitch: UInt8) -> Data {
+        let track: [UInt8] = [0, 0xFF, 0x51, 3, 0x07, 0xA1, 0x20,
+                              0, 0x90, pitch, 100, 0x83, 0x60, 0x80, pitch, 0, 0, 0xFF, 0x2F, 0]
+        return Data([77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0,
+                     77, 84, 114, 107, 0, 0, 0, UInt8(track.count)] + track)
+    }
+}
+#endif
