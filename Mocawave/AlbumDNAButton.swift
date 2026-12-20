@@ -89,6 +89,9 @@ private struct AlbumDNAComparison: View {
         tabs.selectedID = target.id
         tabs.prepareAlbumDNAPassage(from: previousID)
         player.setStudioLoop(range)
+        if let actualLoop = player.studioLoop, let loadedURL = player.loadedURL {
+            target.requestAlbumDNAPassage(actualLoop, source: loadedURL)
+        }
         if !player.isPlaying { player.play() }
     }
 }

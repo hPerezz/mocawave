@@ -24,6 +24,25 @@ final class ReviewAnchorTests: XCTestCase {
         XCTAssertNotEqual(try anchor.save("Again", in: root), file)
     }
 
+    func testRestoredEvidenceSelectionIsSubmittedEvenWithPlayheadInsideAnotherLoop() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("Song.wav")
+        let selection = 0.44..<0.48
+        let loop = 40.0..<56.0
+        let restored = PlayerTabSelection.restore(saved: selection, savedLoop: loop, sameTrack: true,
+                                                  loop: loop, duration: 400)
+        XCTAssertEqual(restored, selection)
+        let anchor = ReviewAnchor(source: source, seconds: 48, selection: restored, duration: 400,
+                                  guide: nil, grid: BeatGrid(bpm: 120, downbeat: 0))
+        let file = try anchor.save("Review evidence", in: root, musicRoot: nil)
+        let data = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertEqual(data["source"] as? String, source.path)
+        XCTAssertEqual(data["seconds"] as? Double, 48)
+        XCTAssertEqual(data["rangeSeconds"] as? [Double], [176, 192])
+        XCTAssertEqual(data["bars"] as? String, "Bars 89–96")
+    }
+
     func testExplicitPartOnlyWhenPresentInGuide() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

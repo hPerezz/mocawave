@@ -16,6 +16,26 @@ final class PlayerTab: ObservableObject, Identifiable {
     var viewport = StemViewport()
     var folded = Set<StemKind>()
     var selection: Range<Double>?
+    var selectionLoop: Range<Double>?
+    #if MOCA_LIVE_DEV
+    struct AlbumDNAPassage: Equatable {
+        let id = UUID()
+        let source: URL
+        let range: Range<Double>
+    }
+
+    @Published private(set) var albumDNAPassage: AlbumDNAPassage?
+
+    func requestAlbumDNAPassage(_ range: Range<Double>, source: URL) {
+        albumDNAPassage = AlbumDNAPassage(source: source, range: range)
+    }
+
+    func takeAlbumDNAPassage(for source: URL?) -> AlbumDNAPassage? {
+        guard let request = albumDNAPassage else { return nil }
+        albumDNAPassage = nil
+        return request.source == source ? request : nil
+    }
+    #endif
     var reviewOpen = false
     var autoGuide = true
     var showSavedStudio = false
@@ -26,7 +46,27 @@ final class PlayerTab: ObservableObject, Identifiable {
         self.viewModel = viewModel ?? AudioPlayerViewModel()
     }
 
+    // Avoid the back-deployed isolated deinit trampoline on older macOS runtimes.
+    nonisolated deinit {}
+
     var isEmpty: Bool { viewModel.loadedURL == nil }
+}
+
+enum PlayerTabSelection {
+    static func restore(saved: Range<Double>?, savedLoop: Range<Double>?, sameTrack: Bool,
+                        loop: Range<Double>?, duration: Double) -> Range<Double>? {
+        if sameTrack && savedLoop == loop { return saved }
+        guard let loop, duration > 0 else { return nil }
+        return (loop.lowerBound / duration)..<(loop.upperBound / duration)
+    }
+
+    static func reveal(_ range: Range<Double>, viewport: inout StemViewport) {
+        guard viewport.local(range.lowerBound) < 0 || viewport.local(range.upperBound) > 1 else { return }
+        let length = range.upperBound - range.lowerBound
+        guard length > 0 else { return }
+        let scale = min(viewport.scale, max(1, 0.8 / length))
+        viewport.zoom(scale / viewport.scale, around: (range.lowerBound + range.upperBound) / 2)
+    }
 }
 
 /// The single Mocawave window's tabs. Opening a file (Finder, ⌘O, drop) lands in a tab: the empty one if

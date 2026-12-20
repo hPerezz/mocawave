@@ -870,6 +870,8 @@ struct ContentView: View {
     @State private var viewport = StemViewport()
     @State private var folded: Set<StemKind> = []
     @State private var selection: Range<Double>?
+    @State private var timelineSource: URL?
+    @State private var selectionLoop: Range<Double>?
     @AppStorage("studio.loopBars") private var loopBars = 8
 
     private var displayedMidi: MidiState {
@@ -892,7 +894,7 @@ struct ContentView: View {
     private static let supportedAudioContentTypes = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"].compactMap { UTType(filenameExtension: $0) }
 
     /// The tab this view shows; open drawers are kept on it across tab switches.
-    private let tab: PlayerTab
+    @ObservedObject private var tab: PlayerTab
 
     @MainActor
     init(tab: PlayerTab) {
@@ -1082,10 +1084,11 @@ struct ContentView: View {
             #endif
             viewModel.endAudition()
             removeKeyMonitor()
-            tab.timelineURL = viewModel.loadedURL
+            tab.timelineURL = timelineSource
             tab.viewport = viewport
             tab.folded = folded
             tab.selection = selection
+            tab.selectionLoop = selectionLoop
             tab.autoGuide = autoGuide
             tab.showSavedStudio = showSavedStudio
             tab.preferLab = preferLab
@@ -1109,11 +1112,15 @@ struct ContentView: View {
             revisedLab = restoring && tab.revisedLab
             viewport = restoring ? tab.viewport : StemViewport()
             folded = restoring ? tab.folded : []
-            if let loop = viewModel.studioLoop, viewModel.duration > 0 {
-                selection = (loop.lowerBound / viewModel.duration)..<(loop.upperBound / viewModel.duration)
-            } else { selection = restoring ? tab.selection : nil }
+            timelineSource = viewModel.loadedURL
+            selectionLoop = viewModel.studioLoop
+            selection = PlayerTabSelection.restore(saved: tab.selection, savedLoop: tab.selectionLoop,
+                                                   sameTrack: restoring, loop: selectionLoop,
+                                                   duration: viewModel.duration)
+            if let selection { PlayerTabSelection.reveal(selection, viewport: &viewport) }
             midiViewer = nil
             #if MOCA_LIVE_DEV
+            applyAlbumDNAPassage()
             if let url = viewModel.loadedURL {
                 let original = await MidiClient.lab(for: url, version: 24)
                 guard !Task.isCancelled, url == viewModel.loadedURL else { return }
@@ -1126,8 +1133,15 @@ struct ContentView: View {
             #endif
         }
         .onChange(of: viewModel.studioLoop) { loop in
+            guard timelineSource == viewModel.loadedURL else { return }
+            selectionLoop = loop
             if let loop, viewModel.duration > 0 { selectSeconds(loop, loop: false) }
         }
+        #if MOCA_LIVE_DEV
+        .onChange(of: tab.albumDNAPassage) { _ in
+            applyAlbumDNAPassage()
+        }
+        #endif
         .onChange(of: midiViewer) { _ in viewModel.endAudition() }
         .onChange(of: displayedMidi) { state in
             if viewModel.studioMidiPhase != nil { return }
@@ -1694,6 +1708,18 @@ struct ContentView: View {
         guard let source = viewModel.loadedURL, let set = evidenceGuide,
               MidiClient.validStudioManifest(set.manifest, source: source) else { return }
         evidenceRoute = StudioEvidenceRoute(source: source, set: set, tabID: tab.id)
+    }
+
+    private func applyAlbumDNAPassage() {
+        guard tabStore.selectedID == tab.id,
+              timelineSource == viewModel.loadedURL,
+              viewModel.duration > 0,
+              let request = tab.takeAlbumDNAPassage(for: timelineSource),
+              request.range == viewModel.studioLoop else { return }
+        let range = (request.range.lowerBound / viewModel.duration)..<(request.range.upperBound / viewModel.duration)
+        selection = range
+        selectionLoop = viewModel.studioLoop
+        PlayerTabSelection.reveal(range, viewport: &viewport)
     }
 
     private func selectEvidence(_ seconds: Double, loop: Bool, route: StudioEvidenceRoute) {

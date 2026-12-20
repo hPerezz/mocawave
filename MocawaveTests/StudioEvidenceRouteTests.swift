@@ -45,6 +45,61 @@ final class StudioEvidenceRouteTests: XCTestCase {
         XCTAssertLessThanOrEqual(viewport.local(range.upperBound), 1)
     }
 
+    func testRestoringSameTrackRetainsIndependentEvidenceSelectionAndViewport() {
+        let selection = 0.7..<0.8
+        let loop = 20.0..<30.0
+        let restored = PlayerTabSelection.restore(saved: selection, savedLoop: loop, sameTrack: true,
+                                                  loop: loop, duration: 100)
+        XCTAssertEqual(restored, selection)
+        var viewport = StemViewport(scale: 4, start: 0.65)
+        let savedViewport = viewport
+        PlayerTabSelection.reveal(selection, viewport: &viewport)
+        XCTAssertEqual(viewport, savedViewport)
+
+        let externalLoop = 40.0..<50.0
+        XCTAssertEqual(PlayerTabSelection.restore(saved: selection, savedLoop: loop, sameTrack: true,
+                                                  loop: externalLoop, duration: 100), 0.4..<0.5)
+        XCTAssertNil(PlayerTabSelection.restore(saved: selection, savedLoop: loop, sameTrack: false,
+                                                loop: nil, duration: 100))
+    }
+
+    @MainActor func testExplicitAlbumPassageSupersedesEvenEqualLoopBoundsAndStaysOnItsTab() async throws {
+        let source = URL(fileURLWithPath: "/track.wav")
+        let otherSource = URL(fileURLWithPath: "/other.wav")
+        let destination = PlayerTab()
+        let other = PlayerTab()
+        let loop = 20.0..<30.0
+        destination.selection = 0.7..<0.8
+        destination.selectionLoop = loop
+        destination.requestAlbumDNAPassage(loop, source: source)
+        let first = try XCTUnwrap(destination.albumDNAPassage)
+        XCTAssertNil(other.takeAlbumDNAPassage(for: source))
+        destination.requestAlbumDNAPassage(loop, source: source)
+        let request = try XCTUnwrap(destination.takeAlbumDNAPassage(for: source))
+        XCTAssertNotEqual(first.id, request.id)
+        XCTAssertEqual(request.range, loop)
+        XCTAssertEqual(request.source, source)
+        XCTAssertEqual(PlayerTabSelection.restore(saved: nil, savedLoop: nil, sameTrack: false,
+                                                  loop: request.range, duration: 100), 0.2..<0.3)
+        XCTAssertNil(destination.takeAlbumDNAPassage(for: source))
+        destination.requestAlbumDNAPassage(loop, source: source)
+        XCTAssertNil(destination.takeAlbumDNAPassage(for: otherSource))
+        XCTAssertNil(destination.takeAlbumDNAPassage(for: source))
+    }
+
+    @MainActor func testAlbumPassageTabCanBeReleasedFromMainUIQueue() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                do {
+                    let tab = PlayerTab()
+                    tab.requestAlbumDNAPassage(20..<30, source: URL(fileURLWithPath: "/track.wav"))
+                    XCTAssertNotNil(tab.albumDNAPassage)
+                }
+                continuation.resume()
+            }
+        }
+    }
+
     func testRouteIdentityRejectsOtherTabSourceAndGuide() {
         let source = URL(fileURLWithPath: "/track.wav")
         let tab = UUID()
