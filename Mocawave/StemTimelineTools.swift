@@ -69,6 +69,26 @@ private struct StemToolButton: View {
 }
 
 struct StemTimelineLoop {
+    static func length(_ bars: Int, grid: BeatGrid?, duration: Double,
+                       active: Range<Double>?, selection: Range<Double>?, playhead: Double) -> Range<Double>? {
+        guard [4, 8, 16].contains(bars), let grid,
+              grid.barPeriod.isFinite, grid.barPeriod > 0, grid.downbeat.isFinite,
+              duration.isFinite, duration > 0 else { return nil }
+        let anchor = active?.lowerBound ?? selection?.lowerBound ?? playhead
+        guard anchor.isFinite, anchor >= 0, anchor < duration else { return nil }
+        let bar = grid.bar(at: anchor)
+        let beginning = grid.time(ofBar: bar)
+        let period = grid.time(ofBar: bar + 1) - beginning
+        guard period > 0 else { return nil }
+        // Preserve the anchor's musical position even when a free selection starts between beats.
+        let phase = (anchor - beginning) / period
+        let target = grid.time(ofBar: bar + bars)
+        let targetPeriod = grid.time(ofBar: bar + bars + 1) - target
+        let end = target + phase * targetPeriod
+        guard end.isFinite, end > anchor, end <= duration + 1e-8 else { return nil }
+        return anchor..<min(duration, end)
+    }
+
     static func section(at time: Double, markers: [Double], duration: Double) -> Range<Double>? {
         guard duration > 0, time >= 0, time < duration else { return nil }
         let starts = Array(Set(markers.filter { $0 >= 0 && $0 < duration })).sorted()
@@ -79,12 +99,26 @@ struct StemTimelineLoop {
     }
 }
 
+struct StemLoopLengthMenu: View {
+    let ranges: [Int: Range<Double>]
+    let select: (Int) -> Void
+
+    var body: some View {
+        ForEach([4, 8, 16], id: \.self) { bars in
+            Button("\(bars) bars") { select(bars) }
+                .disabled(ranges[bars] == nil)
+        }
+    }
+}
+
 struct StemTimelineTools<MIDI: View>: View {
     let peakEnabled: Bool
     let loopActive: Bool
     let loopEnabled: Bool
     let onPeak: () -> Void
     let onLoop: () -> Void
+    var loopLengths: [Int: Range<Double>] = [:]
+    var onLoopLength: (Int) -> Void = { _ in }
     @ViewBuilder let midi: () -> MIDI
 
     var body: some View {
@@ -99,6 +133,9 @@ struct StemTimelineTools<MIDI: View>: View {
                                hint: loopActive ? "Turn off loop (L)" : "Loop selection or section (L) · Drag to select · ⌥-drag or click a section to loop",
                                action: onLoop)
                     .disabled(!loopEnabled)
+                    .contextMenu {
+                        StemLoopLengthMenu(ranges: loopLengths, select: onLoopLength)
+                    }
             }
             .modifier(StemToolGroup())
             midi().modifier(StemToolGroup())

@@ -1535,6 +1535,8 @@ struct ContentView: View {
                             if active { applyLoop() }
                         },
                         loopRange: toggleRange,
+                        loopLengths: loopLengths,
+                        setLoopLength: setLoopLength,
                         looping: viewModel.studioLoop != nil
                     ),
                     engine: viewModel.engineStart,
@@ -1551,6 +1553,9 @@ struct ContentView: View {
                         ? viewModel.studioLoop.map { ($0.lowerBound / viewModel.duration)..<($0.upperBound / viewModel.duration) }
                         : nil
                 )
+                .stemTimelineScroll(viewport: $viewport, leading: Self.stemColumns.leading,
+                                    trailing: Self.stemColumns.trailing,
+                                    enabled: viewModel.stemsState == .ready && !viewModel.visibleStemLanes.isEmpty && !inspectorOpen)
                 .overlay(alignment: .bottomTrailing) {
                     if viewModel.stemsState == .ready && !inspectorOpen {
                         StemGridZoom(viewport: $viewport,
@@ -1640,6 +1645,21 @@ struct ContentView: View {
         } else {
             selectSeconds(seconds, loop: true)
         }
+    }
+
+    private var loopLengths: [Int: Range<Double>] {
+        let duration = viewModel.duration
+        let selected = selection.map { ($0.lowerBound * duration)..<($0.upperBound * duration) }
+        return Dictionary(uniqueKeysWithValues: [4, 8, 16].compactMap { bars in
+            StemTimelineLoop.length(bars, grid: viewModel.beatGrid, duration: duration,
+                                    active: viewModel.studioLoop, selection: selected,
+                                    playhead: viewModel.currentTime).map { (bars, $0) }
+        })
+    }
+
+    private func setLoopLength(_ bars: Int) {
+        guard let range = loopLengths[bars] else { return }
+        selectSeconds(range, loop: true)
     }
 
     private func toggleLoop() {
@@ -1732,7 +1752,7 @@ struct ContentView: View {
                 if let peak = plan?.peak(envelopes: viewModel.stemLanes.map(\.peaks)) {
                     selectSeconds(peak, loop: true)
                 }
-            }, onLoop: toggleLoop, midi: {
+            }, onLoop: toggleLoop, loopLengths: loopLengths, onLoopLength: setLoopLength, midi: {
             Menu {
                 if displayedMidi.set?.manifest.version == 26 {
                     Text("Current guide · Studio 26")

@@ -35,6 +35,8 @@ struct StemLaneActions {
     var fold: (StemKind) -> Void = { _ in }
     var selectRange: (Range<Double>?) -> Void = { _ in }
     var loopRange: (Range<Double>) -> Void = { _ in }
+    var loopLengths: [Int: Range<Double>] = [:]
+    var setLoopLength: (Int) -> Void = { _ in }
     var looping = false
 }
 
@@ -269,7 +271,8 @@ struct StemLanesView: View {
             if ready {
                 PlayheadLayer(progress: progress, columns: columns, onSeek: actions.seek, onSelect: selectLane,
                               viewport: viewport, selection: selection, selectRange: actions.selectRange,
-                              loopRange: actions.loopRange, activeLoop: activeLoop)
+                              loopRange: actions.loopRange, activeLoop: activeLoop,
+                              loopLengths: actions.loopLengths, setLoopLength: actions.setLoopLength)
                     .padding(.top, StemLaneMetrics.globalRowHeight)
             }
         }
@@ -1047,6 +1050,8 @@ private struct PlayheadLayer: View {
     let selectRange: (Range<Double>?) -> Void
     let loopRange: (Range<Double>) -> Void
     let activeLoop: Range<Double>?
+    let loopLengths: [Int: Range<Double>]
+    let setLoopLength: (Int) -> Void
     @State private var dragRange: Range<Double>?
     @State private var hoverX: CGFloat?
 
@@ -1081,6 +1086,11 @@ private struct PlayheadLayer: View {
                 .frame(width: w, height: geo.size.height, alignment: .topLeading)
                 .contentShape(Rectangle())
                 .clipped()
+                .contextMenu {
+                    if activeLoop != nil {
+                        StemLoopLengthMenu(ranges: loopLengths, select: setLoopLength)
+                    }
+                }
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                     let a = viewport.source(value.startLocation.x / w)
                     let b = viewport.source(value.location.x / w)
@@ -1228,7 +1238,8 @@ struct StemGlobalRow: View {
             .frame(width: columns.leading - StemLaneMetrics.headerGap, alignment: .leading)
             Color.clear.frame(width: StemLaneMetrics.headerGap)
             SectionRuler(sections: sections, progress: progress, viewport: viewport,
-                         activeLoop: activeLoop, seek: actions.seek, loopRange: actions.loopRange)
+                         activeLoop: activeLoop, seek: actions.seek, loopRange: actions.loopRange,
+                         loopLengths: actions.loopLengths, setLoopLength: actions.setLoopLength)
                 .padding(.trailing, columns.trailing)
 
         }
@@ -1245,6 +1256,8 @@ private struct SectionRuler: View {
     let activeLoop: Range<Double>?
     let seek: (Double) -> Void
     let loopRange: (Range<Double>) -> Void
+    let loopLengths: [Int: Range<Double>]
+    let setLoopLength: (Int) -> Void
 
     var body: some View {
         GeometryReader { geo in
@@ -1287,6 +1300,11 @@ private struct SectionRuler: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if let activeLoop, activeLoop.overlaps(section.start..<next) {
+                            StemLoopLengthMenu(ranges: loopLengths, select: setLoopLength)
+                        }
+                    }
                     .help("Loop " + title + " · Click again to stop looping")
                     .accessibilityLabel("Toggle loop for " + title)
                     .accessibilityValue(looping ? "Looping" : "Off")
