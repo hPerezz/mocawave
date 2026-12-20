@@ -165,10 +165,17 @@ struct MidiViewerPanel: View {
 
     #if MOCA_LIVE_DEV
     var source: URL? = nil
+    var canAudition = false
+    var auditioningProposal: Bool? = nil
+    var previewUnavailable = false
+    var onAuditionPair: (MidiPreviewPair, Bool) -> Void = { _, _ in }
+    var onEndPair: () -> Void = {}
     @State private var comparison = MidiProposalComparison()
+    @State private var attemptedPair = false
 
     private var comparisonContext: MidiProposalComparison.Context? {
-        guard let source, set.manifest.parts[kind.rawValue]?.midi == kind.rawValue + ".mid" else { return nil }
+        guard MidiState.supports(kind), let source,
+              set.manifest.parts[kind.rawValue]?.midi == kind.rawValue + ".mid" else { return nil }
         return .init(source: source, set: set, kind: kind)
     }
     #endif
@@ -180,6 +187,7 @@ struct MidiViewerPanel: View {
         let context = comparisonContext
         let previews = comparison.previews(for: context)
         let proposal = comparison.selected(for: context)
+        let pairContext = comparison.pairContext(for: context)
         let notes = proposal?.notes ?? baseNotes
         let baseBeatScale = previews.isEmpty ? 1 : (MidiProposalPreview.guideBeatScale(
             tempoMicroseconds: baseNotes?.tempoMicroseconds, guideBPM: set.manifest.bpm) ?? 1)
@@ -199,20 +207,27 @@ struct MidiViewerPanel: View {
                        alignment: .topLeading)
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
             Color.clear.frame(width: StemLaneMetrics.headerGap)
-            ZStack {
-                RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
-                if let notes, !notes.notes.isEmpty {
-                    PianoRoll(notes: notes, isDrums: kind == .drums, color: kind.color,
-                              page: page(baseNotes ?? notes, baseBeatScale: baseBeatScale, comparisonLastBeat: comparisonLastBeat),
-                              beat: beat(notes),
-                              keyNotes: kind == .drums ? set.manifest.tomNotes : [:], noteBeatScale: noteBeatScale)
-                } else {
-                    Text(emptyMessage(url: url))
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.42))
+            VStack(spacing: 2) {
+                #if MOCA_LIVE_DEV
+                if case .ready(let pair) = comparison.pairAvailability(for: context) {
+                    pairControls(pair)
                 }
+                #endif
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4).fill(AnalyzerPalette.well)
+                    if let notes, !notes.notes.isEmpty {
+                        PianoRoll(notes: notes, isDrums: kind == .drums, color: kind.color,
+                                  page: page(baseNotes ?? notes, baseBeatScale: baseBeatScale, comparisonLastBeat: comparisonLastBeat),
+                                  beat: beat(notes),
+                                  keyNotes: kind == .drums ? set.manifest.tomNotes : [:], noteBeatScale: noteBeatScale)
+                    } else {
+                        Text(emptyMessage(url: url))
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .foregroundColor(.white.opacity(0.42))
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 4))
         }
         .frame(height: panelHeight)
         #if MOCA_LIVE_DEV
@@ -226,6 +241,16 @@ struct MidiViewerPanel: View {
             guard !Task.isCancelled else { return }
             comparison.finish(results, token: token)
         }
+        .task(id: pairContext) {
+            guard let pairContext, let proposal = comparison.selected(for: pairContext.comparison)?.proposal,
+                  let token = comparison.beginPairCheck(pairContext) else { return }
+            let pair = await MidiPreviewPairReader.pair(for: proposal, source: pairContext.comparison.source,
+                                                       guide: pairContext.comparison.set.directory)
+            guard !Task.isCancelled else { return }
+            comparison.finishPairCheck(pair, token: token)
+        }
+        .onChange(of: context) { _ in stopPair() }
+        .onDisappear { onEndPair() }
         #endif
     }
 
@@ -260,7 +285,7 @@ struct MidiViewerPanel: View {
                 Spacer(minLength: 2)
                 #if MOCA_LIVE_DEV
                 let hasProposals = !comparison.previews(for: comparisonContext).isEmpty
-                Text(hasProposals ? "VISUAL ONLY" : "MIDI")
+                Text(hasProposals ? comparisonStatus : "MIDI")
                     .font(.system(size: 7, weight: .semibold, design: .monospaced))
                     .foregroundColor(.white.opacity(hasProposals ? 0.65 : 0.36))
                 #else
@@ -295,13 +320,27 @@ struct MidiViewerPanel: View {
     }
 
     #if MOCA_LIVE_DEV
+    private var comparisonStatus: String {
+        switch comparison.pairAvailability(for: comparisonContext) {
+        case .none, .visualOnly: return "VISUAL ONLY"
+        case .checking: return "CHECKING AUDIO"
+        case .ready:
+            if attemptedPair && previewUnavailable { return "AUDIO UNAVAILABLE" }
+            return canAudition ? "A/B AUDIO" : "AUDIO NOT READY"
+        }
+    }
+
     private var comparisonPicker: some View {
         let context = comparisonContext
         let selected = comparison.selected(for: context)
         let previews = comparison.previews(for: context)
         return Picker("Visual MIDI comparison", selection: Binding(
             get: { comparison.selected(for: context)?.id },
-            set: { comparison.select($0, for: context) }
+            set: { id in
+                guard id != comparison.selected(for: context)?.id else { return }
+                stopPair()
+                comparison.select(id, for: context)
+            }
         )) {
             Text("A · Base guide").tag(nil as String?)
             ForEach(Array(previews.enumerated()), id: \.element.id) { index, preview in
@@ -311,8 +350,39 @@ struct MidiViewerPanel: View {
         .pickerStyle(.menu)
         .labelsHidden()
         .controlSize(.mini)
-        .help(selected.map { "Visual only · Request \($0.requestID) · Version \($0.version)" }
-              ?? "Visual only · Base guide. Audio and exports use the original guide.")
+        .help(selected.map { "Visual MIDI · Request \($0.requestID) · Version \($0.version)" }
+              ?? "Visual MIDI · Base guide. Exports use the original guide.")
+    }
+
+    private func pairControls(_ pair: MidiPreviewPair) -> some View {
+        HStack(spacing: 8) {
+            ForEach([false, true], id: \.self) { proposed in
+                let selected = auditioningProposal == proposed
+                Button(proposed ? "B · Proposal" : "A · Guide") {
+                    attemptedPair = true
+                    onAuditionPair(pair, proposed)
+                }
+                .foregroundColor(selected ? kind.color : .secondary)
+                .disabled(!canAudition)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .help(proposed ? "Listen to the proposed MIDI render" : "Listen to the base guide render")
+            }
+            Button("Exit preview", action: stopPair)
+                .foregroundColor(.secondary)
+                .disabled(auditioningProposal == nil && !(attemptedPair && previewUnavailable))
+                .help("Restore the mix without changing the visual MIDI selection")
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 10, weight: .semibold))
+        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+        .frame(height: 20)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.04)))
+    }
+
+    private func stopPair() {
+        attemptedPair = false
+        onEndPair()
     }
     #endif
 

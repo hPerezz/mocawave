@@ -47,6 +47,67 @@ final class MidiProposalComparisonTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifiedPairAndVisualSelectionAreSeparate() throws {
+        let context = context()
+        let candidate = try preview(version: "candidate", pitch: 45)
+        var comparison = MidiProposalComparison()
+        let initial = comparison.begin(context)
+        comparison.finish([candidate], token: initial)
+        XCTAssertNil(comparison.pairContext(for: context))
+        XCTAssertEqual(comparison.pairAvailability(for: context), .none)
+
+        comparison.select(candidate.id, for: context)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .checking)
+        let selection = try XCTUnwrap(comparison.pairContext(for: context))
+        let token = try XCTUnwrap(comparison.beginPairCheck(selection))
+        let pair = MidiPreviewPair(baseURL: URL(fileURLWithPath: "/synthetic/base.flac"),
+                                   proposalURL: URL(fileURLWithPath: "/synthetic/proposal.flac"),
+                                   frames: 22_050, gain: 1)
+        comparison.finishPairCheck(pair, token: token)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .ready(pair))
+        XCTAssertEqual(comparison.selected(for: context)?.id, candidate.id)
+
+        comparison.select(nil, for: context)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .none)
+        XCTAssertNil(comparison.selected(for: context))
+    }
+
+    @MainActor
+    func testMissingPairPreservesVisualAndStalePairCannotReplaceSelection() throws {
+        let context = context()
+        let changed = self.context(guide: "other-guide")
+        let first = try preview(version: "first", pitch: 45)
+        let second = try preview(version: "second", pitch: 50)
+        var comparison = MidiProposalComparison()
+        let initial = comparison.begin(context)
+        comparison.finish([first, second], token: initial)
+        comparison.select(first.id, for: context)
+        let firstSelection = try XCTUnwrap(comparison.pairContext(for: context))
+        let firstToken = try XCTUnwrap(comparison.beginPairCheck(firstSelection))
+
+        comparison.select(second.id, for: context)
+        let secondSelection = try XCTUnwrap(comparison.pairContext(for: context))
+        let secondToken = try XCTUnwrap(comparison.beginPairCheck(secondSelection))
+        let stalePair = MidiPreviewPair(baseURL: URL(fileURLWithPath: "/synthetic/base.flac"),
+                                        proposalURL: URL(fileURLWithPath: "/synthetic/first.flac"),
+                                        frames: 22_050, gain: 1)
+        XCTAssertNil(comparison.beginPairCheck(firstSelection))
+        comparison.finishPairCheck(stalePair, token: firstToken)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .checking)
+        comparison.finishPairCheck(nil, token: secondToken)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .visualOnly)
+        XCTAssertEqual(comparison.selected(for: context)?.notes.keys, [50])
+
+        let oldToken = try XCTUnwrap(comparison.beginPairCheck(secondSelection))
+        XCTAssertEqual(comparison.pairAvailability(for: changed), .none)
+        let newToken = comparison.begin(changed)
+        comparison.finish([second], token: newToken)
+        comparison.select(second.id, for: changed)
+        comparison.finishPairCheck(stalePair, token: oldToken)
+        XCTAssertEqual(comparison.pairAvailability(for: changed), .checking)
+    }
+
+    @MainActor
     func testUsesVerifiedBytesAndMapsDifferentTempoAndResolutionToGuideGrid() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

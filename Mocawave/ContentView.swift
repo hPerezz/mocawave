@@ -1125,6 +1125,7 @@ struct ContentView: View {
         }
         .onChange(of: midiViewer) { _ in viewModel.endAudition() }
         .onChange(of: displayedMidi) { state in
+            if viewModel.auditioningProposal != nil { viewModel.endAudition() }
             if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
         }
         .onChange(of: openDrawers) { tab.openDrawers = $0 }
@@ -1462,6 +1463,7 @@ struct ContentView: View {
                     modelName: viewModel.stemsModelName,
                     isMixDirty: viewModel.isStemMixDirty,
                     audition: viewModel.audition,
+                    proposalAudition: viewModel.auditioningProposal,
                     trailingWidth: Self.stemColumns.trailing,
                     onCancel: { viewModel.cancelStems() },
                     onReset: { withAnimation(MocaMotion.state) { viewModel.resetStemMix() } }
@@ -1728,11 +1730,12 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var auditionControls: some View {
-        if let kind = midiViewer, preferLab, let set = labSet, displayedMidi.set == set, viewModel.isStemMixActive {
+        if let kind = midiViewer, preferLab, let set = labSet, displayedMidi.set == set, viewModel.isStemMixActive,
+           viewModel.auditioningProposal == nil {
             HStack(spacing: 8) {
                 ForEach([false, true], id: \.self) { synth in
                     let selected = viewModel.audition == (synth ? .midi(kind) : .stem(kind))
-                    Button(synth ? "B · MIDI" : "A · Stem") {
+                    Button(synth ? "Lab B · MIDI" : "Lab A · Stem") {
                         viewModel.auditionPart(kind, set: set, midi: synth)
                     }
                     .foregroundColor(selected ? kind.color : .secondary)
@@ -1761,8 +1764,21 @@ struct ContentView: View {
                                       time: viewModel.currentTime, panelHeight: height)
                     } else {
                         #if MOCA_LIVE_DEV
+                        let source = viewModel.loadedURL
+                        let canAudition = viewModel.isStemMixActive && viewModel.stemsState == .ready
+                            && set.manifest.source.path == source?.path
+                            && viewModel.stemLanes.contains { $0.kind == kind }
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height,
-                                        source: viewModel.loadedURL)
+                                        source: source, canAudition: canAudition,
+                                        auditioningProposal: viewModel.auditioningProposal,
+                                        previewUnavailable: viewModel.previewUnavailable,
+                                        onAuditionPair: { pair, proposed in
+                                            guard midiViewer == kind, displayedMidi.set == set,
+                                                  viewModel.loadedURL == source else { return }
+                                            viewModel.auditionPair(kind, set: set, pair: pair, proposed: proposed)
+                                        }, onEndPair: {
+                                            if viewModel.auditioningProposal != nil { viewModel.endAudition() }
+                                        })
                         #else
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
                         #endif
@@ -1964,7 +1980,8 @@ struct ContentView: View {
                 chooseGuide(revisedLab ? 24 : 25)
                 return true
             }
-            if event.keyCode == 9, let kind = midiViewer, preferLab, let set = labSet, displayedMidi.set == set {
+            if event.keyCode == 9, let kind = midiViewer, preferLab, let set = labSet, displayedMidi.set == set,
+               viewModel.auditioningProposal == nil {
                 viewModel.auditionPart(kind, set: set, midi: viewModel.audition != .midi(kind))
                 return true
             }

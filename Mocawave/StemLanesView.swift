@@ -319,11 +319,13 @@ struct StemsHeaderAccessory: View {
     let modelName: String?
     let isMixDirty: Bool
     let audition: StudioAudition?
+    var proposalAudition: Bool? = nil
     let trailingWidth: CGFloat
     let onCancel: () -> Void
     let onReset: () -> Void
 
     private var monitorLabel: String {
+        if let proposalAudition { return proposalAudition ? "B · PROPOSAL" : "A · GUIDE" }
         switch audition {
         case .stem(let kind): return "A · " + kind.title
         case .midi(let kind): return "B · " + kind.title + " MIDI"

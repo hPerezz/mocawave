@@ -3,13 +3,14 @@ import Foundation
 
 /// A piano-roll snapshot parsed once from the reader's verified bytes.
 nonisolated struct MidiProposalPreview: Identifiable, Sendable {
-    let requestID: String
-    let version: String
+    let proposal: MidiProposal
     let notes: MidiNotes
     let beatScale: Double
     let lastBeat: Double
 
-    var id: String { requestID + "/" + version }
+    var requestID: String { proposal.requestID }
+    var version: String { proposal.version }
+    var id: String { proposal.id }
 
     static func guideBeatScale(tempoMicroseconds: Int?, guideBPM: Double) -> Double? {
         guard let tempoMicroseconds, tempoMicroseconds > 0, guideBPM.isFinite, guideBPM > 0 else { return nil }
@@ -20,8 +21,7 @@ nonisolated struct MidiProposalPreview: Identifiable, Sendable {
     init?(proposal: MidiProposal, guideBPM: Double) {
         guard let notes = MidiNotes.parse(proposal.midiData), notes.notes.count == proposal.noteCount,
               let scale = Self.guideBeatScale(tempoMicroseconds: notes.tempoMicroseconds, guideBPM: guideBPM) else { return nil }
-        self.requestID = proposal.requestID
-        self.version = proposal.version
+        self.proposal = proposal
         self.notes = notes
         self.beatScale = scale
         self.lastBeat = Double(notes.lastTick) / Double(notes.ticksPerQuarter) * scale
@@ -49,10 +49,22 @@ struct MidiProposalComparison {
         let kind: StemKind
     }
 
+    struct PairContext: Equatable {
+        let comparison: Context
+        let proposalID: String
+    }
+
+    enum PairAvailability: Equatable {
+        case none, checking, visualOnly
+        case ready(MidiPreviewPair)
+    }
+
     private var context: Context?
     private var token: UUID?
     private var available: [MidiProposalPreview] = []
     private var selectedID: String?
+    private var pairToken: UUID?
+    private var pairAvailability: PairAvailability = .none
 
     mutating func begin(_ context: Context) -> UUID {
         let newToken = UUID()
@@ -60,6 +72,8 @@ struct MidiProposalComparison {
         token = newToken
         available = []
         selectedID = nil
+        pairToken = nil
+        pairAvailability = .none
         return newToken
     }
 
@@ -79,7 +93,34 @@ struct MidiProposalComparison {
 
     mutating func select(_ id: String?, for context: Context?) {
         guard let context, self.context == context else { return }
-        selectedID = available.first { $0.id == id }?.id
+        let nextID = available.first { $0.id == id }?.id
+        guard nextID != selectedID else { return }
+        selectedID = nextID
+        pairToken = nil
+        pairAvailability = nextID == nil ? .none : .checking
+    }
+
+    func pairContext(for context: Context?) -> PairContext? {
+        guard let context, let proposal = selected(for: context) else { return nil }
+        return .init(comparison: context, proposalID: proposal.id)
+    }
+
+    func pairAvailability(for context: Context?) -> PairAvailability {
+        pairContext(for: context) == nil ? .none : pairAvailability
+    }
+
+    mutating func beginPairCheck(_ context: PairContext) -> UUID? {
+        guard pairContext(for: context.comparison) == context else { return nil }
+        let token = UUID()
+        pairToken = token
+        pairAvailability = .checking
+        return token
+    }
+
+    mutating func finishPairCheck(_ pair: MidiPreviewPair?, token: UUID) {
+        guard pairToken == token else { return }
+        pairToken = nil
+        pairAvailability = pair.map(PairAvailability.ready) ?? .visualOnly
     }
 }
 #endif
