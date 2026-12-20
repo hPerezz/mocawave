@@ -63,10 +63,11 @@ final class TabStore: ObservableObject {
         for (i, url) in urls.enumerated() { open(url, select: i == urls.count - 1) }
     }
 
-    func open(_ url: URL, select: Bool = true, autoplay: Bool = true) {
+    @discardableResult
+    func open(_ url: URL, select: Bool = true, autoplay: Bool = true) -> PlayerTab {
         if let existing = tabs.first(where: { $0.viewModel.loadedURL?.standardizedFileURL == url.standardizedFileURL }) {
             if select { selectedID = existing.id }
-            return
+            return existing
         }
         let target: PlayerTab
         if selected.isEmpty {
@@ -81,6 +82,7 @@ final class TabStore: ObservableObject {
         if select { selectedID = target.id }
         target.viewModel.open(url: url, autoplay: autoplay)
         if !select { target.viewModel.pause() }
+        return target
     }
 
     /// File > Open… (⌘O): several files at once → several tabs.
@@ -99,6 +101,21 @@ final class TabStore: ObservableObject {
             handle(panel.runModal())
         }
     }
+
+    #if MOCA_LIVE_DEV
+    /// Finish previews before scheduling the destination loop. Hidden tabs may still
+    /// own the playing transport or have callbacks from a departing MIDI panel.
+    func prepareAlbumDNAPassage(from previousID: UUID) {
+        for tab in tabs where tab.id == selectedID || tab.id == previousID ||
+            tab.viewModel.isPlaying || tab.viewModel.audition != nil ||
+            tab.viewModel.auditioningProposal != nil || tab.viewModel.previewUnavailable {
+            if tab.id != selectedID, tab.viewModel.isPlaying {
+                tab.viewModel.pause()
+            }
+            tab.viewModel.invalidateAuditionRoute()
+        }
+    }
+    #endif
 
     // MARK: Tabs
 

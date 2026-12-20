@@ -38,6 +38,57 @@ final class PairAuditionTests: XCTestCase {
     }
 
     @MainActor
+    func testPairKeepsItsLoopClockWhileReturningToStemMix() throws {
+        for offset in [-17, 17] {
+            try withPlayer(offset: offset, impulses: [7680]) { player, engine, pair in
+                let lanes = [StemLane(kind: .bass, peaks: [1], rmsDb: -10)]
+                let loop: Range<Int64> = 4096..<8192
+                for turn in 0..<10 {
+                    player.scheduleLoopSegment(loop, at: Int64(turn * 4096), sourceRate: rate)
+                }
+                player.apply(lanes, audible: true, proposed: false)
+                player.start(at: AVAudioTime(sampleTime: engine.manualRenderingSampleTime, atRate: rate))
+                try assertImpulse(engine, at: 3584, channel: 0, gain: 0.5)
+                player.apply(lanes, audible: true, proposed: true)
+                try assertImpulse(engine, at: 3584, channel: 1, gain: 0.5)
+
+                // All four players share the same render clock, including the
+                // ordinary preview and the two muted pair nodes during the mix.
+                let decoders = engine.attachedNodes.compactMap { $0 as? AVAudioPlayerNode }
+                XCTAssertEqual(decoders.count, 4)
+                func decoderPositions() throws -> [AVAudioFramePosition] {
+                    try decoders.map { node in
+                        XCTAssertTrue(node.isPlaying)
+                        let render = try XCTUnwrap(node.lastRenderTime)
+                        return try XCTUnwrap(node.playerTime(forNodeTime: render)).sampleTime
+                    }
+                }
+
+                player.apply(lanes, audible: true)
+                try assertImpulse(engine, at: 3584, channel: 1, gain: 0.125)
+                let before = try decoderPositions()
+                for _ in 0..<3 {
+                    try assertImpulse(engine, at: 3584, channel: 1, gain: 0.125)
+                }
+                let after = try decoderPositions()
+                for (previous, current) in zip(before, after) {
+                    XCTAssertEqual(current - previous, 3 * 4096)
+                }
+
+                XCTAssertTrue(player.hasPreviewPair(.bass, pair: pair))
+                player.apply(lanes, audible: true, proposed: true)
+                try assertImpulse(engine, at: 3584, channel: 1, gain: 0.5)
+                player.apply(lanes, audible: true, proposed: false)
+                try assertImpulse(engine, at: 3584, channel: 0, gain: 0.5)
+                player.apply(lanes, audible: true, proposed: true)
+                try assertImpulse(engine, at: 3584, channel: 1, gain: 0.5)
+                player.apply(lanes, audible: true)
+                try assertImpulse(engine, at: 3584, channel: 1, gain: 0.125)
+            }
+        }
+    }
+
+    @MainActor
     func testPairTransitionPreservesCombinedGain() throws {
         try withPlayer(offset: 17, impulses: [1024, 3584, 5120, 7680]) { player, engine, _ in
             let lanes = [StemLane(kind: .bass, peaks: [1], rmsDb: -10)]

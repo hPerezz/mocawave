@@ -79,12 +79,15 @@ private struct AlbumDNAComparison: View {
             failure = true
             return
         }
-        tabs.open(url, autoplay: false)
-        let player = tabs.selected.viewModel
+        let target = tabs.open(url, select: false, autoplay: false)
+        let player = target.viewModel
         guard player.loadedURL?.standardizedFileURL == url.standardizedFileURL,
               !player.isPreparingAudio,
               let range = AlbumDNAIndex.loop(start: start, end: end, reference: track.duration,
                                              decoded: player.duration) else { failure = true; return }
+        let previousID = tabs.selectedID
+        tabs.selectedID = target.id
+        tabs.prepareAlbumDNAPassage(from: previousID)
         player.setStudioLoop(range)
         if !player.isPlaying { player.play() }
     }

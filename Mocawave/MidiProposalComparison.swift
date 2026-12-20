@@ -41,6 +41,17 @@ nonisolated struct MidiProposalPreview: Identifiable, Sendable {
     }
 }
 
+/// The same change detector is used by the panel's independent publication and render polls.
+struct MidiProposalPolling {
+    private var previousStamp: [String]?
+
+    mutating func changed(_ stamp: [String]) -> Bool {
+        guard !Task.isCancelled, stamp != previousStamp else { return false }
+        previousStamp = stamp
+        return true
+    }
+}
+
 /// UI-only selection. Each change of source, guide or channel is a fresh comparison in A.
 struct MidiProposalComparison {
     struct Context: Equatable {

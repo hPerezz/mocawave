@@ -49,6 +49,33 @@ final class AlbumDNATests: XCTestCase {
         }
     }
 
+    @MainActor func testDNARouteInvalidatesDepartingAndDestinationPreviewCallbacks() async {
+        let departing = PlayerTab()
+        let destination = PlayerTab()
+        let playingElsewhere = PlayerTab()
+        let unrelated = PlayerTab()
+        let store = TabStore(initialTabs: [departing, destination, playingElsewhere, unrelated])
+        // Only the routing signal is synthetic; no audio engine or fixture is opened.
+        playingElsewhere.viewModel.isPlaying = true
+        let oldDepartingRoute = departing.viewModel.auditionRouteGeneration
+        let oldDestinationRoute = destination.viewModel.auditionRouteGeneration
+        store.select(index: 1)
+        store.prepareAlbumDNAPassage(from: departing.id)
+        XCTAssertEqual(store.selected.id, destination.id)
+        XCTAssertNotEqual(departing.viewModel.auditionRouteGeneration, oldDepartingRoute)
+        XCTAssertNotEqual(destination.viewModel.auditionRouteGeneration, oldDestinationRoute)
+        XCTAssertNil(departing.viewModel.auditioningProposal)
+        XCTAssertNil(destination.viewModel.auditioningProposal)
+        XCTAssertEqual(playingElsewhere.viewModel.auditionRouteGeneration, 1)
+        XCTAssertEqual(unrelated.viewModel.auditionRouteGeneration, 0)
+        playingElsewhere.viewModel.isPlaying = false
+        let departingRoute = departing.viewModel.auditionRouteGeneration
+        let destinationRoute = destination.viewModel.auditionRouteGeneration
+        store.prepareAlbumDNAPassage(from: destination.id)
+        XCTAssertEqual(departing.viewModel.auditionRouteGeneration, departingRoute)
+        XCTAssertNotEqual(destination.viewModel.auditionRouteGeneration, destinationRoute)
+    }
+
     func testLoopBounds() {
         XCTAssertNil(AlbumDNAIndex.loop(start: 1, end: 3, reference: 20, decoded: 21))
         XCTAssertNil(AlbumDNAIndex.loop(start: 1, end: .nan, reference: 20, decoded: 20))

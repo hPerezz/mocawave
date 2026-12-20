@@ -51,14 +51,24 @@ nonisolated enum MidiProposalReader {
                                  musicRoot: URL? = nil) async -> [String] {
         await Task.detached(priority: .utility) {
             guard let location = musicRoot ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first else { return [] }
-            let root = location.resolvingSymlinksInPath()
+            let root: URL
+            if musicRoot != nil {
+                root = location
+            } else {
+                guard let actualPath = realpath(location.path, nil) else { return [] }
+                defer { free(actualPath) }
+                root = URL(fileURLWithPath: String(cString: actualPath), isDirectory: true)
+            }
             let proposals = root.appendingPathComponent("Mocawave/MIDI/Proposals")
             let queue = root.appendingPathComponent("Mocawave/MIDI/Review")
             var result = [fileStamp(source), fileStamp(guide.appendingPathComponent(part + ".mid"))]
-            for request in directoryNames(proposals).filter({ UUID(uuidString: $0) != nil }).sorted() {
+            guard let proposalDirectory = Directory.absolute(root, trusted: musicRoot == nil)?
+                .directory(["Mocawave", "MIDI", "Proposals"]) else { return result }
+            for request in proposalDirectory.names().filter({ UUID(uuidString: $0) != nil }).sorted() {
                 let versions = proposals.appendingPathComponent(request + "/versions")
                 result.append(fileStamp(queue.appendingPathComponent(request + ".json")))
-                for version in directoryNames(versions).filter(isDigest).sorted() {
+                guard let versionDirectory = proposalDirectory.directory([request, "versions"]) else { continue }
+                for version in versionDirectory.names().filter(isDigest).sorted() {
                     let folder = versions.appendingPathComponent(version)
                     result.append(fileStamp(folder.appendingPathComponent("proposal.json")))
                     result.append(fileStamp(folder.appendingPathComponent("proposal.mid")))
@@ -75,11 +85,6 @@ nonisolated enum MidiProposalReader {
                 fileStamp(folder.appendingPathComponent($0))
             }
         }.value
-    }
-
-    private static func directoryNames(_ url: URL) -> [String] {
-        guard let directory = Directory.absolute(url, trusted: false) else { return [] }
-        return directory.names()
     }
 
     private static func fileStamp(_ url: URL) -> String {

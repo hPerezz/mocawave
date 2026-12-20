@@ -64,6 +64,85 @@ final class MidiProposalReaderTests: XCTestCase {
         }
     }
 
+    #if MOCA_LIVE_DEV
+    @MainActor
+    func testAsyncPanelPublicationAndLatePairLifecycle() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let context = MidiProposalComparison.Context(
+            source: fixture.source,
+            set: MidiSet(directory: fixture.guide, manifest: MidiManifest(
+                version: 26, bpm: 120, tick0Seconds: 0,
+                source: .init(path: fixture.source.path, size: 1),
+                parts: ["bass": .init(midi: "bass.mid")], files: [])),
+            kind: .bass)
+        var comparison = MidiProposalComparison()
+        var publications = MidiProposalPolling()
+        var renders = MidiProposalPolling()
+        let token = comparison.begin(context)
+
+        let firstFolder = try fixture.publish()
+        let firstStamp = await MidiProposalReader.publicationStamp(source: fixture.source, guide: fixture.guide,
+                                                                    part: "bass", musicRoot: fixture.music)
+        XCTAssertTrue(publications.changed(firstStamp))
+        let first = await MidiProposalPreview.prepare(await fixture.scan(), guideBPM: 120)
+        comparison.finish(first, token: token)
+        let selected = try XCTUnwrap(first.first)
+        XCTAssertNil(comparison.selected(for: context))
+        comparison.select(selected.id, for: context)
+
+        let pairContext = try XCTUnwrap(comparison.pairContext(for: context))
+        let missingStamp = await MidiProposalReader.previewStamp(for: selected.proposal)
+        XCTAssertTrue(renders.changed(missingStamp))
+        let missingToken = try XCTUnwrap(comparison.beginPairCheck(pairContext))
+        let missing = await MidiPreviewPairReader.pair(for: selected.proposal, source: fixture.source,
+                                                        guide: fixture.guide, musicRoot: fixture.music)
+        XCTAssertNil(missing)
+        comparison.finishPairCheck(missing, token: missingToken)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .visualOnly)
+        XCTAssertFalse(renders.changed(missingStamp))
+
+        let folder = firstFolder.appendingPathComponent("preview-v1")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let baseAudio = try XCTUnwrap(Data(base64Encoded: "ZkxhQwAAACISABIAAAAQAAASCsRDcAAArETp4vwq0RAWUDR6Y/W7OwwNhAAALAwAAABMYXZmNjIuMy4xMDABAAAAFAAAAGVuY29kZXI9TGF2ZjYyLjMuMTAw//hZHAA/AAAAAAAAAABRuf/4WRwBOAAAAAAAAAAAIo3/+FkcAjEAAAAAAAAAALfR//hZHAM2AAAAAAAAAADE5f/4WRwEIwAAAAAAAAAAHWz/+FkcBSQAAAAAAAAAAG5Y//hZHAYtAAAAAAAAAAD7BP/4WRwHKgAAAAAAAAAAiDD/+FkcCAcAAAAAAAAAAMgT//h5HAkKQygAAAAAAAAAAGAU"))
+        let proposalAudio = try XCTUnwrap(Data(base64Encoded: "ZkxhQwAAACISABIAAAAQAAASCsRDcAAArETp4vwq0RAWUDR6Y/W7OwwNhAAAPgwAAABMYXZmNjIuMy4xMDACAAAADgAAAHRpdGxlPXByb3Bvc2FsFAAAAGVuY29kZXI9TGF2ZjYyLjMuMTAw//hZHAA/AAAAAAAAAABRuf/4WRwBOAAAAAAAAAAAIo3/+FkcAjEAAAAAAAAAALfR//hZHAM2AAAAAAAAAADE5f/4WRwEIwAAAAAAAAAAHWz/+FkcBSQAAAAAAAAAAG5Y//hZHAYtAAAAAAAAAAD7BP/4WRwHKgAAAAAAAAAAiDD/+FkcCAcAAAAAAAAAAMgT//h5HAkKQygAAAAAAAAAAGAU"))
+        try baseAudio.write(to: folder.appendingPathComponent("base.flac"))
+        try proposalAudio.write(to: folder.appendingPathComponent("proposal.flac"))
+        try json(["schema": 1, "requestId": fixture.id, "version": selected.version, "part": "bass",
+                  "sourceSha256": sha(try Data(contentsOf: fixture.source)),
+                  "baseSha256": sha(try Data(contentsOf: fixture.base("bass"))),
+                  "proposalSha256": sha(selected.proposal.midiData), "sampleRate": 44100,
+                  "frames": 44100, "gain": 0.8, "baseAudioSha256": sha(baseAudio),
+                  "proposalAudioSha256": sha(proposalAudio)]).write(to: folder.appendingPathComponent("preview.json"))
+        let lateStamp = await MidiProposalReader.previewStamp(for: selected.proposal)
+        XCTAssertTrue(renders.changed(lateStamp))
+        let lateToken = try XCTUnwrap(comparison.beginPairCheck(pairContext))
+
+        _ = try fixture.publish(pitch: 49)
+        let newStamp = await MidiProposalReader.publicationStamp(source: fixture.source, guide: fixture.guide,
+                                                                  part: "bass", musicRoot: fixture.music)
+        XCTAssertTrue(publications.changed(newStamp))
+        let refreshed = await MidiProposalPreview.prepare(await fixture.scan(), guideBPM: 120)
+        comparison.finish(refreshed, token: token)
+        XCTAssertEqual(comparison.previews(for: context).count, 2)
+        XCTAssertEqual(comparison.selected(for: context)?.id, selected.id)
+        let result = await MidiPreviewPairReader.pair(for: selected.proposal, source: fixture.source,
+                                                       guide: fixture.guide, musicRoot: fixture.music)
+        let verified = try XCTUnwrap(result)
+        comparison.finishPairCheck(verified, token: lateToken)
+        XCTAssertEqual(comparison.pairAvailability(for: context), .ready(verified))
+
+        let obsoleteToken = try XCTUnwrap(comparison.beginPairCheck(pairContext))
+        let newContext = MidiProposalComparison.Context(source: fixture.music.appendingPathComponent("other.wav"),
+                                                        set: context.set, kind: .bass)
+        _ = comparison.begin(newContext)
+        comparison.finish(refreshed, token: token)
+        comparison.finishPairCheck(verified, token: obsoleteToken)
+        XCTAssertTrue(comparison.previews(for: newContext).isEmpty)
+        XCTAssertEqual(comparison.pairAvailability(for: newContext), .none)
+    }
+    #endif
+
     func testPublicationStampAndExplicitPart() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

@@ -1765,6 +1765,7 @@ struct ContentView: View {
                     } else {
                         #if MOCA_LIVE_DEV
                         let source = viewModel.loadedURL
+                        let auditionRoute = viewModel.auditionRouteGeneration
                         let canAudition = viewModel.isStemMixActive && viewModel.stemsState == .ready
                             && set.manifest.source.path == source?.path
                             && viewModel.stemLanes.contains { $0.kind == kind }
@@ -1774,10 +1775,12 @@ struct ContentView: View {
                                         previewUnavailable: viewModel.previewUnavailable,
                                         onAuditionPair: { pair, proposed in
                                             guard midiViewer == kind, displayedMidi.set == set,
-                                                  viewModel.loadedURL == source else { return }
+                                                  viewModel.loadedURL == source,
+                                                  viewModel.auditionRouteGeneration == auditionRoute else { return }
                                             viewModel.auditionPair(kind, set: set, pair: pair, proposed: proposed)
                                         }, onEndPair: {
-                                            if viewModel.auditioningProposal != nil { viewModel.endAudition() }
+                                            if viewModel.auditionRouteGeneration == auditionRoute,
+                                               viewModel.auditioningProposal != nil { viewModel.endAudition() }
                                         })
                         #else
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)

@@ -77,6 +77,14 @@ final class AudioPlayerViewModel: ObservableObject {
     @Published private(set) var auditioningProposal: Bool?
     @Published private(set) var previewUnavailable = false
     private var previewURL: URL?
+    #if MOCA_LIVE_DEV
+    @Published private(set) var auditionRouteGeneration: UInt64 = 0
+
+    func invalidateAuditionRoute() {
+        auditionRouteGeneration &+= 1
+        endAudition()
+    }
+    #endif
 
     func auditionPart(_ kind: StemKind, set: MidiSet, midi: Bool) {
         guard isStemMixActive, stemPlayer.node(for: kind) != nil,
