@@ -60,7 +60,6 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(MocaTheme.secondaryText)
                             .fixedSize()
-                        Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 12)
                         HStack(spacing: 8) {
                             accessory(geometry.size.width < 826)
                         }

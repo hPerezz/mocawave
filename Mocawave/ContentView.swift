@@ -872,7 +872,6 @@ struct ContentView: View {
     @State private var selection: Range<Double>?
     @State private var timelineSource: URL?
     @State private var selectionLoop: Range<Double>?
-    @AppStorage("studio.loopBars") private var loopBars = 8
 
     private var displayedMidi: MidiState {
         if (showSavedStudio || autoGuide), let saved = viewModel.studioGuide { return .ready(saved) }
@@ -1496,7 +1495,7 @@ struct ContentView: View {
                 )
                 if viewModel.stemsState == .ready {
                     Spacer(minLength: 0)
-                    timelineTools(compact: compact)
+                    timelineTools()
                 }
             } content: {
                 StemLanesView(
@@ -1552,6 +1551,13 @@ struct ContentView: View {
                         ? viewModel.studioLoop.map { ($0.lowerBound / viewModel.duration)..<($0.upperBound / viewModel.duration) }
                         : nil
                 )
+                .overlay(alignment: .bottomTrailing) {
+                    if viewModel.stemsState == .ready && !inspectorOpen {
+                        StemGridZoom(viewport: $viewport,
+                                     center: selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress)
+                            .padding(6)
+                    }
+                }
             }
         }
     }
@@ -1641,28 +1647,17 @@ struct ContentView: View {
             viewModel.setStudioLoop(nil)
         } else if selection != nil {
             applyLoop()
-        } else if let planner = planner(loopBars) {
+        } else if let section = playheadSection {
+            selectSeconds(section, loop: true)
+        } else if let planner = planner(8) {
             selectSeconds(planner.at(viewModel.currentTime), loop: true)
         }
     }
 
-    private var barSelectionMenu: some View {
-        let active = viewModel.studioLoop != nil
-        return Menu {
-            ForEach([4, 8, 16], id: \.self) { count in
-                Button("Select \(count) bars") {
-                    guard let next = planner(count) else { return }
-                    loopBars = count
-                    let anchor = selection.map { $0.lowerBound * viewModel.duration } ?? viewModel.currentTime
-                    selectSeconds(next.at(anchor), loop: active)
-                }
-                .disabled(planner(count) == nil)
-            }
-        } label: {
-            StemToolMenuLabel(title: "\(loopBars) bars")
-        }
-        .menuStyle(.borderlessButton).fixedSize()
-        .help("Set Peak length and select bars from the selection start or playhead")
+    private var playheadSection: Range<Double>? {
+        StemTimelineLoop.section(at: viewModel.currentTime,
+                                 markers: viewModel.cues.filter { $0.kind != .cue }.map(\.time),
+                                 duration: viewModel.duration)
     }
 
     #if MOCA_LIVE_DEV
@@ -1725,30 +1720,28 @@ struct ContentView: View {
         return nil
     }
 
-    private func timelineTools(compact: Bool) -> some View {
+    private func timelineTools() -> some View {
         let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
         let active = viewModel.studioLoop != nil
         let length = selection.map { ($0.upperBound - $0.lowerBound) * viewModel.duration }
-        let plan = planner(loopBars)
+        let plan = planner(8)
         return StemTimelineTools(
-            compact: compact, bars: viewModel.beatGrid == nil ? nil : loopBars,
             peakEnabled: plan != nil, loopActive: active,
-            loopEnabled: active || (length.map { $0 >= 0.25 } ?? (plan != nil)),
-            selectionLength: length, scale: viewport.scale,
-            canPanLeft: viewport.start > 0, canPanRight: viewport.source(1) < 1,
+            loopEnabled: active || (length.map { $0 >= 0.25 } ?? (playheadSection != nil || plan != nil)),
             onPeak: {
                 if let peak = plan?.peak(envelopes: viewModel.stemLanes.map(\.peaks)) {
                     selectSeconds(peak, loop: true)
                 }
-            }, onLoop: toggleLoop, onClear: {
-                selection = nil
-                viewModel.setStudioLoop(nil)
-            }, onPanLeft: { viewport.pan(-0.75) },
-            onZoomOut: { viewport.zoom(0.5, around: center) },
-            onFit: { viewport = .init() },
-            onZoomIn: { viewport.zoom(2, around: center) },
-            onPanRight: { viewport.pan(0.75) }, midi: {
+            }, onLoop: toggleLoop, midi: {
             Menu {
+                if displayedMidi.set?.manifest.version == 26 {
+                    Text("Current guide · Studio 26")
+                } else if preferLab, let labSet {
+                    Text("Current guide · Lab " + String(labSet.manifest.version))
+                } else {
+                    Text(viewModel.midiState.set == nil ? "Current guide · None" : "Current guide · Legacy")
+                }
+                Divider()
                 #if MOCA_LIVE_DEV
                 Button("Ask Brisa…", action: beginReview)
                 if evidenceGuide != nil {
@@ -1782,20 +1775,30 @@ struct ContentView: View {
                         Button("Legacy · Track MIDI") { chooseGuide(0) }
                     }
                 }
-            } label: {
-                if viewModel.studioMidiPhase != nil {
-                    StemToolMenuLabel(title: "MIDI…", icon: "pianokeys", color: MocaTheme.Stem.bass)
-                } else if midiFailure != nil {
-                    StemToolMenuLabel(title: "MIDI!", icon: "pianokeys", color: .orange)
-                } else if displayedMidi.set?.manifest.version == 26 {
-                    StemToolMenuLabel(title: "ST 26", icon: "pianokeys", color: MocaTheme.Stem.bass)
-                } else if preferLab, let labSet {
-                    StemToolMenuLabel(title: "LAB " + String(labSet.manifest.version), icon: "pianokeys", color: MocaTheme.Stem.bass)
-                } else {
-                    StemToolMenuLabel(title: viewModel.midiState.isWorking ? "MIDI…" : (viewModel.midiState.set == nil ? "MIDI" : "Legacy"), icon: "pianokeys", color: MocaTheme.Stem.bass)
+                Divider()
+                Button("Clear selection and loop") {
+                    selection = nil
+                    viewModel.setStudioLoop(nil)
                 }
+                .disabled(selection == nil && !active)
+                Button("Previous page") { viewport.pan(-0.75) }
+                    .disabled(viewport.start <= 0)
+                Button("Zoom out") { viewport.zoom(0.5, around: center) }
+                    .disabled(viewport.scale <= 1)
+                Button("Fit track") { viewport = .init() }
+                Button("Zoom in") { viewport.zoom(2, around: center) }
+                    .disabled(viewport.scale >= 16)
+                Button("Next page") { viewport.pan(0.75) }
+                    .disabled(viewport.source(1) >= 1)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundColor(.secondary)
+                    .frame(minWidth: 20, minHeight: 22)
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Stem timeline actions")
             #if MOCA_LIVE_DEV
             .popover(item: $reviewAnchor, arrowEdge: .bottom) { anchor in
                 ReviewForm(anchor: anchor, directory: reviews, note: $reviewNote)
@@ -1812,7 +1815,7 @@ struct ContentView: View {
             .onChange(of: viewModel.studioGuide) { _ in evidenceRoute = nil }
             #endif
             .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI + DNA for tracks in Music. Offline fallback generates legacy MIDI only.")
-        }, barsMenu: { barSelectionMenu })
+        })
         #if MOCA_LIVE_DEV
         .popover(item: $evidenceRoute, arrowEdge: .bottom) { route in
             StudioEvidenceView(set: route.set, source: route.source) { seconds, loop in
@@ -2095,7 +2098,7 @@ struct ContentView: View {
                 return true
             }
             if event.keyCode == 37, viewModel.stemsState == .ready,
-               selection != nil || viewModel.studioLoop != nil || planner(loopBars) != nil {
+               selection != nil || viewModel.studioLoop != nil || playheadSection != nil || planner(8) != nil {
                 toggleLoop()
                 return true
             }

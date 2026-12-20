@@ -68,85 +68,40 @@ private struct StemToolButton: View {
     }
 }
 
-struct StemTimelineTools<MIDI: View, BarsMenu: View>: View {
-    let compact: Bool
-    let bars: Int?
+struct StemTimelineLoop {
+    static func section(at time: Double, markers: [Double], duration: Double) -> Range<Double>? {
+        guard duration > 0, time >= 0, time < duration else { return nil }
+        let starts = Array(Set(markers.filter { $0 >= 0 && $0 < duration })).sorted()
+        guard let start = starts.last(where: { $0 <= time }) else { return nil }
+        let end = starts.first(where: { $0 > start }) ?? duration
+        guard end - start >= 0.25 else { return nil }
+        return start..<end
+    }
+}
+
+struct StemTimelineTools<MIDI: View>: View {
     let peakEnabled: Bool
     let loopActive: Bool
     let loopEnabled: Bool
-    let selectionLength: Double?
-    let scale: Double
-    let canPanLeft: Bool
-    let canPanRight: Bool
     let onPeak: () -> Void
     let onLoop: () -> Void
-    let onClear: () -> Void
-    let onPanLeft: () -> Void
-    let onZoomOut: () -> Void
-    let onFit: () -> Void
-    let onZoomIn: () -> Void
-    let onPanRight: () -> Void
     @ViewBuilder let midi: () -> MIDI
-    @ViewBuilder let barsMenu: () -> BarsMenu
-
-    private var scaleTitle: String {
-        scale.formatted(.number.precision(.fractionLength(0...1))) + "×"
-    }
 
     var body: some View {
-        HStack(spacing: 4) {
-            midi().modifier(StemToolGroup(tint: .purple))
+        HStack(spacing: 5) {
             HStack(spacing: 1) {
-                if let bars {
-                    barsMenu()
-                    StemToolButton(title: "Peak", icon: "waveform", showsTitle: !compact,
-                                   hint: "Loop the fullest \(bars) bars by sustained energy and overlapping stems",
-                                   action: onPeak)
-                        .disabled(!peakEnabled)
-                }
-                StemToolButton(title: "Loop", icon: "repeat", showsTitle: !compact, selected: loopActive,
+                StemToolButton(title: "Peak", icon: "waveform", showsTitle: true,
+                               hint: "Loop the fullest 8 bars by sustained energy and overlapping stems",
+                               action: onPeak)
+                    .disabled(!peakEnabled)
+                StemToolButton(title: "Loop", icon: "repeat", showsTitle: true, selected: loopActive,
                                stateValue: loopActive ? "On" : "Off",
-                               hint: loopActive ? "Turn off loop (L)" : "Loop selection or playhead (L) · Drag to select · ⌥-drag or click a section to loop",
+                               hint: loopActive ? "Turn off loop (L)" : "Loop selection or section (L) · Drag to select · ⌥-drag or click a section to loop",
                                action: onLoop)
                     .disabled(!loopEnabled)
             }
             .modifier(StemToolGroup())
-            if let selectionLength {
-                HStack(spacing: 0) {
-                    Text(String(format: "%.1fs", selectionLength))
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .padding(.leading, 3)
-                        .accessibilityLabel("Selected duration " + String(format: "%.1f seconds", selectionLength))
-                    StemToolButton(title: "Clear selection and loop", icon: "xmark", action: onClear)
-                }
-                .modifier(StemToolGroup())
-            }
-            HStack(spacing: 0) {
-                StemToolButton(title: "Previous page", icon: "chevron.left", action: onPanLeft)
-                    .disabled(!canPanLeft)
-                if compact {
-                    Menu {
-                        Button("Zoom out", action: onZoomOut).disabled(scale <= 1)
-                        Button("Fit track", action: onFit)
-                        Button("Zoom around selection or playhead", action: onZoomIn).disabled(scale >= 16)
-                    } label: {
-                        StemToolMenuLabel(title: scaleTitle)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("Zoom")
-                } else {
-                    StemToolButton(title: "Zoom out", icon: "minus", action: onZoomOut)
-                        .disabled(scale <= 1)
-                    StemToolButton(title: scaleTitle, showsTitle: true, accessibilityName: "Fit track", stateValue: scaleTitle, hint: "Fit track", action: onFit)
-                    StemToolButton(title: "Zoom in", icon: "plus", hint: "Zoom around selection or playhead", action: onZoomIn)
-                        .disabled(scale >= 16)
-                }
-                StemToolButton(title: "Next page", icon: "chevron.right", action: onPanRight)
-                    .disabled(!canPanRight)
-            }
-            .modifier(StemToolGroup())
+            midi().modifier(StemToolGroup())
         }
         .font(.system(size: 11, weight: .medium))
         .fixedSize()

@@ -320,7 +320,7 @@ struct StemLanesView: View {
 
 // MARK: - Header accessory
 
-/// Header row content, on the lanes' grid: progress while working, model + reset once ready.
+/// Header row content, on the lanes' grid: progress while working, audition state and reset when relevant.
 struct StemsHeaderAccessory: View {
     let state: StemsState
     let modelName: String?
@@ -332,12 +332,12 @@ struct StemsHeaderAccessory: View {
     let onCancel: () -> Void
     let onReset: () -> Void
 
-    private var monitorLabel: String {
+    private var monitorLabel: String? {
         if let proposalAudition { return proposalAudition ? "B · Proposal" : "A · Guide" }
         switch audition {
         case .stem(let kind): return "A · " + kind.title
         case .midi(let kind): return "B · " + kind.title + " MIDI"
-        case nil: return isMixDirty ? "Stem mix" : "Original"
+        case nil: return nil
         }
     }
 
@@ -381,26 +381,18 @@ struct StemsHeaderAccessory: View {
 
     @ViewBuilder
     private var ready: some View {
-        if let modelName {
-            Text(modelName)
-                .font(.system(size: 9, weight: .medium))
-                .foregroundColor(.white.opacity(0.55))
-                .padding(.horizontal, 5)
-                .frame(height: 15)
-                .background(Capsule().fill(Color.white.opacity(0.08)))
-                .help("Separated with \(modelName)")
+        if let monitorLabel {
+            HStack(spacing: 4) {
+                Circle().fill(Color.accentColor).frame(width: 5, height: 5)
+                Text(monitorLabel)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.white.opacity(0.72))
+            }
+            .lineLimit(1)
         }
-        HStack(spacing: 4) {
-            Circle().fill(Color.accentColor).frame(width: 5, height: 5)
-            Text(monitorLabel)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundColor(.white.opacity(0.72))
-        }
-        .lineLimit(1)
-        .help("Solo, mute or adjust a fader to hear the stems. Reset restores the original mix.")
         if isMixDirty {
-            QuietButton(title: "Reset", icon: "arrow.counterclockwise", action: onReset)
-                .help("Unmute, unsolo and set every fader back to 0 dB")
+            QuietButton(title: "Reset", icon: "arrow.counterclockwise", action: onReset, iconOnly: true)
+                .help("Reset mix: unmute, unsolo and set every fader back to 0 dB")
                 .transition(.opacity)
         }
     }
@@ -548,13 +540,14 @@ struct QuietButton: View {
     let title: String
     let icon: String
     let action: () -> Void
+    var iconOnly = false
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 7, weight: .bold))
-                Text(title).font(.system(size: 9, weight: .medium))
+                if !iconOnly { Text(title).font(.system(size: 9, weight: .medium)) }
             }
             .foregroundColor(.white.opacity(hovered ? 0.95 : 0.66))
             .padding(.horizontal, 7)
@@ -1316,6 +1309,55 @@ struct StemViewport: Equatable {
     }
     mutating func pan(_ pages: Double) {
         start = min(1 - 1 / scale, max(0, start + pages / scale))
+    }
+}
+
+/// Compact zoom controls for the timeline, placed over the bottom-right of the stem grid.
+struct StemGridZoom: View {
+    @Binding var viewport: StemViewport
+    let center: Double
+    @State private var hovered = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            control("plus", title: "Zoom in", disabled: viewport.scale >= 16) {
+                viewport.zoom(2, around: center)
+            }
+            control("arrow.left.and.right", title: "Fit timeline", disabled: false) {
+                viewport = .init()
+            }
+            .contextMenu {
+                Button("Pan left") { viewport.pan(-0.75) }
+                    .disabled(viewport.start <= 0)
+                Button("Pan right") { viewport.pan(0.75) }
+                    .disabled(viewport.source(1) >= 1)
+            }
+            control("minus", title: "Zoom out", disabled: viewport.scale <= 1) {
+                viewport.zoom(0.5, around: center)
+            }
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(Color(white: 0.12).opacity(hovered ? 0.9 : 0.55))
+                .allowsHitTesting(false)
+        }
+        .onHover { hovered = $0 }
+        .animation(MocaMotion.state, value: hovered)
+    }
+
+    private func control(_ symbol: String, title: String, disabled: Bool,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundColor(.white.opacity(disabled ? 0.24 : (hovered ? 0.95 : 0.55)))
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
