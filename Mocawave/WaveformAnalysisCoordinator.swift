@@ -2,6 +2,7 @@ import Foundation
 
 protocol WaveformAnalysisScheduling: Sendable {
     func waveform(url: URL, targetSamples: Int) async throws -> [Float]
+    func waveform(url: URL, targetSamples: Int, onPreview: @escaping @Sendable ([Float]) -> Void) async throws -> [Float]
     func coloredWaveform(url: URL, targetColumns: Int) async throws -> WaveformAnalyzer.ColoredWaveformData
     func spectrogram(url: URL, targetColumns: Int, freqBins: Int) async throws -> [[Float]]
     func quality(url: URL) async throws -> (WaveformAnalyzer.AudioQualityResult, WaveformAnalyzer.QualityDebugInfo)
@@ -9,6 +10,12 @@ protocol WaveformAnalysisScheduling: Sendable {
     func cancelColoredWaveform(for url: URL) async
     func cancelSpectrogram(for url: URL) async
     func cancelQuality(for url: URL) async
+}
+
+extension WaveformAnalysisScheduling {
+    func waveform(url: URL, targetSamples: Int, onPreview: @escaping @Sendable ([Float]) -> Void) async throws -> [Float] {
+        try await waveform(url: url, targetSamples: targetSamples)
+    }
 }
 
 actor WaveformAnalysisCoordinator: WaveformAnalysisScheduling {
@@ -48,22 +55,21 @@ actor WaveformAnalysisCoordinator: WaveformAnalysisScheduling {
         let url: URL
     }
 
-    private let waveformOperation: WaveformOperation
+    private let waveformOperation: WaveformOperation?
     private let coloredWaveformOperation: ColoredWaveformOperation
     private let spectrogramOperation: SpectrogramOperation
     private let qualityOperation: QualityOperation
 
     private var queueGeneration: UInt64 = 0
     private var queueTails: [URL: QueueTail] = [:]
+    private var waveformObservers: [WaveformRequestKey: WaveformObservers] = [:]
     private var waveformTasks: [WaveformRequestKey: Task<[Float], Error>] = [:]
     private var coloredWaveformTasks: [ColoredWaveformRequestKey: Task<WaveformAnalyzer.ColoredWaveformData, Error>] = [:]
     private var spectrogramTasks: [SpectrogramRequestKey: Task<[[Float]], Error>] = [:]
     private var qualityTasks: [QualityRequestKey: Task<(WaveformAnalyzer.AudioQualityResult, WaveformAnalyzer.QualityDebugInfo), Error>] = [:]
 
     init(
-        waveformOperation: @escaping WaveformOperation = { url, targetSamples in
-            try WaveformAnalyzer.analyze(url: url, targetSamples: targetSamples)
-        },
+        waveformOperation: WaveformOperation? = nil,
         coloredWaveformOperation: @escaping ColoredWaveformOperation = { url, targetColumns in
             try WaveformAnalyzer.analyzeColoredWaveform(url: url, targetColumns: targetColumns)
         },
@@ -80,21 +86,70 @@ actor WaveformAnalysisCoordinator: WaveformAnalysisScheduling {
         self.qualityOperation = qualityOperation
     }
 
+    private nonisolated final class WaveformObservers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var observers: [UUID: @Sendable ([Float]) -> Void] = [:]
+
+        func add(_ callback: @escaping @Sendable ([Float]) -> Void) -> UUID {
+            lock.lock()
+            defer { lock.unlock() }
+            let id = UUID()
+            observers[id] = callback
+            return id
+        }
+
+        func remove(_ id: UUID) {
+            lock.lock()
+            defer { lock.unlock() }
+            observers[id] = nil
+        }
+
+        func publish(_ preview: [Float]) {
+            lock.lock()
+            let callbacks = Array(observers.values)
+            lock.unlock()
+            for callback in callbacks {
+                callback(preview)
+            }
+        }
+    }
+
     func waveform(url: URL, targetSamples: Int) async throws -> [Float] {
+        try await requestWaveform(url: url, targetSamples: targetSamples, onPreview: nil)
+    }
+
+    func waveform(url: URL, targetSamples: Int, onPreview: @escaping @Sendable ([Float]) -> Void) async throws -> [Float] {
+        try await requestWaveform(url: url, targetSamples: targetSamples, onPreview: onPreview)
+    }
+
+    private func requestWaveform(
+        url: URL, targetSamples: Int, onPreview: (@Sendable ([Float]) -> Void)?
+    ) async throws -> [Float] {
         let normalizedURL = normalize(url)
         let key = WaveformRequestKey(url: normalizedURL, targetSamples: targetSamples)
+        let observers = waveformObservers[key] ?? WaveformObservers()
+        waveformObservers[key] = observers
+        let observerID = onPreview.map { observers.add($0) }
+        defer {
+            if let observerID { observers.remove(observerID) }
+        }
 
         if let existingTask = waveformTasks[key] {
             return try await existingTask.value
         }
 
-        let task = enqueue(url: normalizedURL) { [waveformOperation, url] in
+        let task = enqueue(url: normalizedURL) { [waveformOperation, url, observers] in
             try Self.withSecurityScopedAccess(to: url) {
-                try waveformOperation(url, targetSamples)
+                if let waveformOperation {
+                    return try waveformOperation(url, targetSamples)
+                }
+                return try WaveformAnalyzer.analyze(url: url, targetSamples: targetSamples) { preview in
+                    observers.publish(preview)
+                }
             }
         }
         waveformTasks[key] = task
-        scheduleWaveformCleanup(task, key: key)
+        scheduleWaveformCleanup(task, key: key, observers: observers)
         return try await task.value
     }
 
@@ -155,6 +210,9 @@ actor WaveformAnalysisCoordinator: WaveformAnalysisScheduling {
     func cancelAll(for url: URL) async {
         let normalizedURL = normalize(url)
         cancelTasks(for: normalizedURL, in: &waveformTasks)
+        for key in waveformObservers.keys.filter({ $0.url == normalizedURL }) {
+            waveformObservers[key] = nil
+        }
         cancelTasks(for: normalizedURL, in: &coloredWaveformTasks)
         cancelTasks(for: normalizedURL, in: &spectrogramTasks)
         cancelTasks(for: normalizedURL, in: &qualityTasks)
@@ -233,8 +291,10 @@ actor WaveformAnalysisCoordinator: WaveformAnalysisScheduling {
         queueTails[url] = nil
     }
 
-    private func removeWaveformTask(for key: WaveformRequestKey) {
+    private func removeWaveformTask(for key: WaveformRequestKey, observers: WaveformObservers) {
+        guard waveformObservers[key] === observers else { return }
         waveformTasks.removeValue(forKey: key)
+        waveformObservers[key] = nil
     }
 
     private func removeColoredWaveformTask(for key: ColoredWaveformRequestKey) {
@@ -249,10 +309,10 @@ actor WaveformAnalysisCoordinator: WaveformAnalysisScheduling {
         qualityTasks.removeValue(forKey: key)
     }
 
-    private func scheduleWaveformCleanup(_ task: Task<[Float], Error>, key: WaveformRequestKey) {
+    private func scheduleWaveformCleanup(_ task: Task<[Float], Error>, key: WaveformRequestKey, observers: WaveformObservers) {
         Task { [key] in
             _ = try? await task.value
-            self.removeWaveformTask(for: key)
+            self.removeWaveformTask(for: key, observers: observers)
         }
     }
 

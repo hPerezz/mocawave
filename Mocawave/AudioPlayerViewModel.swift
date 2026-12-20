@@ -44,6 +44,7 @@ final class AudioPlayerViewModel: ObservableObject {
     private var queuedLoopFrames: Int64 = 0
     @Published var isPlaying: Bool = false
     @Published var duration: TimeInterval = 0
+    @Published private(set) var waveformPreviewSamples: [Float] = []
     @Published var waveformSamples: [Float] = [] { didSet { scheduleCueDetectionIfReady() } }
     @Published var coloredWaveformData: WaveformAnalyzer.ColoredWaveformData? = nil
     @Published var fileName: String = "No file loaded"
@@ -268,6 +269,7 @@ final class AudioPlayerViewModel: ObservableObject {
     private var lowEndListener: LowEndListener?
     /// Drops already celebrated in this pass (cleared for drops after a backward seek).
     private var firedDrops: Set<UUID> = []
+    private var waveformGeneration: UInt64 = 0
     private var analysisTask: Task<Void, Never>?
     private var bpmAnalysisTask: Task<Void, Never>?
     private var keyAnalysisTask: Task<Void, Never>?
@@ -476,6 +478,8 @@ final class AudioPlayerViewModel: ObservableObject {
         stopPlayback()
         stopEngine()
         analysisTask?.cancel()
+        waveformGeneration &+= 1
+        waveformPreviewSamples = []
         bpmAnalysisTask?.cancel()
         keyAnalysisTask?.cancel()
         spectrogramTask?.cancel()
@@ -1338,20 +1342,37 @@ final class AudioPlayerViewModel: ObservableObject {
         let capturedURL = url
         let targetSamples = 2000
         analysisTask?.cancel()
+        waveformGeneration &+= 1
+        let generation = waveformGeneration
+        waveformPreviewSamples = []
         addDebugLog("Waveform analysis started for: \(url.lastPathComponent)")
         analysisTask = Task { [weak self] in
-            defer {
-                self?.analysisTask = nil
-            }
             guard let self else { return }
+            defer {
+                if self.waveformGeneration == generation {
+                    self.waveformPreviewSamples = []
+                    self.analysisTask = nil
+                }
+            }
 
             do {
                 let samples = try await self.waveformAnalysisCoordinator.waveform(
                     url: url,
-                    targetSamples: targetSamples
+                    targetSamples: targetSamples,
+                    onPreview: { [weak self] preview in
+                        Task { @MainActor [weak self] in
+                            guard let self,
+                                  self.waveformGeneration == generation,
+                                  self.currentURL == capturedURL,
+                                  self.analysisTask?.isCancelled == false,
+                                  self.waveformSamples.isEmpty else { return }
+                            self.waveformPreviewSamples = preview
+                        }
+                    }
                 )
-                guard !Task.isCancelled, self.currentURL == capturedURL else { return }
+                guard !Task.isCancelled, self.currentURL == capturedURL, self.waveformGeneration == generation else { return }
                 self.waveformSamples = samples
+                self.waveformPreviewSamples = []
                 if shouldCache {
                     await AudioCache.shared.store(waveformSamples: samples, analyzedBPM: nil, for: url)
                     self.addDebugLog("Waveform cached for: \(url.lastPathComponent)")
@@ -1365,14 +1386,15 @@ final class AudioPlayerViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled, self.currentURL == capturedURL else { return }
+                guard !Task.isCancelled, self.currentURL == capturedURL, self.waveformGeneration == generation else { return }
                 let diagnostic = self.diagnosticDescription(for: error)
                 self.waveformSamples = []
+                self.waveformPreviewSamples = []
                 self.addDebugLog("Waveform analysis error: \(diagnostic)")
                 self.errorMessage = "Failed to analyze waveform: \(diagnostic)"
             }
 
-            guard !Task.isCancelled, self.currentURL == capturedURL else { return }
+            guard !Task.isCancelled, self.currentURL == capturedURL, self.waveformGeneration == generation else { return }
 
             if triggerFollowUpAnalysis {
                 self.analyzeBPM(for: url, shouldCache: true)
@@ -2099,6 +2121,8 @@ final class AudioPlayerViewModel: ObservableObject {
         stopPlayback()
         stopEngine()
         analysisTask?.cancel()
+        waveformGeneration &+= 1
+        waveformPreviewSamples = []
         bpmAnalysisTask?.cancel()
         keyAnalysisTask?.cancel()
         spectrogramTask?.cancel()

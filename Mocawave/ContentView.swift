@@ -924,7 +924,15 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                if viewModel.shouldRenderColoredWaveform {
+                if viewModel.waveformSamples.isEmpty, !viewModel.waveformPreviewSamples.isEmpty {
+                    WaveformView(
+                        samples: viewModel.waveformPreviewSamples,
+                        progress: viewModel.progress,
+                        onSeek: { fraction in
+                            viewModel.seekToFraction(fraction)
+                        }
+                    )
+                } else if viewModel.shouldRenderColoredWaveform {
                     if let coloredWaveform = viewModel.coloredWaveformData {
                         ColoredWaveformView(
                             samples: viewModel.waveformSamples,
@@ -961,7 +969,7 @@ struct ContentView: View {
                         sections: waveformSections
                     )
                 }
-                if viewModel.waveformSamples.isEmpty {
+                if viewModel.waveformSamples.isEmpty && viewModel.waveformPreviewSamples.isEmpty {
                     if viewModel.duration > 0 {
                         ZStack {
                             PendingWaveformView(

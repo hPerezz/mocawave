@@ -1,6 +1,6 @@
 # Mocawave 1.5 · internal review
 
-Build 63 is a local Debug player. This branch builds on the stem MIDI and analyzer stack in #6. Keep the App Store configuration and binary audit in #8 separate.
+Build 64 is a local Debug player. This branch builds on the stem MIDI and analyzer stack in #6. Keep the App Store configuration and binary audit in #8 separate.
 
 ## Reproduce
 
@@ -31,3 +31,9 @@ Local fixtures affect test availability. Three interoperability tests use a sepa
 - For #9, compare toms and bass reattacks against annotated examples. For #10, test restart, cancellation, duplicate jobs and missing local services.
 
 Album-level production analysis is separate from the player UI. DJ library and set preparation belong to 1.6.
+
+## First waveform on a cache miss
+
+For a four-minute stereo MP3, a standalone Debug comparison measured 5.80 s before and 0.439 s after the change, with a first partial result at 0.080 s. This single-file measurement covers analysis only. It excludes opening the window, cache lookup and screen painting. All 2,000 final Float values matched byte for byte.
+
+Use a new file to check progressive drawing, then reopen it to check the cache. Switch tabs and files quickly during analysis. Partial samples must stay on the correct timeline and must never be used for cache writes or cue detection.
