@@ -17,7 +17,6 @@ final class DJBrowserSession: ObservableObject {
     let playlistStore = DJFolderStore(storageKey: "DJPlaylistStore.bookmarks.v1", directories: false)
     private var explicitPlaylists = Set<URL>()
     private var discoveredPlaylists: [URL: Set<URL>] = [:]
-    private var reorderedPlaylists: [URL: [URL]] = [:]
     @Published private(set) var playlistURLs = Set<URL>()
     @Published var importFeedback: String?
     @Published var importsInProgress = 0
@@ -82,32 +81,21 @@ final class DJBrowserSession: ObservableObject {
         let previous = playlistURLs
         for removed in previous.subtracting(current) {
             folders.removeValue(forKey: removed)
-            reorderedPlaylists.removeValue(forKey: removed)
         }
         playlistURLs = current
         let allowed = Set(allTracks)
         for playlist in current {
             let tracks = (try? DJPlaylistFile.read(playlist, allowed: allowed)) ?? []
-            if let order = reorderedPlaylists[playlist] {
-                let available = Set(tracks)
-                let retained = order.filter { available.contains($0) }
-                let retainedSet = Set(retained)
-                folders[playlist] = retained + tracks.filter { !retainedSet.contains($0) }
-            } else {
-                folders[playlist] = tracks
-            }
+            folders[playlist] = playlistOrder.restore(playlist: playlist, scanned: tracks)
         }
     }
 
     func moveTrack(folder: URL, source: URL, target: URL, after: Bool) -> Bool {
-        guard var current = folders[folder], source != target,
+        guard let current = folders[folder], source != target,
               current.contains(source), current.contains(target) else { return false }
         if playlistURLs.contains(folder) {
-            current.removeAll { $0 == source }
-            guard let targetIndex = current.firstIndex(of: target) else { return false }
-            current.insert(source, at: targetIndex + (after ? 1 : 0))
-            reorderedPlaylists[folder] = current
-            folders[folder] = current
+            folders[folder] = playlistOrder.move(playlist: folder, tracks: current,
+                                                  source: source, target: target, after: after)
         } else {
             folders[folder] = playlistOrder.move(folder: folder, tracks: current,
                                                   source: source, target: target, after: after)

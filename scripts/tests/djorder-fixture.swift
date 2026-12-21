@@ -32,6 +32,18 @@ struct Fixture {
         precondition(restored.restore(folder: folder, scanned: []) == [])
         precondition(restored.restore(folder: folder, scanned: [a, b, c, d]) == [c, a, d, b])
         precondition(restored.restore(folder: sibling, scanned: [outside]) == [outside])
+        let playlist = folder.appendingPathComponent("set.m3u")
+        let secondPlaylist = folder.appendingPathComponent("another.m3u8")
+        precondition(order.restore(playlist: playlist, scanned: [b, a, outside]) == [b, a, outside])
+        precondition(reopened.restore(playlist: playlist, scanned: [outside, a, b]) == [outside, a, b])
+        precondition(order.move(playlist: playlist, tracks: [outside, a, b], source: b, target: outside, after: false) == [b, outside, a])
+        precondition(restored.restore(playlist: playlist, scanned: []) == [])
+        precondition(restored.restore(playlist: playlist, scanned: [a, b]) == [b, a])
+        precondition(restored.move(playlist: playlist, tracks: [b, a], source: a, target: b, after: false) == [a, b])
+        let nextLaunch = DJPlaylistOrder(defaults: defaults)
+        precondition(nextLaunch.restore(playlist: playlist, scanned: [outside, d, b, a]) == [a, b, outside, d])
+        precondition(nextLaunch.restore(playlist: secondPlaylist, scanned: [outside, b, a]) == [outside, b, a])
+        precondition(nextLaunch.restore(folder: folder, scanned: [a, b, c, d]) == [c, a, d, b])
         print("DJ playlist order fixture passed")
     }
 }
