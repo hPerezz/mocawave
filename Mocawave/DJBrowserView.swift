@@ -759,11 +759,16 @@ private struct DJRekordboxPreviewButton: View {
     @State private var showing = false
     @State private var report: DJRekordboxPlan.Report?
     @State private var failed = false
+    @State private var saveTask: Task<Void, Never>?
+    @State private var savedURL: URL?
+    @State private var saveFailed = false
 
     var body: some View {
         Button {
             report = nil
             failed = false
+            savedURL = nil
+            saveFailed = false
             showing = true
         } label: {
             Image(systemName: "doc.text.magnifyingglass")
@@ -797,9 +802,32 @@ private struct DJRekordboxPreviewButton: View {
                 } else {
                     ProgressView("Preparing preview…").controlSize(.small)
                 }
-                Text("Preview only. No file has been written.")
+                Text("Save location: Music/Mocawave/Rekordbox. The XML contains local file paths.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                if let savedURL {
+                    Text("Saved " + savedURL.lastPathComponent)
+                        .font(.caption)
+                        .textSelection(.enabled)
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([savedURL])
+                    }
+                } else if let report {
+                    if saveFailed {
+                        Text("Could not save the XML. Please try again.")
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                    HStack {
+                        Button(saveFailed ? "Retry Save XML" : "Save XML") {
+                            save(report.data)
+                        }
+                        .disabled(saveTask != nil)
+                        if saveTask != nil {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
             }
             .padding(14)
             .frame(width: 320, alignment: .leading)
@@ -807,9 +835,50 @@ private struct DJRekordboxPreviewButton: View {
         }
         .onChange(of: showing) { presented in
             if !presented {
+                cancelSave()
                 report = nil
                 failed = false
+                savedURL = nil
+                saveFailed = false
             }
+        }
+        .onDisappear { cancelSave() }
+    }
+
+    @MainActor
+    private func cancelSave() {
+        saveTask?.cancel()
+        saveTask = nil
+    }
+
+    @MainActor
+    private func save(_ data: Data) {
+        guard showing, saveTask == nil, savedURL == nil else { return }
+        saveFailed = false
+        guard let musicRoot = FileManager.default.urls(for: .musicDirectory,
+                                                      in: .userDomainMask).first?.resolvingSymlinksInPath() else {
+            saveFailed = true
+            return
+        }
+        let name = folder.lastPathComponent
+        saveTask = Task {
+            let writer = Task.detached(priority: .utility) {
+                try Task.checkCancellation()
+                return try DJRekordboxWriter.save(data, name: name, musicRoot: musicRoot)
+            }
+            do {
+                let url = try await withTaskCancellationHandler {
+                    try await writer.value
+                } onCancel: {
+                    writer.cancel()
+                }
+                guard !Task.isCancelled, showing else { return }
+                savedURL = url
+            } catch {
+                guard !Task.isCancelled, showing else { return }
+                saveFailed = true
+            }
+            saveTask = nil
         }
     }
 
