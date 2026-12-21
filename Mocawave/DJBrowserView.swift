@@ -327,6 +327,7 @@ struct DJBrowserView: View {
             ?? currentURL.flatMap { playlist.contains($0) ? $0 : nil }
 
         var analyzed: [URL: DJNextTrack.Track] = [:]
+        var mixTracks: [URL: DJMixCues.Track] = [:]
         for tab in store.tabs {
             let vm = tab.viewModel
             guard let url = vm.loadedURL?.standardizedFileURL else { continue }
@@ -344,11 +345,22 @@ struct DJBrowserView: View {
                 }
             }
             analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: camelot, energy: energy)
+            mixTracks[url] = DJMixCues.Track(duration: vm.duration, cues: vm.cues, grid: vm.beatGrid)
         }
         let snapshot = playlist.map {
             analyzed[$0] ?? DJNextTrack.Track(url: $0, bpm: nil, camelot: nil, energy: nil)
         }
+        let results = anchor.map { DJNextTrack.suggest(after: $0, tracks: snapshot) } ?? []
+        var transitions: [URL: DJMixCues.Pair] = [:]
+        if let anchor, let from = mixTracks[anchor] {
+            for result in results {
+                if let to = mixTracks[result.url] {
+                    transitions[result.url] = DJMixCues.suggest(from: from, to: to)
+                }
+            }
+        }
         return DJNextTrackSnapshot(anchor: anchor, tracks: snapshot,
+                                   results: results, transitions: transitions,
                                    openCount: playlist.filter { analyzed[$0] != nil }.count)
     }
 
@@ -697,6 +709,8 @@ private struct DJWaveformThumbnail: View {
 private struct DJNextTrackSnapshot {
     let anchor: URL?
     let tracks: [DJNextTrack.Track]
+    let results: [DJNextTrack.Suggestion]
+    let transitions: [URL: DJMixCues.Pair]
     let openCount: Int
 }
 
@@ -723,8 +737,8 @@ private struct DJNextTrackPopover: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .help("Only open tabs with local BPM and resolved key qualify. Energy comes from local audio analysis when available.")
-            if let anchor = snapshot.anchor {
-                let results = DJNextTrack.suggest(after: anchor, tracks: snapshot.tracks)
+            if snapshot.anchor != nil {
+                let results = snapshot.results
                 if results.isEmpty {
                     Text("No match yet. Check the selected track and open later tracks in Analyze.")
                         .font(.subheadline)
@@ -742,6 +756,7 @@ private struct DJNextTrackPopover: View {
                                         Text(result.reason)
                                             .font(.caption)
                                             .foregroundColor(.secondary)
+                                        transitionDetails(snapshot.transitions[result.url])
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -756,6 +771,30 @@ private struct DJNextTrackPopover: View {
         }
         .padding(14)
         .frame(width: 350)
+    }
+
+    @ViewBuilder
+    private func transitionDetails(_ pair: DJMixCues.Pair?) -> some View {
+        if let pair {
+            let bars = pair.bars.map { " · \($0) bars" } ?? ""
+            Text("Suggested OUT \(cueTime(pair.outCue.time)) · IN \(cueTime(pair.inCue.time))" + bars)
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundColor(.secondary)
+                .help("OUT: \(pair.outCue.isManual ? "Manual" : "Detected") · IN: \(pair.inCue.isManual ? "Manual" : "Detected"). Bars indicate available space in each track.")
+        } else {
+            Text("Transition cues unavailable")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private func cueTime(_ seconds: Double) -> String {
+        let rounded = (seconds * 100).rounded()
+        guard rounded.isFinite, rounded >= 0, rounded < Double(Int.max) else { return "—" }
+        let centiseconds = Int(rounded)
+        return String(format: "%lld:%02lld.%02lld", Int64(centiseconds) / 6000,
+                      Int64((centiseconds % 6000) / 100), Int64(centiseconds % 100))
     }
 }
 
