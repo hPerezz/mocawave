@@ -18,6 +18,7 @@ final class DJBrowserSession: ObservableObject {
     private var explicitPlaylists = Set<URL>()
     private var discoveredPlaylists: [URL: Set<URL>] = [:]
     @Published private(set) var playlistURLs = Set<URL>()
+    @Published private(set) var playlistStatus: [URL: String] = [:]
     @Published var importFeedback: String?
     @Published var importsInProgress = 0
     let playlistOrder = DJPlaylistOrder()
@@ -84,10 +85,23 @@ final class DJBrowserSession: ObservableObject {
         }
         playlistURLs = current
         let allowed = Set(allTracks)
+        var status: [URL: String] = [:]
         for playlist in current {
-            let tracks = (try? DJPlaylistFile.read(playlist, allowed: allowed)) ?? []
-            folders[playlist] = playlistOrder.restore(playlist: playlist, scanned: tracks)
+            do {
+                let report = try DJPlaylistFile.readReport(playlist, allowed: allowed)
+                folders[playlist] = playlistOrder.restore(playlist: playlist, scanned: report.tracks)
+                if report.unresolvedCount > 0 {
+                    let entries = report.unresolvedCount == 1 ? "entry" : "entries"
+                    status[playlist] = "\(report.unresolvedCount) unavailable \(entries)"
+                } else if report.tracks.isEmpty {
+                    status[playlist] = "Empty playlist"
+                }
+            } catch {
+                folders[playlist] = []
+                status[playlist] = "Could not read playlist"
+            }
         }
+        playlistStatus = status
     }
 
     func moveTrack(folder: URL, source: URL, target: URL, after: Bool) -> Bool {
@@ -295,6 +309,12 @@ struct DJBrowserView: View {
                                   icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                                   source: .folder(folder))
                             .help(folder.path)
+                        if let status = session.playlistStatus[folder] {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .padding(.leading, 34)
+                        }
                     }
                 }
             }

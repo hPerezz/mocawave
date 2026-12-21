@@ -8,10 +8,19 @@ nonisolated enum DJPlaylistFile {
         case invalidUTF8
     }
 
+    struct Report {
+        let tracks: [URL]
+        let unresolvedCount: Int
+    }
+
     private static let maximumBytes = 4 * 1024 * 1024
     private static let audioExtensions: Set<String> = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
 
     static func read(_ url: URL, allowed: Set<URL>) throws -> [URL] {
+        try readReport(url, allowed: allowed).tracks
+    }
+
+    static func readReport(_ url: URL, allowed: Set<URL>) throws -> Report {
         guard url.isFileURL else { throw ReadError.unsupportedURL }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -28,16 +37,22 @@ nonisolated enum DJPlaylistFile {
         let parent = url.deletingLastPathComponent()
         var result: [URL] = []
         var seen = Set<String>()
+        var unresolvedCount = 0
         for line in contents.split(whereSeparator: \.isNewline) {
             let entry = line.trimmingCharacters(in: .whitespaces)
-            guard !entry.isEmpty, !entry.hasPrefix("#"), !entry.contains("\0"),
-                  let track = candidate(entry, parent: parent) else { continue }
+            guard !entry.isEmpty, !entry.hasPrefix("#") else { continue }
+            guard !entry.contains("\0"), let track = candidate(entry, parent: parent) else {
+                unresolvedCount += 1
+                continue
+            }
             let path = track.standardizedFileURL.path
-            if let known = allowedByPath[path], seen.insert(path).inserted {
-                result.append(known)
+            if let known = allowedByPath[path] {
+                if seen.insert(path).inserted { result.append(known) }
+            } else {
+                unresolvedCount += 1
             }
         }
-        return result
+        return Report(tracks: result, unresolvedCount: unresolvedCount)
     }
 
     private static func candidate(_ entry: String, parent: URL) -> URL? {
