@@ -7,6 +7,14 @@ nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
     let title: String?
     let artist: String?
     let duration: Double?
+    let fileGenre: String?
+
+    init(title: String?, artist: String?, duration: Double?, fileGenre: String? = nil) {
+        self.title = title
+        self.artist = artist
+        self.duration = duration
+        self.fileGenre = fileGenre
+    }
 }
 
 @MainActor
@@ -92,6 +100,7 @@ final class DJAnalysisQueue: ObservableObject {
     }
 
     private nonisolated struct CacheEntry: Codable {
+        let version: Int
         let path: String
         let stamp: FileStamp
         let metadata: DJTrackMetadata
@@ -119,10 +128,10 @@ final class DJAnalysisQueue: ObservableObject {
         let cacheFile = directory.appendingPathComponent(digest + ".json")
         if let data = try? Data(contentsOf: cacheFile),
            let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
-           entry.path == url.path, entry.stamp == before { return entry.metadata }
+           entry.version == 2, entry.path == url.path, entry.stamp == before { return entry.metadata }
 
         guard let metadata = await reader(url), stamp(url) == before else { return nil }
-        let entry = CacheEntry(path: url.path, stamp: before, metadata: metadata)
+        let entry = CacheEntry(version: 2, path: url.path, stamp: before, metadata: metadata)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(entry).write(to: cacheFile, options: .atomic)
@@ -154,10 +163,32 @@ final class DJAnalysisQueue: ObservableObject {
         let common = (try? await asset.load(.commonMetadata)) ?? []
         let title = await stringValue(common, identifier: .commonIdentifierTitle)
         let artist = await stringValue(common, identifier: .commonIdentifierArtist)
+        let metadata = (try? await asset.load(.metadata)) ?? []
+        let genre = await embeddedGenre(metadata)
         let seconds = duration.seconds
 
         return DJTrackMetadata(title: title, artist: artist,
-                               duration: seconds.isFinite && seconds >= 0 ? seconds : nil)
+                               duration: seconds.isFinite && seconds >= 0 ? seconds : nil,
+                               fileGenre: genre)
+    }
+
+    nonisolated private static func embeddedGenre(_ metadata: [AVMetadataItem]) async -> String? {
+        let identifiers: [AVMetadataIdentifier] = [
+            .id3MetadataContentType, .iTunesMetadataUserGenre, .iTunesMetadataPredefinedGenre
+        ]
+        for identifier in identifiers {
+            for item in AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: identifier) {
+                guard let value = try? await item.load(.stringValue) else { continue }
+                let genre = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                let numericGenre = genre.trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+                if !genre.isEmpty,
+                   genre.caseInsensitiveCompare("unknown") != .orderedSame,
+                   Int(numericGenre) == nil {
+                    return genre
+                }
+            }
+        }
+        return nil
     }
 
     nonisolated private static func stringValue(_ metadata: [AVMetadataItem],

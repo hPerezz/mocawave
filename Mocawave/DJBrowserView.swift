@@ -297,10 +297,21 @@ struct DJBrowserView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(tracks, id: \.self) { url in
-                            trackRow(url, showWaveform: showWaveform)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(tracks, id: \.self) { url in
+                                trackRow(url, showWaveform: showWaveform)
+                                    .id(url)
+                            }
+                        }
+                    }
+                    if reorderFolder != nil && tracks.count >= 2 {
+                        Divider()
+                        DJSetStrip(timeline: DJSetTimeline(urls: tracks, metadata: session.queue.results),
+                                   selection: session.selection) { url in
+                            session.selection = url
+                            proxy.scrollTo(url, anchor: .center)
                         }
                     }
                 }
@@ -647,5 +658,158 @@ private struct DJWaveformThumbnail: View {
         .allowsHitTesting(false)
         .onAppear { queue.request(url) }
         .onDisappear { queue.release(url) }
+    }
+}
+
+
+private struct DJSetStrip: View {
+    let timeline: DJSetTimeline
+    let selection: URL?
+    let select: (URL) -> Void
+    @State private var hoveredURL: URL?
+
+    private var header: String {
+        if let duration = timeline.totalDuration {
+            return "Summed track time · " + time(duration)
+        }
+        let missing = timeline.missingDurationCount
+        return "Track order · \(missing) missing " + (missing == 1 ? "duration" : "durations")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(header)
+                    .font(.caption.weight(.medium))
+                Spacer()
+                Text("File tags")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            Canvas { context, size in
+                renderBlocks(context, size: size)
+                renderTrackBoundaries(context, size: size)
+            }
+            .frame(height: 24)
+            .overlay {
+                DJSetStripPointer(hover: { hoveredURL = segment(at: $0)?.url },
+                                  click: { position in
+                                      if let segment = segment(at: position) { select(segment.url) }
+                                  })
+            }
+            Text(detail)
+                .lineLimit(1)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+    }
+
+    private var detail: String {
+        guard let url = hoveredURL, let segment = timeline.segments.first(where: { $0.url == url }) else {
+            return "Hover for track details · Click to select"
+        }
+        let title = url.deletingPathExtension().lastPathComponent
+        let genre = segment.genre ?? "Untagged"
+        let position = segment.start.map { "Starts at \(time($0)) (summed tracks)" } ?? "Track order"
+        let duration = segment.duration.map { time($0) } ?? "Duration unavailable"
+        return [title, genre, position, duration].joined(separator: " · ")
+    }
+
+    private func renderBlocks(_ context: GraphicsContext, size: CGSize) {
+        for block in timeline.blocks {
+            let x = CGFloat(block.lower) * size.width
+            let width = CGFloat(block.upper - block.lower) * size.width
+            let rect = CGRect(x: x, y: 0, width: width, height: size.height)
+            context.fill(Path(rect), with: .color(color(block.genre)))
+            guard width >= 30 else { continue }
+            let text: Text = Text(block.genre ?? "Untagged")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.white)
+            let label = context.resolve(text)
+            if label.measure(in: size).width + 12 < width {
+                context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
+            }
+        }
+    }
+
+    private func renderTrackBoundaries(_ context: GraphicsContext, size: CGSize) {
+        for segment in timeline.segments {
+            let x = CGFloat(segment.lower) * size.width
+            let width = CGFloat(segment.upper - segment.lower) * size.width
+            let boundary = CGRect(x: x, y: 0, width: 1, height: size.height)
+            context.fill(Path(boundary), with: .color(Color.black.opacity(0.4)))
+            if segment.url == selection || segment.url == hoveredURL {
+                let rect = CGRect(x: x, y: 0, width: width, height: size.height)
+                let outline = segment.url == selection ? Color.white : Color.white.opacity(0.55)
+                context.stroke(Path(rect.insetBy(dx: min(1, width / 2), dy: 1)),
+                               with: .color(outline), lineWidth: 2)
+            }
+        }
+    }
+
+    private func segment(at position: Double?) -> DJSetTimeline.Segment? {
+        guard let position else { return nil }
+        return timeline.segments.first { position >= $0.lower && position < $0.upper }
+            ?? (position == 1 ? timeline.segments.last : nil)
+    }
+
+    private func color(_ genre: String?) -> Color {
+        guard let genre else { return Color.gray.opacity(0.65) }
+        let palette: [Color] = [
+            Color(red: 0.29, green: 0.49, blue: 0.51),
+            Color(red: 0.46, green: 0.39, blue: 0.59),
+            Color(red: 0.59, green: 0.40, blue: 0.34),
+            Color(red: 0.34, green: 0.50, blue: 0.37),
+            Color(red: 0.36, green: 0.43, blue: 0.62),
+            Color(red: 0.55, green: 0.45, blue: 0.28)
+        ]
+        let index = genre.lowercased().utf8.reduce(0) { ($0 + Int($1)) % palette.count }
+        return palette[index]
+    }
+
+    private func time(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "—" }
+        let whole = Int(seconds)
+        if whole >= 3600 {
+            return String(format: "%d:%02d:%02d", whole / 3600, (whole / 60) % 60, whole % 60)
+        }
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+private struct DJSetStripPointer: NSViewRepresentable {
+    let hover: (Double?) -> Void
+    let click: (Double) -> Void
+
+    func makeNSView(context: Context) -> PointerView { PointerView() }
+
+    func updateNSView(_ view: PointerView, context: Context) {
+        view.hover = hover
+        view.click = click
+    }
+
+    final class PointerView: NSView {
+        var hover: (Double?) -> Void = { _ in }
+        var click: (Double) -> Void = { _ in }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach { removeTrackingArea($0) }
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved,
+                .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
+        }
+
+        private func position(_ event: NSEvent) -> Double {
+            guard bounds.width > 0 else { return 0 }
+            let x = convert(event.locationInWindow, from: nil).x
+            return Double(min(max(x / bounds.width, 0), 1))
+        }
+
+        override func mouseEntered(with event: NSEvent) { hover(position(event)) }
+        override func mouseMoved(with event: NSEvent) { hover(position(event)) }
+        override func mouseExited(with event: NSEvent) { hover(nil) }
+        override func mouseDown(with event: NSEvent) { click(position(event)) }
     }
 }
