@@ -23,3 +23,17 @@ Call `backend.dj_flac.measure_flac(source_path, stem_dir, manifest, ranges)` wit
 The experimental version 2 manifest adds a lowercase SHA-256 digest of the complete encoded file under `source.sha256` and each `stems[].sha256`. Keep `source.size`, `model`, `sample_rate`, and stem fields `name`, `file`, `bytes`. The reader uses fixed filenames drums.flac and bass.flac. The Swift client preserves the optional digests when caching a manifest. Preservation alone does not verify a file.
 
 The running separator still emits version 1. Its manifests remain usable for existing playback but are ineligible for this FLAC profile. Do not promote historical entries by hashing whatever files happen to be present. A future producer must bind source bytes before splitting, check stability through completion and publish digests with the resulting stems. Reused stems need their own verified lineage. Matching hashes establish agreement with a trusted manifest, not musical alignment or authenticity of an arbitrary manifest.
+
+## Fresh separation pilot
+
+`backend.dj_split.run_split(source_path, output_dir, model, separate)` creates a new output directory under an existing parent. The supplied synchronous separator must be trusted to derive all six FLAC files from the supplied source. It receives two Paths, the resolved source and the new directory. It must finish and close its outputs before returning and leave manifest creation to the wrapper. The wrapper requires SoundFile support for the source format.
+
+The wrapper checks the source before and after separation, measures the six outputs and publishes manifest.json last using an exclusive hard link. The destination filesystem must support hard links. The six stems must match in sample rate, channel count and frame count. The half-second source duration tolerance follows the current separator and cannot detect smaller offsets. A failed job may leave audio for inspection. Use a new destination for retries.
+
+The following test exercises a synthetic separator, Swift manifest decoding and re-encoding, and Python measurement of the original temporary FLACs using the re-encoded manifest. Set PYTHON to an environment with NumPy and SoundFile. Swift compilation requires macOS.
+
+```sh
+PYTHON=../../midi-agent/.venv/bin/python zsh scripts/tests/djsplit-bridge.zsh
+```
+
+The live separator and its seed path remain unchanged. This test does not run a separation model.
