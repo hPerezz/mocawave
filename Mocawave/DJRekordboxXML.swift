@@ -15,13 +15,30 @@ nonisolated enum DJRekordboxXML {
         case invalidXMLCharacter
     }
 
+    struct Report: Sendable {
+        let data: Data
+        let entries: Int
+        let uniqueTracks: Int
+        let marks: Int
+        let withoutCues: [URL]
+        let skippedCues: Int
+    }
+
     static func encode(name: String, tracks: [Track]) throws -> Data {
+        try encodeReporting(name: name, tracks: tracks).data
+    }
+
+    static func encodeReporting(name: String, tracks: [Track]) throws -> Report {
         let playlistName = try attribute(name)
         var identifiers: [String: Int] = [:]
         var collection: [String] = []
         var references: [String] = []
+        var markCount = 0
+        var withoutCues: [URL] = []
+        var skippedCues = 0
 
         for track in tracks {
+            try Task.checkCancellation()
             let location = try localLocation(track.url)
             let title = try attribute(track.title)
             let artist = try attribute(track.artist)
@@ -39,13 +56,15 @@ nonisolated enum DJRekordboxXML {
             if let duration = track.duration, duration.isFinite, duration > 0 {
                 attributes += " TotalTime=\"\(String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), duration.rounded(.down)))\""
 
-                let eligible = track.cues.filter { cue in
-                    (0...1).contains(cue.confidence)
+                let eligible = try track.cues.filter { cue in
+                    try Task.checkCancellation()
+                    return (0...1).contains(cue.confidence)
                         && (cue.isManual || cue.confidence > 0.5)
                         && cue.time.isFinite && cue.time >= 0 && cue.time < duration
                 }.sorted { $0.time < $1.time }
 
                 for cue in eligible {
+                    try Task.checkCancellation()
                     let milliseconds = (cue.time * 1000).rounded(.down)
                     guard milliseconds.isFinite else { continue }
                     let seconds = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), milliseconds / 1000)
@@ -53,6 +72,11 @@ nonisolated enum DJRekordboxXML {
                     let label = manualLabel.flatMap { $0.isEmpty ? nil : $0 } ?? kindLabel(cue.kind)
                     marks.append("    <POSITION_MARK Name=\"\(try attribute(label))\" Type=\"0\" Start=\"\(seconds)\" Num=\"-1\"/>")
                 }
+            }
+            markCount += marks.count
+            skippedCues += track.cues.count - marks.count
+            if marks.isEmpty {
+                withoutCues.append(track.url.standardizedFileURL)
             }
             collection.append("  <TRACK \(attributes)>")
             collection.append(contentsOf: marks)
@@ -77,7 +101,10 @@ nonisolated enum DJRekordboxXML {
             ""
         ]
 
-        return Data(lines.joined(separator: "\n").utf8)
+        try Task.checkCancellation()
+        return Report(data: Data(lines.joined(separator: "\n").utf8),
+                      entries: references.count, uniqueTracks: identifiers.count,
+                      marks: markCount, withoutCues: withoutCues, skippedCues: skippedCues)
     }
 
     private static func kindLabel(_ kind: CueKind) -> String {

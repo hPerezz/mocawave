@@ -270,7 +270,21 @@ struct DJBrowserView: View {
                 if reorderFolder != nil {
                     Color.clear.frame(width: 16, height: 1)
                 }
-                Text("Track").frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) {
+                    Text("Track")
+                    Spacer(minLength: 0)
+                    if let folder = reorderFolder, !tracks.isEmpty {
+                        DJRekordboxPreviewButton(folder: folder, urls: tracks,
+                                                 metadata: session.queue.results,
+                                                 store: store,
+                                                 metadataDirectory: session.queue.cacheDirectory)
+                            .id(DJRekordboxPreviewContext(folder: folder, urls: tracks,
+                                                          tabIDs: store.tabs.map(\.id),
+                                                          openURLs: openTracks,
+                                                          selectedID: store.selectedID))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Text("Artist").frame(width: 140, alignment: .leading)
                 if showWaveform {
                     Text("Waveform").frame(width: 124, alignment: .leading)
@@ -727,6 +741,119 @@ private struct DJWaveformThumbnail: View {
     }
 }
 
+
+private struct DJRekordboxPreviewContext: Hashable {
+    let folder: URL
+    let urls: [URL]
+    let tabIDs: [UUID]
+    let openURLs: [URL]
+    let selectedID: UUID
+}
+
+private struct DJRekordboxPreviewButton: View {
+    let folder: URL
+    let urls: [URL]
+    let metadata: [URL: DJTrackMetadata]
+    let store: TabStore
+    let metadataDirectory: URL
+    @State private var showing = false
+    @State private var report: DJRekordboxPlan.Report?
+    @State private var failed = false
+
+    var body: some View {
+        Button {
+            report = nil
+            failed = false
+            showing = true
+        } label: {
+            Image(systemName: "doc.text.magnifyingglass")
+        }
+        .buttonStyle(.borderless)
+        .help("Preview Rekordbox XML")
+        .accessibilityLabel("Preview Rekordbox XML")
+        .popover(isPresented: $showing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Rekordbox XML preview").font(.headline)
+                Text(folder.lastPathComponent).font(.subheadline).lineLimit(2)
+                if let report {
+                    Text("\(report.entries) playlist entries · \(report.uniqueTracks) unique tracks")
+                    Text("\(report.marks) cues · \(report.skippedCues) omitted cues")
+                    if !report.withoutCues.isEmpty {
+                        Text("\(report.withoutCues.count) tracks without exportable cues")
+                            .font(.subheadline.weight(.medium))
+                        ForEach(Array(report.withoutCues.prefix(5).enumerated()), id: \.offset) { item in
+                            Text(item.element.lastPathComponent)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .help(item.element.path)
+                        }
+                        if report.withoutCues.count > 5 {
+                            Text("And \(report.withoutCues.count - 5) more")
+                                .font(.caption)
+                        }
+                    }
+                } else if failed {
+                    Text("Could not prepare the XML preview.")
+                } else {
+                    ProgressView("Preparing preview…").controlSize(.small)
+                }
+                Text("Preview only. No file has been written.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(14)
+            .frame(width: 320, alignment: .leading)
+            .task { await prepare() }
+        }
+        .onChange(of: showing) { presented in
+            if !presented {
+                report = nil
+                failed = false
+            }
+        }
+    }
+
+    @MainActor
+    private func prepare() async {
+        var open: [URL: DJRekordboxPlan.Source] = [:]
+        let playlist = Set(urls)
+        for tab in store.tabs {
+            let vm = tab.viewModel
+            guard let url = vm.loadedURL?.standardizedFileURL,
+                  playlist.contains(url) else { continue }
+            open[url] = DJRekordboxPlan.Source(duration: vm.duration, cues: vm.cues)
+        }
+        let cached = await DJClosedAnalysis.lookup(urls.filter { open[$0] == nil },
+                                                  metadataDirectory: metadataDirectory)
+        guard !Task.isCancelled, showing else { return }
+        let closed = cached.mapValues {
+            DJRekordboxPlan.Source(duration: $0.duration, cues: $0.cueAnalysis?.cues ?? [])
+        }
+        let name = folder.lastPathComponent
+        let urls = urls
+        let metadata = metadata
+        let openSnapshot = open
+        let task = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            let report = try DJRekordboxPlan.make(name: name, urls: urls, metadata: metadata,
+                                                  open: openSnapshot, closed: closed)
+            try Task.checkCancellation()
+            return report
+        }
+        do {
+            let result = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            guard !Task.isCancelled, showing else { return }
+            report = result
+        } catch {
+            guard !Task.isCancelled, showing else { return }
+            failed = true
+        }
+    }
+}
 
 private struct DJNextTrackContext: Hashable {
     let source: DJBrowserSession.Source
