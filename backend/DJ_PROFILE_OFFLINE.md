@@ -37,3 +37,15 @@ PYTHON=../../midi-agent/.venv/bin/python zsh scripts/tests/djsplit-bridge.zsh
 ```
 
 The live separator and its seed path remain unchanged. This test does not run a separation model.
+
+## Fresh mix analysis
+
+`backend.dj_mix.analyze_profile(source_path, analyze, classify, taxonomy)` binds the result to a local source. Supply a trusted synchronous analyzer that computes fresh djpipe features from the supplied path. The adapter cannot detect a callback that misrepresents old features as fresh. Do not pass a service lookup, catalog entry or TrackInfo response. The classifier receives an empty file genre argument so embedded tags cannot override its style and BPM rules.
+
+Pass `stem_dir`, `manifest` and `ranges` together to add source-matched measurements. A different source digest or size stops work before analysis. Without these inputs the profile is mix-only. A withheld genre can coexist with measured energy. The result is a proposed crate under the supplied taxonomy, whose rules can group several musical genres.
+
+The optional local rules test uses the dj-stack classifier with synthetic feature values and a temporary source. It does not start the analyzer, load weights, evaluate musical accuracy or change the user's library.
+
+```sh
+zsh scripts/tests/djmix-rules.zsh
+```
