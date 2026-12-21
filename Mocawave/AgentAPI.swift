@@ -16,6 +16,7 @@ struct StemManifest: Codable, Equatable, Sendable {
         var path: String?
         var size: Int?
         var duration: Double?
+        var sha256: String?
     }
 
     struct Entry: Codable, Equatable, Sendable {
@@ -23,6 +24,7 @@ struct StemManifest: Codable, Equatable, Sendable {
         var file: String
         var bytes: Int?
         var rmsDb: Double?
+        var sha256: String?
     }
 
     static let decoder: JSONDecoder = {
