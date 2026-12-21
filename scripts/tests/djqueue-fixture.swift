@@ -4,6 +4,25 @@
 import AVFoundation
 import Foundation
 
+private actor ReadGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private(set) var calls = 0
+
+    func read(_ url: URL) async -> DJTrackMetadata? {
+        calls += 1
+        let byte = try! Data(contentsOf: url).first!
+        if calls == 1 {
+            await withCheckedContinuation { continuation = $0 }
+        }
+        return DJTrackMetadata(title: nil, artist: nil, duration: Double(byte))
+    }
+
+    func unblock() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
 @main struct Fixture {
     @MainActor static func main() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("moca-queue-" + UUID().uuidString)
@@ -88,6 +107,37 @@ import Foundation
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         precondition(abs((queue.results[good]?.duration ?? 0) - 0.5) < 0.01)
+        let synthetic = directory.appendingPathComponent("synthetic.wav")
+        try Data([1]).write(to: synthetic)
+        let originalDate = try synthetic.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate!
+        let replacementQueue = DJAnalysisQueue(cacheDirectory: cache, reader: { url in
+            let byte = try! Data(contentsOf: url).first!
+            return DJTrackMetadata(title: nil, artist: nil, duration: Double(byte))
+        })
+        replacementQueue.enqueue([synthetic])
+        while !replacementQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(replacementQueue.results[synthetic]?.duration == 1)
+        try Data([2]).write(to: synthetic, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: synthetic.path)
+        replacementQueue.enqueue([synthetic])
+        while !replacementQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(replacementQueue.results[synthetic]?.duration == 2)
+        let activeFile = directory.appendingPathComponent("active.wav")
+        try Data([1]).write(to: activeFile)
+        let gate = ReadGate()
+        let activeQueue = DJAnalysisQueue(cacheDirectory: cache, reader: gate.read)
+        activeQueue.enqueue([activeFile])
+        while await gate.calls == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        try Data([3]).write(to: activeFile, options: .atomic)
+        activeQueue.enqueue([activeFile, activeFile], refreshActive: true)
+        activeQueue.enqueue([activeFile], refreshActive: true)
+        precondition(activeQueue.pending == [activeFile])
+        await gate.unblock()
+        while !activeQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(activeQueue.results[activeFile]?.duration == 3)
+        precondition(activeQueue.failed.isEmpty)
+        let calls = await gate.calls
+        precondition(calls == 2)
         try FileManager.default.copyItem(at: good, to: missing)
         queue.enqueue([missing])
         while !queue.pending.isEmpty {

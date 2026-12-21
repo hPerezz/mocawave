@@ -77,6 +77,20 @@ private nonisolated final class SlowReader: @unchecked Sendable {
         queue.request(visible)
         try await waitFor { queue.results[visible] == expected }
         queue.release(visible)
+        let live = DJWaveformQueue(cacheDirectory: root.appendingPathComponent("live-cache"), reader: { url in
+            let byte = try! Data(contentsOf: url).first!
+            return Array(repeating: Float(byte) / 10, count: 96)
+        })
+        try Data([1]).write(to: visible)
+        let originalDate = try visible.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate!
+        live.request(visible)
+        try await waitFor { live.results[visible] == Array(repeating: 0.1, count: 96) }
+        try Data([9]).write(to: visible, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: originalDate], ofItemAtPath: visible.path)
+        live.refreshVisible(in: [visible, offscreen, visible])
+        try await waitFor { live.results[visible] == Array(repeating: 0.9, count: 96) }
+        live.release(visible)
+        precondition(live.results.isEmpty)
         let slow = SlowReader()
         let cancellable = DJWaveformQueue(cacheDirectory: root.appendingPathComponent("slow-cache"),
                                          reader: slow.read)

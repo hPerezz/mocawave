@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Compile the production browser model and scanner with isolated fixture storage.
 set -euo pipefail
-repo=${0:A:h:h:h}
+repo=${DJ_BROWSER_SOURCE_ROOT:-${0:A:h:h:h}}
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/mocawave-djsession.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 {
@@ -45,8 +45,47 @@ trap 'rm -rf -- "$scratch"' EXIT
         precondition(!session.scanning.contains(folder))
     }
 
+    @MainActor static func benchmark() throws {
+        let folder = FixtureStorage.root.appendingPathComponent("benchmark", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let tracks = (0..<500).map { folder.appendingPathComponent(String(format: "Track%03d.wav", $0)) }
+        var expected: [URL: [URL]] = [:]
+        for i in 0..<20 {
+            let playlist = folder.appendingPathComponent("Set\(i).m3u8")
+            let entries = Array(tracks[(i * 20)..<(i * 20 + 20)].reversed())
+            try Data(("#EXTM3U\n" + (entries.map(\.lastPathComponent) + ["Missing.wav"]).joined(separator: "\n") + "\n").utf8).write(to: playlist)
+            expected[playlist] = entries
+        }
+        let session = DJBrowserSession()
+        session.finishScan(folder: folder, tracks: tracks, playlists: Array(expected.keys))
+        var publications = 0
+        let observation = session.$allTracks.dropFirst().sink { _ in publications += 1 }
+        var durations: [Double] = []
+        var counts: [Int] = []
+        for _ in 0..<3 {
+            publications = 0
+            let start = ProcessInfo.processInfo.systemUptime
+            session.refreshPlaylists()
+            durations.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            counts.append(publications)
+            precondition(session.allTracks == tracks)
+            precondition(session.folders[folder] == tracks)
+            precondition(session.playlistURLs == Set(expected.keys))
+            precondition(session.folders.count == 21)
+            precondition(session.playlistStatus.count == 20)
+            for (playlist, entries) in expected {
+                precondition(session.folders[playlist] == entries)
+                precondition(session.playlistStatus[playlist] == "1 unavailable entry")
+            }
+        }
+        withExtendedLifetime(observation) {}
+        print("refreshPlaylists: 500 tracks, 20 playlists × 20 valid entries + 1 missing each")
+        print("milliseconds: \(durations), median: \(durations.sorted()[1]), allTracks publications: \(counts)")
+    }
+
     @MainActor static func main() async throws {
         defer { FixtureStorage.defaults.removePersistentDomain(forName: FixtureStorage.suite) }
+        if CommandLine.arguments.contains("--benchmark") { try benchmark(); return }
         let fm = FileManager.default
         let root = FixtureStorage.root
         let folder = root.appendingPathComponent("library", isDirectory: true)
@@ -118,4 +157,4 @@ swiftc -module-cache-path "$scratch/module-cache" -swift-version 6 "$repo/Mocawa
     "$repo/Mocawave/DJPlaylistOrder.swift" "$repo/Mocawave/DJPlaylistFile.swift" \
     "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJWaveformQueue.swift" \
     "$repo/Mocawave/DJWaveformReader.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
-"$scratch/session-smoke" "$scratch"
+"$scratch/session-smoke" "$scratch" "$@"

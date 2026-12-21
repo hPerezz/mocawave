@@ -20,7 +20,27 @@ nonisolated enum DJPlaylistFile {
         try readReport(url, allowed: allowed).tracks
     }
 
+    struct AuthorizedTracks {
+        fileprivate let byPath: [String: URL]
+
+        init(_ allowed: Set<URL>) {
+            var byPath: [String: URL] = [:]
+            for track in allowed {
+                guard track.isFileURL, audioExtensions.contains(track.pathExtension.lowercased()) else { continue }
+                let path = track.standardizedFileURL.path
+                // Retain the same winner as the previous ascending URL sort.
+                if let previous = byPath[path], previous.absoluteString >= track.absoluteString { continue }
+                byPath[path] = track
+            }
+            self.byPath = byPath
+        }
+    }
+
     static func readReport(_ url: URL, allowed: Set<URL>) throws -> Report {
+        try readReport(url, authorized: AuthorizedTracks(allowed))
+    }
+
+    static func readReport(_ url: URL, authorized: AuthorizedTracks) throws -> Report {
         guard url.isFileURL else { throw ReadError.unsupportedURL }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -29,11 +49,6 @@ nonisolated enum DJPlaylistFile {
         guard var contents = String(data: data, encoding: .utf8) else { throw ReadError.invalidUTF8 }
         if contents.first == "\u{FEFF}" { contents.removeFirst() }
 
-        var allowedByPath: [String: URL] = [:]
-        for track in allowed.sorted(by: { $0.absoluteString < $1.absoluteString }) {
-            guard track.isFileURL, audioExtensions.contains(track.pathExtension.lowercased()) else { continue }
-            allowedByPath[track.standardizedFileURL.path] = track
-        }
         let parent = url.deletingLastPathComponent()
         var result: [URL] = []
         var seen = Set<String>()
@@ -46,7 +61,7 @@ nonisolated enum DJPlaylistFile {
                 continue
             }
             let path = track.standardizedFileURL.path
-            if let known = allowedByPath[path] {
+            if let known = authorized.byPath[path] {
                 if seen.insert(path).inserted { result.append(known) }
             } else {
                 unresolvedCount += 1

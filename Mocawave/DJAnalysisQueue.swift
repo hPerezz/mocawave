@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import CryptoKit
 import Foundation
+import Darwin
 
 nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
     let title: String?
@@ -38,11 +39,14 @@ final class DJAnalysisQueue: ObservableObject {
     private var work: [URL] = []
     private var nextIndex = 0
     private var running = false
+    private var active: URL?
+    private var refreshActiveRequested = false
 
-    func enqueue(_ urls: [URL]) {
+    func enqueue(_ urls: [URL], refreshActive: Bool = false) {
         let additions = urls.compactMap { incoming -> URL? in
             guard incoming.isFileURL else { return nil }
             let url = incoming.standardizedFileURL
+            if refreshActive, active == url { refreshActiveRequested = true }
             return known.insert(url).inserted ? url : nil
         }
         guard !additions.isEmpty else { return }
@@ -62,11 +66,18 @@ final class DJAnalysisQueue: ObservableObject {
         while nextIndex < work.count {
             let url = work[nextIndex]
             nextIndex += 1
+            active = url
             let directory = cacheDirectory
             let read = reader
             let metadata = await Task.detached(priority: .utility) {
                 await Self.cachedMetadata(url, directory: directory, reader: read)
             }.value
+            active = nil
+            if refreshActiveRequested {
+                refreshActiveRequested = false
+                work.append(url)
+                continue
+            }
             if let metadata {
                 results[url] = metadata
             } else {
@@ -97,6 +108,8 @@ final class DJAnalysisQueue: ObservableObject {
     private nonisolated struct FileStamp: Codable, Equatable {
         let size: Int
         let modified: Date
+        let inode: UInt64
+        let changed: Date
     }
 
     private nonisolated struct CacheEntry: Codable {
@@ -115,7 +128,11 @@ final class DJAnalysisQueue: ObservableObject {
         if values.isUbiquitousItem == true,
            values.ubiquitousItemDownloadingStatus != .current,
            values.ubiquitousItemDownloadingStatus != .downloaded { return nil }
-        return FileStamp(size: size, modified: modified)
+        var information = stat()
+        guard stat(url.path, &information) == 0 else { return nil }
+        let changed = Date(timeIntervalSince1970: Double(information.st_ctimespec.tv_sec)
+                           + Double(information.st_ctimespec.tv_nsec) / 1_000_000_000)
+        return FileStamp(size: size, modified: modified, inode: UInt64(information.st_ino), changed: changed)
     }
 
     nonisolated private static func cacheFile(for url: URL, directory: URL) -> URL {
@@ -127,7 +144,7 @@ final class DJAnalysisQueue: ObservableObject {
                                               expectedStamp: FileStamp) -> DJTrackMetadata? {
         guard let data = try? Data(contentsOf: file),
               let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
-              entry.version == 2, entry.path == url.path,
+              entry.version == 3, entry.path == url.path,
               entry.stamp == expectedStamp else { return nil }
         return entry.metadata
     }
@@ -151,12 +168,12 @@ final class DJAnalysisQueue: ObservableObject {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         guard let before = stamp(url) else { return nil }
         let cacheFile = cacheFile(for: url, directory: directory)
-        if let metadata = readCache(for: url, file: cacheFile, expectedStamp: before) {
+        if let metadata = readCache(for: url, file: cacheFile, expectedStamp: before), stamp(url) == before {
             return metadata
         }
 
         guard let metadata = await reader(url), stamp(url) == before else { return nil }
-        let entry = CacheEntry(version: 2, path: url.path, stamp: before, metadata: metadata)
+        let entry = CacheEntry(version: 3, path: url.path, stamp: before, metadata: metadata)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(entry).write(to: cacheFile, options: .atomic)

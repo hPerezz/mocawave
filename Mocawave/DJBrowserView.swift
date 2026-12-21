@@ -41,7 +41,6 @@ final class DJBrowserSession: ObservableObject {
         importedURLs.formUnion(fileStore.restore().map(\.standardizedFileURL))
         explicitPlaylists = Set(playlistStore.restore().map(\.standardizedFileURL))
         refreshPlaylists()
-        rebuildCollection()
         queue.enqueue(Array(importedURLs))
         objectWillChange.send()
         return urls
@@ -58,7 +57,7 @@ final class DJBrowserSession: ObservableObject {
     }
 
     func finishFileBatch() {
-        rebuildCollection()
+        rebuildCollection(from: folders)
         queue.enqueue(Array(importedURLs))
     }
     func importPlaylist(_ original: URL) throws -> Bool {
@@ -71,12 +70,14 @@ final class DJBrowserSession: ObservableObject {
 
     func finishScan(folder: URL, tracks: [URL], playlists: [URL]) {
         let previousPlaylists = discoveredPlaylists[folder] ?? []
-        folders[folder] = tracks
+        var updatedFolders = folders
+        updatedFolders[folder] = tracks
         discoveredPlaylists[folder] = Set(playlists)
         scanning.remove(folder)
         scanFailures.remove(folder)
-        queue.enqueue(tracks)
-        refreshPlaylists()
+        queue.enqueue(tracks, refreshActive: true)
+        waveformQueue.refreshVisible(in: tracks)
+        refreshPlaylists(in: updatedFolders)
         if case .folder(let selected) = source, previousPlaylists.contains(selected), !playlistURLs.contains(selected) {
             source = .folder(folder)
             selection = nil
@@ -97,18 +98,24 @@ final class DJBrowserSession: ObservableObject {
     }
 
     func refreshPlaylists() {
+        refreshPlaylists(in: folders)
+    }
+
+    private func refreshPlaylists(in snapshot: [URL: [URL]]) {
+        var updatedFolders = snapshot
         let current = explicitPlaylists.union(discoveredPlaylists.values.flatMap { $0 })
         let previous = playlistURLs
         for removed in previous.subtracting(current) {
-            folders.removeValue(forKey: removed)
+            updatedFolders.removeValue(forKey: removed)
         }
         playlistURLs = current
-        let allowed = Set(allTracks)
+        rebuildCollection(from: updatedFolders)
+        let authorized = DJPlaylistFile.AuthorizedTracks(current.isEmpty ? [] : collectionURLs)
         var status: [URL: String] = [:]
         for playlist in current {
             do {
-                let report = try DJPlaylistFile.readReport(playlist, allowed: allowed)
-                folders[playlist] = playlistOrder.restore(playlist: playlist, scanned: report.tracks)
+                let report = try DJPlaylistFile.readReport(playlist, authorized: authorized)
+                updatedFolders[playlist] = playlistOrder.restore(playlist: playlist, scanned: report.tracks)
                 if report.unresolvedCount > 0 {
                     let entries = report.unresolvedCount == 1 ? "entry" : "entries"
                     status[playlist] = "\(report.unresolvedCount) unavailable \(entries)"
@@ -116,23 +123,26 @@ final class DJBrowserSession: ObservableObject {
                     status[playlist] = "Empty playlist"
                 }
             } catch {
-                folders[playlist] = []
+                updatedFolders[playlist] = []
                 status[playlist] = "Could not read playlist"
             }
         }
+        publishFolders(updatedFolders)
         playlistStatus = status
     }
 
     func moveTrack(folder: URL, source: URL, target: URL, after: Bool) -> Bool {
         guard let current = folders[folder], source != target,
               current.contains(source), current.contains(target) else { return false }
+        var updatedFolders = folders
         if playlistURLs.contains(folder) {
-            folders[folder] = playlistOrder.move(playlist: folder, tracks: current,
+            updatedFolders[folder] = playlistOrder.move(playlist: folder, tracks: current,
                                                   source: source, target: target, after: after)
         } else {
-            folders[folder] = playlistOrder.move(folder: folder, tracks: current,
+            updatedFolders[folder] = playlistOrder.move(folder: folder, tracks: current,
                                                   source: source, target: target, after: after)
         }
+        publishFolders(updatedFolders)
         return true
     }
 
@@ -141,19 +151,35 @@ final class DJBrowserSession: ObservableObject {
     func updateOpenTracks(_ urls: [URL]) {
         let changed = openURLs != Set(urls)
         openURLs = Set(urls)
-        rebuildCollection()
         if changed && !playlistURLs.isEmpty { refreshPlaylists() }
+        else if changed { rebuildCollection(from: folders) }
         queue.enqueue(urls)
     }
 
-    private func rebuildCollection() {
-        allTracks = openURLs.union(importedURLs).union(folders.filter { !playlistURLs.contains($0.key) }.values.flatMap { $0 }).sorted {
-            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+    private var collectionURLs = Set<URL>()
+    private var publishingFolders = false
+
+    private func rebuildCollection(from snapshot: [URL: [URL]]) {
+        let tracks = openURLs.union(importedURLs).union(snapshot.filter { !playlistURLs.contains($0.key) }.values.flatMap { $0 })
+        guard tracks != collectionURLs else { return }
+        collectionURLs = tracks
+        allTracks = tracks.sorted {
+            let comparison = $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent)
+            if comparison == .orderedSame { return $0.absoluteString < $1.absoluteString }
+            return comparison == .orderedAscending
         }
     }
 
+    private func publishFolders(_ snapshot: [URL: [URL]]) {
+        publishingFolders = true
+        folders = snapshot
+        publishingFolders = false
+    }
+
     @Published var folders: [URL: [URL]] = [:] {
-        didSet { rebuildCollection() }
+        didSet {
+            if !publishingFolders { rebuildCollection(from: folders) }
+        }
     }
     @Published var scanning: Set<URL> = []
     @Published private(set) var scanFailures: Set<URL> = []
