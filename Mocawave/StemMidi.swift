@@ -20,6 +20,131 @@ struct MidiSet: Equatable, Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    /// Lab 24 exports a conductor track plus drums, bass and vocals in one SMF1 file.
+    /// Its session file is outside the parts manifest, so check it and all three listed parts.
+    func sessionMidiURL() -> URL? {
+        guard manifest.version == 24, manifest.bpm.isFinite, manifest.bpm > 0,
+              Set(manifest.parts.keys) == Set(["drums", "bass", "vocals"]),
+              manifest.parts.values.allSatisfy({ (0...1_000_000).contains($0.notes ?? -1) }),
+              manifest.parts.values.compactMap(\.notes).reduce(0, +) > 0,
+              manifest.parts.keys.allSatisfy({ midiURL(for: $0) != nil }) else { return nil }
+        let url = directory.appendingPathComponent("session.mid")
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              (1...16_000_000).contains(values.fileSize ?? 0),
+              let data = try? Data(contentsOf: url), validSessionData(data) else { return nil }
+        return url
+    }
+
+    /// Preserve the worker's note events and deltas verbatim, moving only its
+    /// identical tick-zero tempo onto the conductor track.
+    func studioSessionData() -> Data? {
+        guard manifest.version == 26, manifest.gridConstant == true, manifest.tick0Seconds == 0,
+              manifest.bpm.isFinite, (20...400).contains(manifest.bpm),
+              Set(manifest.parts.keys) == Set(["drums", "bass", "vocals"]) else { return nil }
+        let tempo = Int((60_000_000 / manifest.bpm).rounded(.toNearestOrEven))
+        let tempoEvent: [UInt8] = [0, 255, 81, 3, UInt8((tempo >> 16) & 255),
+                                  UInt8((tempo >> 8) & 255), UInt8(tempo & 255)]
+        func chunk(_ events: [UInt8]) -> Data {
+            var length = UInt32(events.count).bigEndian
+            var result = Data("MTrk".utf8)
+            withUnsafeBytes(of: &length) { result.append(contentsOf: $0) }
+            result.append(contentsOf: events)
+            return result
+        }
+        var combined = Data([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, 4, 3, 192])
+        combined.append(chunk(tempoEvent + [0, 255, 47, 0]))
+        for (part, channel) in [("drums", 9), ("bass", 0), ("vocals", 1)] {
+            guard let expected = manifest.parts[part]?.notes, (0...1_000_000).contains(expected),
+                  manifest.parts[part]?.midi == part + ".mid",
+                  let url = midiURL(for: part),
+                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true,
+                  (1...16_000_000).contains(values.fileSize ?? 0),
+                  let data = try? Data(contentsOf: url),
+                  let track = Self.studioTrack(data, name: part, channel: UInt8(channel),
+                                               tempoEvent: tempoEvent, noteCount: expected) else { return nil }
+            combined.append(chunk(track))
+        }
+        return validSessionData(combined) ? combined : nil
+    }
+
+    private static func studioTrack(_ data: Data, name: String, channel: UInt8,
+                                    tempoEvent: [UInt8], noteCount: Int) -> [UInt8]? {
+        let bytes = [UInt8](data)
+        let header: [UInt8] = [77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 3, 192, 77, 84, 114, 107]
+        let nameEvent: [UInt8] = [0, 255, 3, UInt8(name.utf8.count)] + Array(name.utf8)
+        guard bytes.count >= 22 + nameEvent.count + tempoEvent.count + 4,
+              bytes.prefix(header.count).elementsEqual(header) else { return nil }
+        let length = bytes[18..<22].reduce(0) { ($0 << 8) | Int($1) }
+        let prefix = nameEvent + tempoEvent
+        guard length == bytes.count - 22,
+              bytes[22..<(22 + prefix.count)].elementsEqual(prefix) else { return nil }
+        let notesStart = 22 + prefix.count
+        var position = notesStart
+        var active = Set<UInt8>()
+        var count = 0
+        var running = false
+        while position < bytes.count {
+            // A delta is an SMF variable-length integer (at most four bytes).
+            var deltaBytes = 0
+            repeat {
+                guard position < bytes.count, deltaBytes < 4 else { return nil }
+                deltaBytes += 1
+                position += 1
+            } while bytes[position - 1] & 128 != 0
+            guard position < bytes.count else { return nil }
+            if bytes[position] == 255 {
+                guard bytes[position...].elementsEqual([255, 47, 0]), active.isEmpty,
+                      count == noteCount else { return nil }
+                return nameEvent + bytes[notesStart...]
+            }
+            if bytes[position] & 128 != 0 {
+                guard bytes[position] == (144 | channel) else { return nil }
+                position += 1
+                running = true
+            }
+            guard running, position + 1 < bytes.count,
+                  bytes[position] < 128, bytes[position + 1] < 128 else { return nil }
+            let key = bytes[position], velocity = bytes[position + 1]
+            position += 2
+            if velocity > 0 {
+                guard active.insert(key).inserted else { return nil }
+                count += 1
+            } else {
+                guard active.remove(key) != nil else { return nil }
+            }
+        }
+        return nil
+    }
+
+    private func validSessionData(_ data: Data) -> Bool {
+        guard data.count >= 14,
+              Array(data.prefix(12)) == [77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, 4],
+              let notes = MidiNotes.parse(data),
+              notes.notes.count == manifest.parts.values.compactMap(\.notes).reduce(0, +),
+              let tempo = notes.tempoMicroseconds,
+              abs(Double(tempo) - 60_000_000 / manifest.bpm) <= 1 else { return false }
+        var sequence: MusicSequence?
+        guard NewMusicSequence(&sequence) == noErr, let sequence else { return false }
+        defer { DisposeMusicSequence(sequence) }
+        return MusicSequenceFileLoadData(sequence, data as CFData, .midiType, []) == noErr
+    }
+
+    /// Invoked only from explicit drag and Finder button closures. A fresh temporary
+    /// directory prevents overwrites.
+    func exportSessionMidiURL() -> URL? {
+        if manifest.version != 26 { return sessionMidiURL() }
+        guard let data = studioSessionData() else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Mocawave-MIDI-" + UUID().uuidString)
+        let url = folder.appendingPathComponent("Mocawave - All MIDI.mid")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try data.write(to: url, options: .withoutOverwriting)
+            return url
+        } catch { return nil }
+    }
+
     func previewURL(for kind: StemKind) -> URL? {
         guard [24, 25].contains(manifest.version), let midi = midiURL(for: kind.rawValue),
               let bytes = try? Data(contentsOf: midi) else { return nil }
@@ -443,18 +568,22 @@ struct MidiChip: View {
                 if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
             }
             .onTapGesture { if case .ready = state { onView() } else if !state.isWorking { onMake() } }
-            .onDrag {
-                guard let url = midiURL else { return NSItemProvider() }
-                let provider = NSItemProvider(object: url as NSURL)
-                provider.suggestedName = url.lastPathComponent
-                return provider
-            }
+            .onDrag { dragProvider() }
             .contextMenu {
                 if let set = state.set {
                     Button("Show \(kind == .drums ? "Kit" : "Samples") in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([set.folder(for: kind.rawValue)])
                     }
                     Button("Show MIDI in Finder") { reveal() }
+                    if [24, 26].contains(set.manifest.version) {
+                        Button("Show All MIDI in Finder (⌥-drag)") {
+                            guard let session = set.exportSessionMidiURL() else {
+                                NSSound.beep()
+                                return
+                            }
+                            NSWorkspace.shared.activateFileViewerSelecting([session])
+                        }
+                    }
                 } else if !state.isWorking {
                     Button("Make MIDI (drums + bass)", action: onMake)
                 }
@@ -514,7 +643,7 @@ struct MidiChip: View {
         switch state {
         case .ready(let set):
             let notes = set.manifest.parts[kind.rawValue]?.notes.map { "\($0) notes · " } ?? ""
-            return "\(notes)\(Int(set.manifest.bpm.rounded())) BPM, quantized to 1/16 from bar 1. Click to see the notes; drag into Ableton (or Finder); right-click to show the files."
+            return "\(notes)\(Int(set.manifest.bpm.rounded())) BPM. Click to see the notes; drag into Ableton (or Finder); right-click to show the files." + ([24, 26].contains(set.manifest.version) ? " Option-drag to export all MIDI when available." : "")
         case .queued(let p): return p > 1 ? "MIDI queued (#\(p))" : "Making MIDI…"
         case .working(let p, let stage): return "Making MIDI · \(stage) · \(Int(p * 100))%"
         case .downloading: return "Saving MIDI…"
@@ -532,6 +661,21 @@ struct MidiChip: View {
         case .failed(let m): return "failed, \(m)"
         default: return "not made"
         }
+    }
+
+    private func dragProvider() -> NSItemProvider {
+        let url: URL?
+        if NSEvent.modifierFlags.contains(.option), let set = state.set,
+           [24, 26].contains(set.manifest.version) {
+            url = set.exportSessionMidiURL()
+            if url == nil { NSSound.beep() }
+        } else {
+            url = midiURL
+        }
+        guard let url else { return NSItemProvider() }
+        let provider = NSItemProvider(object: url as NSURL)
+        provider.suggestedName = url.lastPathComponent
+        return provider
     }
 
     private func reveal() {
