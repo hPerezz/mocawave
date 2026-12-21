@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class DJBrowserSession: ObservableObject {
-    enum Source: Equatable {
+    enum Source: Hashable {
         case all
         case opened
         case pending
@@ -309,10 +309,19 @@ struct DJBrowserView: View {
                     if reorderFolder != nil && tracks.count >= 2 {
                         Divider()
                         DJSetStrip(timeline: DJSetTimeline(urls: tracks, metadata: session.queue.results),
-                                   selection: session.selection, nextTrack: nextTrackSnapshot) { url in
+                                   selection: session.selection,
+                                   closedURLs: {
+                                       let opened = Set(openTracks)
+                                       return tracks.filter { !opened.contains($0) }
+                                   },
+                                   metadataDirectory: session.queue.cacheDirectory,
+                                   nextTrack: nextTrackSnapshot) { url in
                             session.selection = url
                             proxy.scrollTo(url, anchor: .center)
                         }
+                        .id(DJNextTrackContext(source: session.source, playlist: tracks,
+                                               selection: session.selection, openURLs: openTracks,
+                                               activeURL: store.selected.viewModel.loadedURL?.standardizedFileURL))
                     }
                 }
             }
@@ -320,7 +329,7 @@ struct DJBrowserView: View {
         .frame(maxHeight: .infinity)
     }
 
-    private func nextTrackSnapshot() -> DJNextTrackSnapshot {
+    private func nextTrackSnapshot(closed: [URL: DJClosedAnalysis]) -> DJNextTrackSnapshot {
         let playlist = tracks
         let currentURL = store.selected.viewModel.loadedURL?.standardizedFileURL
         let anchor = session.selection.flatMap { playlist.contains($0) ? $0 : nil }
@@ -347,6 +356,19 @@ struct DJBrowserView: View {
             analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: camelot, energy: energy)
             mixTracks[url] = DJMixCues.Track(duration: vm.duration, cues: vm.cues, grid: vm.beatGrid)
         }
+        let openCount = playlist.filter { analyzed[$0] != nil }.count
+        var cacheCount = 0
+        for url in playlist where analyzed[url] == nil {
+            guard let cached = closed[url] else { continue }
+            cacheCount += 1
+            analyzed[url] = DJNextTrack.Track(url: url, bpm: cached.bpm,
+                                             camelot: cached.camelot, energy: nil)
+            if let duration = cached.duration, duration.isFinite, duration > 0,
+               let analysis = cached.cueAnalysis {
+                mixTracks[url] = DJMixCues.Track(duration: duration, cues: analysis.cues,
+                                                grid: analysis.grid)
+            }
+        }
         let snapshot = playlist.map {
             analyzed[$0] ?? DJNextTrack.Track(url: $0, bpm: nil, camelot: nil, energy: nil)
         }
@@ -361,7 +383,7 @@ struct DJBrowserView: View {
         }
         return DJNextTrackSnapshot(anchor: anchor, tracks: snapshot,
                                    results: results, transitions: transitions,
-                                   openCount: playlist.filter { analyzed[$0] != nil }.count)
+                                   openCount: openCount, cacheCount: cacheCount)
     }
 
     @ViewBuilder
@@ -706,12 +728,21 @@ private struct DJWaveformThumbnail: View {
 }
 
 
+private struct DJNextTrackContext: Hashable {
+    let source: DJBrowserSession.Source
+    let playlist: [URL]
+    let selection: URL?
+    let openURLs: [URL]
+    let activeURL: URL?
+}
+
 private struct DJNextTrackSnapshot {
     let anchor: URL?
     let tracks: [DJNextTrack.Track]
     let results: [DJNextTrack.Suggestion]
     let transitions: [URL: DJMixCues.Pair]
     let openCount: Int
+    let cacheCount: Int
 }
 
 private struct DJNextTrackPopover: View {
@@ -733,14 +764,14 @@ private struct DJNextTrackPopover: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
             let ready = snapshot.tracks.filter { $0.bpm != nil && $0.camelot != nil }.count
-            Text("\(ready) of \(snapshot.tracks.count) analyzed · \(snapshot.openCount) open")
+            Text("\(ready) of \(snapshot.tracks.count) analyzed · \(snapshot.openCount) open · \(snapshot.cacheCount) cached")
                 .font(.caption)
                 .foregroundColor(.secondary)
-                .help("Only open tabs with local BPM and resolved key qualify. Energy comes from local audio analysis when available.")
+                .help("Open tabs use current analysis; closed tracks use saved local analysis. Energy is available only from open tabs.")
             if snapshot.anchor != nil {
                 let results = snapshot.results
                 if results.isEmpty {
-                    Text("No match yet. Check the selected track and open later tracks in Analyze.")
+                    Text("No matching analyzed tracks in this playlist. Analyze more tracks to find matches.")
                         .font(.subheadline)
                 } else {
                     ScrollView {
@@ -801,7 +832,9 @@ private struct DJNextTrackPopover: View {
 private struct DJSetStrip: View {
     let timeline: DJSetTimeline
     let selection: URL?
-    let nextTrack: () -> DJNextTrackSnapshot
+    let closedURLs: () -> [URL]
+    let metadataDirectory: URL
+    let nextTrack: ([URL: DJClosedAnalysis]) -> DJNextTrackSnapshot
     let select: (URL) -> Void
     @State private var hoveredURL: URL?
     @State private var suggestions: DJNextTrackSnapshot?
@@ -822,7 +855,7 @@ private struct DJSetStrip: View {
                     .font(.caption.weight(.medium))
                 Spacer()
                 Button {
-                    suggestions = nextTrack()
+                    suggestions = nil
                     showSuggestions = true
                 } label: {
                     Label("Next track", systemImage: "arrow.right")
@@ -830,11 +863,27 @@ private struct DJSetStrip: View {
                 }
                 .buttonStyle(.borderless)
                 .popover(isPresented: $showSuggestions, arrowEdge: .top) {
-                    if let suggestions {
-                        DJNextTrackPopover(snapshot: suggestions) { url in
-                            showSuggestions = false
-                            select(url)
+                    Group {
+                        if let suggestions {
+                            DJNextTrackPopover(snapshot: suggestions) { url in
+                                showSuggestions = false
+                                select(url)
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Next track").font(.headline)
+                                ProgressView("Checking saved analysis…")
+                                    .controlSize(.small)
+                            }
+                            .padding(14)
+                            .frame(width: 350, alignment: .leading)
                         }
+                    }
+                    .task {
+                        guard suggestions == nil else { return }
+                        let cached = await DJClosedAnalysis.lookup(closedURLs(), metadataDirectory: metadataDirectory)
+                        guard !Task.isCancelled, showSuggestions else { return }
+                        suggestions = nextTrack(cached)
                     }
                 }
                 Text("File tags")

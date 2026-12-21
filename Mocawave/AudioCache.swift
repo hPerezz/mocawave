@@ -82,6 +82,19 @@ actor AudioCache {
         )
     }
 
+    /// Returns only analysis associated with the exact file stamp supplied by the caller.
+    func closedAnalysis(for key: String, fileSize: UInt64, modificationDate: Date) -> (Int, String)? {
+        guard let entry = cache[key],
+              entry.fileSize == fileSize, entry.modificationDate == modificationDate,
+              let bpm = entry.analyzedBPM, (30...300).contains(bpm),
+              let result = entry.keyAnalysisResult, result.status == .resolved,
+              let camelot = result.camelot, let ring = camelot.last,
+              ring == "A" || ring == "B",
+              let number = Int(camelot.dropLast()), (1...12).contains(number),
+              camelot == "\(number)\(ring)" else { return nil }
+        return (bpm, camelot)
+    }
+
     func store(
         waveformSamples: [Float],
         analyzedBPM: Int?,
@@ -97,7 +110,9 @@ actor AudioCache {
             return
         }
 
-        let existingEntry = cache[key]
+        let existingEntry = cache[key].flatMap { entry in
+            entry.fileSize == fileSize && entry.modificationDate == modDate ? entry : nil
+        }
 
         cache[key] = CacheEntry(
             waveformSamples: waveformSamples,
@@ -187,7 +202,9 @@ actor AudioCache {
             return
         }
 
-        let existingEntry = cache[key]
+        let existingEntry = cache[key].flatMap { entry in
+            entry.fileSize == fileSize && entry.modificationDate == modDate ? entry : nil
+        }
         let resolvedWaveformSamples = existingEntry?.waveformSamples.isEmpty == false
             ? existingEntry?.waveformSamples ?? waveformSamples
             : waveformSamples
@@ -229,7 +246,7 @@ actor AudioCache {
     private func cacheKey(for url: URL) -> String? { Self.trackKey(for: url) }
 
     /// SHA256 of path + size + first 8 KB: identifies a track across caches (waveforms, stems).
-    nonisolated static func trackKey(for url: URL) -> String? {
+    nonisolated static func trackKey(for url: URL, requireReadablePrefix: Bool = false) -> String? {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let fileSize = attrs[.size] as? UInt64 else {
             return nil
@@ -246,7 +263,15 @@ actor AudioCache {
         withUnsafeBytes(of: &size) { hasher.update(bufferPointer: $0) }
 
         // Sample first 8KB of file for content-based hashing
-        if let handle = try? FileHandle(forReadingFrom: url) {
+        if requireReadablePrefix {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            let expectedCount = Int(min(fileSize, 8192))
+            guard expectedCount > 0,
+                  let sample = try? handle.read(upToCount: expectedCount),
+                  sample.count == expectedCount else { return nil }
+            hasher.update(data: sample)
+        } else if let handle = try? FileHandle(forReadingFrom: url) {
             let sample = handle.readData(ofLength: 8192)
             hasher.update(data: sample)
             try? handle.close()

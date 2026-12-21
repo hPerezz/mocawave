@@ -23,7 +23,7 @@ final class DJAnalysisQueue: ObservableObject {
     @Published private(set) var results: [URL: DJTrackMetadata] = [:]
     @Published private(set) var failed: Set<URL> = []
 
-    private let cacheDirectory: URL
+    let cacheDirectory: URL
     private let reader: @Sendable (URL) async -> DJTrackMetadata?
     private var known: Set<URL> = []
 
@@ -118,17 +118,42 @@ final class DJAnalysisQueue: ObservableObject {
         return FileStamp(size: size, modified: modified)
     }
 
+    nonisolated private static func cacheFile(for url: URL, directory: URL) -> URL {
+        let digest = SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent(digest + ".json")
+    }
+
+    nonisolated private static func readCache(for url: URL, file: URL,
+                                              expectedStamp: FileStamp) -> DJTrackMetadata? {
+        guard let data = try? Data(contentsOf: file),
+              let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
+              entry.version == 2, entry.path == url.path,
+              entry.stamp == expectedStamp else { return nil }
+        return entry.metadata
+    }
+
+    nonisolated static func cachedDuration(for url: URL, directory: URL) -> Double? {
+        guard url.isFileURL else { return nil }
+        let url = url.standardizedFileURL
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let before = stamp(url),
+              let duration = readCache(for: url, file: cacheFile(for: url, directory: directory),
+                                       expectedStamp: before)?.duration,
+              duration.isFinite, duration > 0, stamp(url) == before else { return nil }
+        return duration
+    }
+
     nonisolated private static func cachedMetadata(
         _ url: URL, directory: URL, reader: @Sendable (URL) async -> DJTrackMetadata?
     ) async -> DJTrackMetadata? {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         guard let before = stamp(url) else { return nil }
-        let digest = SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
-        let cacheFile = directory.appendingPathComponent(digest + ".json")
-        if let data = try? Data(contentsOf: cacheFile),
-           let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
-           entry.version == 2, entry.path == url.path, entry.stamp == before { return entry.metadata }
+        let cacheFile = cacheFile(for: url, directory: directory)
+        if let metadata = readCache(for: url, file: cacheFile, expectedStamp: before) {
+            return metadata
+        }
 
         guard let metadata = await reader(url), stamp(url) == before else { return nil }
         let entry = CacheEntry(version: 2, path: url.path, stamp: before, metadata: metadata)

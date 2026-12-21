@@ -1,0 +1,137 @@
+#!/bin/zsh
+set -euo pipefail
+
+repo=${0:A:h:h:h}
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+
+cat > "$temp/Dependencies.swift" <<'SWIFT'
+import Foundation
+import CryptoKit
+import SwiftUI
+
+enum MocaTheme {
+    enum Cue {
+        static let introOutro = Color.white
+        static let build = Color.white
+        static let drop = Color.white
+        static let breakdown = Color.white
+    }
+}
+
+nonisolated enum WaveformAnalyzer {
+    struct AudioQualityResult: Codable, Sendable {}
+    struct ColoredWaveformData: Codable, Sendable {}
+}
+SWIFT
+
+# The real KeyAnalyzer model is independent of its DSP implementation.
+awk '/^    private struct SegmentWindow/ { print "}"; exit } { print }' \
+    "$repo/Mocawave/BPMAnalysis/KeyAnalyzer.swift" > "$temp/KeyTypes.swift"
+
+cat > "$temp/Fixture.swift" <<'SWIFT'
+import Foundation
+import CryptoKit
+
+@main struct Fixture {
+    static func main() async throws {
+        let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let audioDir = directory.appendingPathComponent("audio", isDirectory: true)
+        let cueDir = directory.appendingPathComponent("cue", isDirectory: true)
+        let audio = AudioCache(baseDirectoryURL: audioDir)
+        let cues = CueStore(directory: cueDir)
+        let valid = directory.appendingPathComponent("valid.wav")
+        let stale = directory.appendingPathComponent("stale.wav")
+        let missing = directory.appendingPathComponent("missing.wav")
+        let unsupported = directory.appendingPathComponent("unsupported.txt")
+        let uncertain = directory.appendingPathComponent("uncertain.wav")
+        let old = directory.appendingPathComponent("old.wav")
+        let uncached = directory.appendingPathComponent("uncached.wav")
+        let tracks = [valid, stale, missing, unsupported, uncertain, old]
+        let bytes = Data(repeating: 42, count: 10_000)
+        let initialDate = Date(timeIntervalSince1970: 1_700_000_000)
+        for track in tracks + [uncached] {
+            try bytes.write(to: track)
+            try FileManager.default.setAttributes([.modificationDate: initialDate], ofItemAtPath: track.path)
+        }
+        let resolved = KeyAnalyzer.KeyAnalysisResult(status: .resolved, key: "A minor", camelot: "8A",
+                                                    confidence: 0.9, runnerUpKey: nil, uncertaintyReason: nil)
+        let ambiguous = KeyAnalyzer.KeyAnalysisResult(status: .uncertain, key: nil, camelot: "8A",
+                                                     confidence: 0.2, runnerUpKey: nil, uncertaintyReason: .lowAbsoluteScore)
+        let marker = CueAnalysis(grid: BeatGrid(bpm: 124, downbeat: 0),
+                                 cues: [Cue(kind: .outro, time: 60, confidence: 0.9)])
+        for track in tracks {
+            await audio.store(waveformSamples: [0.2], analyzedBPM: 124,
+                              keyAnalysisResult: track == uncertain ? ambiguous : resolved, for: track)
+            await cues.store(marker, edited: false, for: track)
+            // AudioCache saves asynchronously. Wait for this entry to persist before proceeding.
+            let audioFile = audioDir.appendingPathComponent("audio_cache.json")
+            let expected = AudioCache.trackKey(for: track)!
+            for attempt in 0..<100 {
+                if let data = try? Data(contentsOf: audioFile),
+                   String(decoding: data, as: UTF8.self).contains(expected) { break }
+                precondition(attempt < 99, "cache write timed out")
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        let cueFile = cueDir.appendingPathComponent("cues.json")
+        var entries = try JSONSerialization.jsonObject(with: Data(contentsOf: cueFile)) as! [String: [String: Any]]
+        let oldKey = entries.keys.first { key in
+            // The store uses SHA256(path); select the old entry by matching its path digest.
+            key == pathDigest(old)
+        }!
+        entries[oldKey]!["detectorVersion"] = CueStore.detectorVersion - 1
+        try JSONSerialization.data(withJSONObject: entries).write(to: cueFile)
+        let reloadedCues = CueStore(directory: cueDir)
+        let reloadedAudio = AudioCache(baseDirectoryURL: audioDir)
+        try FileManager.default.setAttributes([.modificationDate: initialDate.addingTimeInterval(0.25)],
+                                              ofItemAtPath: stale.path)
+        try FileManager.default.removeItem(at: missing)
+        let audioFile = audioDir.appendingPathComponent("audio_cache.json")
+        let metadataDir = directory.appendingPathComponent("metadata", isDirectory: true)
+        let queue = DJAnalysisQueue(cacheDirectory: metadataDir, reader: { _ in
+            DJTrackMetadata(title: nil, artist: nil, duration: 120)
+        })
+        queue.enqueue([valid, old])
+        while !queue.pending.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let metadataFiles = try FileManager.default.contentsOfDirectory(at: metadataDir, includingPropertiesForKeys: nil)
+        let persistedFiles = [audioFile, cueFile] + metadataFiles
+        let before = try persistedFiles.map { try Snapshot($0) }
+        let results = await DJClosedAnalysis.lookup(tracks + [uncached], audio: reloadedAudio, cues: reloadedCues, metadataDirectory: metadataDir)
+        precondition(results[valid]?.bpm == 124 && results[valid]?.camelot == "8A")
+        precondition(results[valid]?.cueAnalysis == marker)
+        precondition(results[valid]?.duration == 120)
+        let noMetadata = await DJClosedAnalysis.lookup([valid], audio: reloadedAudio, cues: reloadedCues)
+        precondition(noMetadata[valid]?.duration == nil)
+        for excluded in [stale, missing, unsupported, uncertain, uncached] {
+            precondition(results[excluded] == nil, "unexpected result: \(excluded.lastPathComponent)")
+        }
+        precondition(results[old]?.bpm == 124 && results[old]?.camelot == "8A")
+        precondition(results[old]?.cueAnalysis == nil, "old detector cues must not be reused")
+        try await Task.sleep(for: .milliseconds(100))
+        let after = try persistedFiles.map { try Snapshot($0) }
+        precondition(after == before, "lookup modified persistent cache")
+        print("PASS: closed-file cache identity, key confidence, cue versions and read-only lookup")
+    }
+
+    static func pathDigest(_ url: URL) -> String {
+        SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    struct Snapshot: Equatable {
+        let data: Data
+        let modificationDate: Date
+
+        init(_ url: URL) throws {
+            data = try Data(contentsOf: url)
+            modificationDate = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as! Date
+        }
+    }
+}
+SWIFT
+
+swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
+    "$temp/Dependencies.swift" "$temp/KeyTypes.swift" "$repo/Mocawave/AudioCache.swift" \
+    "$repo/Mocawave/Cues.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJClosedAnalysis.swift" \
+    "$temp/Fixture.swift" -o "$temp/fixture"
+"$temp/fixture" "$temp"
