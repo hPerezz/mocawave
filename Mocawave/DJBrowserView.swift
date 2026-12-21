@@ -309,7 +309,7 @@ struct DJBrowserView: View {
                     if reorderFolder != nil && tracks.count >= 2 {
                         Divider()
                         DJSetStrip(timeline: DJSetTimeline(urls: tracks, metadata: session.queue.results),
-                                   selection: session.selection) { url in
+                                   selection: session.selection, nextTrack: nextTrackSnapshot) { url in
                             session.selection = url
                             proxy.scrollTo(url, anchor: .center)
                         }
@@ -318,6 +318,38 @@ struct DJBrowserView: View {
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private func nextTrackSnapshot() -> DJNextTrackSnapshot {
+        let playlist = tracks
+        let currentURL = store.selected.viewModel.loadedURL?.standardizedFileURL
+        let anchor = session.selection.flatMap { playlist.contains($0) ? $0 : nil }
+            ?? currentURL.flatMap { playlist.contains($0) ? $0 : nil }
+
+        var analyzed: [URL: DJNextTrack.Track] = [:]
+        for tab in store.tabs {
+            let vm = tab.viewModel
+            guard let url = vm.loadedURL?.standardizedFileURL else { continue }
+            let bpm = vm.analyzedBPM.flatMap { $0 > 0 ? $0 : nil }
+            let camelot = vm.keyAnalysisResult?.isResolved == true
+                ? vm.analyzedCamelot.flatMap { CamelotKey($0)?.code } : nil
+            var energy: Int?
+            if case .ready(let info) = vm.trackInfo {
+                let sources = info.sources.filter {
+                    $0.kind == "audio" && $0.name == "Our audio analysis" && $0.origin == "analysis"
+                }
+                if sources.count == 1, let score = sources.first?.energy,
+                   score.isFinite, (1...10).contains(score), score.rounded() == score {
+                    energy = Int(score)
+                }
+            }
+            analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: camelot, energy: energy)
+        }
+        let snapshot = playlist.map {
+            analyzed[$0] ?? DJNextTrack.Track(url: $0, bpm: nil, camelot: nil, energy: nil)
+        }
+        return DJNextTrackSnapshot(anchor: anchor, tracks: snapshot,
+                                   openCount: playlist.filter { analyzed[$0] != nil }.count)
     }
 
     @ViewBuilder
@@ -662,11 +694,79 @@ private struct DJWaveformThumbnail: View {
 }
 
 
+private struct DJNextTrackSnapshot {
+    let anchor: URL?
+    let tracks: [DJNextTrack.Track]
+    let openCount: Int
+}
+
+private struct DJNextTrackPopover: View {
+    let snapshot: DJNextTrackSnapshot
+    let select: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Next track").font(.headline)
+            if let anchor = snapshot.anchor {
+                Text("After " + anchor.deletingPathExtension().lastPathComponent)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+            } else {
+                Text("Select a track in this playlist first.")
+                    .font(.subheadline)
+            }
+            Text("Later tracks within 4% BPM, with matching, adjacent or relative keys. Local energy breaks ties.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            let ready = snapshot.tracks.filter { $0.bpm != nil && $0.camelot != nil }.count
+            Text("\(ready) of \(snapshot.tracks.count) analyzed · \(snapshot.openCount) open")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .help("Only open tabs with local BPM and resolved key qualify. Energy comes from local audio analysis when available.")
+            if let anchor = snapshot.anchor {
+                let results = DJNextTrack.suggest(after: anchor, tracks: snapshot.tracks)
+                if results.isEmpty {
+                    Text("No match yet. Check the selected track and open later tracks in Analyze.")
+                        .font(.subheadline)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(results.indices, id: \.self) { index in
+                                let result = results[index]
+                                Button {
+                                    select(result.url)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(result.url.deletingPathExtension().lastPathComponent)
+                                            .font(.subheadline.weight(.medium))
+                                        Text(result.reason)
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.borderless)
+                                Divider()
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 260)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 350)
+    }
+}
+
 private struct DJSetStrip: View {
     let timeline: DJSetTimeline
     let selection: URL?
+    let nextTrack: () -> DJNextTrackSnapshot
     let select: (URL) -> Void
     @State private var hoveredURL: URL?
+    @State private var suggestions: DJNextTrackSnapshot?
+    @State private var showSuggestions = false
 
     private var header: String {
         if let duration = timeline.totalDuration {
@@ -682,6 +782,22 @@ private struct DJSetStrip: View {
                 Text(header)
                     .font(.caption.weight(.medium))
                 Spacer()
+                Button {
+                    suggestions = nextTrack()
+                    showSuggestions = true
+                } label: {
+                    Label("Next track", systemImage: "arrow.right")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .popover(isPresented: $showSuggestions, arrowEdge: .top) {
+                    if let suggestions {
+                        DJNextTrackPopover(snapshot: suggestions) { url in
+                            showSuggestions = false
+                            select(url)
+                        }
+                    }
+                }
                 Text("File tags")
                     .font(.caption)
                     .foregroundColor(.secondary)

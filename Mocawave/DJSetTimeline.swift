@@ -23,23 +23,29 @@ nonisolated struct DJSetTimeline {
     let blocks: [Block]
 
     init(urls: [URL], metadata: [URL: DJTrackMetadata]) {
-        let durations = urls.map { url -> Double? in
-            guard let duration = metadata[url]?.duration, duration.isFinite, duration > 0 else {
-                return nil
+        var missing = 0
+        var sum = 0.0
+        let tracks = urls.map { url -> (duration: Double?, genre: String?) in
+            let track = metadata[url]
+            if let duration = track?.duration, duration.isFinite, duration > 0 {
+                sum += duration
+                return (duration, track?.fileGenre)
             }
-            return duration
+            missing += 1
+            return (nil, track?.fileGenre)
         }
-        missingDurationCount = durations.filter { $0 == nil }.count
-        let sum = durations.compactMap { $0 }.reduce(0, +)
+        missingDurationCount = missing
         let total = missingDurationCount == 0 && sum.isFinite ? sum : nil
         totalDuration = total
 
         var start: Double? = 0
         var segments: [Segment] = []
+        segments.reserveCapacity(urls.count)
         var blocks: [Block] = []
         for (index, url) in urls.enumerated() {
-            let duration = durations[index]
-            let trimmed = metadata[url]?.fileGenre?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let track = tracks[index]
+            let duration = track.duration
+            let trimmed = track.genre?.trimmingCharacters(in: .whitespacesAndNewlines)
             let genre = trimmed.flatMap { $0.isEmpty ? nil : $0 }
             let end: Double?
             if let start, let duration, (start + duration).isFinite {
