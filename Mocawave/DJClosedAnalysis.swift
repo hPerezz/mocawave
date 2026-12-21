@@ -13,15 +13,41 @@ nonisolated struct DJClosedAnalysis: Sendable {
     }
 
     static func lookup(_ urls: [URL], audio: AudioCache = .shared, cues: CueStore = .shared, metadataDirectory: URL? = nil) async -> [URL: DJClosedAnalysis] {
+        await lookupVerified(urls) { url, before, key in
+            guard let (bpm, camelot) = await audio.closedAnalysis(for: key, fileSize: before.size,
+                                                                  modificationDate: before.date) else { return nil }
+            let storedCues = await cues.analysis(for: url)
+            let duration = metadataDirectory.flatMap { DJAnalysisQueue.cachedDuration(for: url, directory: $0) }
+            return DJClosedAnalysis(bpm: bpm, camelot: camelot,
+                                    cueAnalysis: storedCues?.isCurrent == true ? storedCues?.analysis : nil,
+                                    duration: duration)
+        }
+    }
+
+    static func lookupForExport(_ urls: [URL], cues: CueStore = .shared,
+                                metadataDirectory: URL) async -> [URL: DJRekordboxPlan.Source] {
+        await lookupVerified(urls) { url, _, _ in
+            guard let duration = DJAnalysisQueue.cachedDuration(for: url, directory: metadataDirectory) else { return nil }
+            let storedCues = await cues.analysis(for: url)
+            let exportCues = storedCues.map { entry in
+                entry.isCurrent ? entry.analysis.cues : entry.analysis.cues.filter(\.isManual)
+            } ?? []
+            return DJRekordboxPlan.Source(duration: duration, cues: exportCues)
+        }
+    }
+
+    private static func lookupVerified<Value: Sendable>(
+        _ urls: [URL], read: @Sendable @escaping (URL, Stamp, String) async -> Value?
+    ) async -> [URL: Value] {
         let task = Task.detached(priority: .utility) {
-            var result: [URL: DJClosedAnalysis] = [:]
+            var result: [URL: Value] = [:]
             for url in urls {
-                guard !Task.isCancelled else { return [:] as [URL: DJClosedAnalysis] }
-                if let analysis = await lookupOne(url, audio: audio, cues: cues, metadataDirectory: metadataDirectory) {
+                guard !Task.isCancelled else { return [:] as [URL: Value] }
+                if let analysis = await lookupOne(url, read: read) {
                     result[url] = analysis
                 }
             }
-            return result
+            return Task.isCancelled ? [:] : result
         }
         return await withTaskCancellationHandler {
             await task.value
@@ -30,7 +56,9 @@ nonisolated struct DJClosedAnalysis: Sendable {
         }
     }
 
-    private static func lookupOne(_ url: URL, audio: AudioCache, cues: CueStore, metadataDirectory: URL?) async -> DJClosedAnalysis? {
+    private static func lookupOne<Value: Sendable>(
+        _ url: URL, read: @Sendable (URL, Stamp, String) async -> Value?
+    ) async -> Value? {
         let supportedExtensions: Set<String> = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
               supportedExtensions.contains(url.pathExtension.lowercased()) else { return nil }
@@ -39,17 +67,12 @@ nonisolated struct DJClosedAnalysis: Sendable {
         guard !Task.isCancelled,
               let before = stamp(for: url),
               let key = AudioCache.trackKey(for: url, requireReadablePrefix: true),
-              let (bpm, camelot) = await audio.closedAnalysis(for: key, fileSize: before.size,
-                                                              modificationDate: before.date) else { return nil }
-        let storedCues = await cues.analysis(for: url)
-        let duration = metadataDirectory.flatMap { DJAnalysisQueue.cachedDuration(for: url, directory: $0) }
+              let result = await read(url, before, key) else { return nil }
         guard !Task.isCancelled,
               stamp(for: url) == before,
               AudioCache.trackKey(for: url, requireReadablePrefix: true) == key,
               stamp(for: url) == before else { return nil }
-        return DJClosedAnalysis(bpm: bpm, camelot: camelot,
-                                cueAnalysis: storedCues?.isCurrent == true ? storedCues?.analysis : nil,
-                                duration: duration)
+        return result
     }
 
     private static func stamp(for url: URL) -> Stamp? {

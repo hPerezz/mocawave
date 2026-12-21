@@ -47,10 +47,12 @@ import CryptoKit
         let uncertain = directory.appendingPathComponent("uncertain.wav")
         let old = directory.appendingPathComponent("old.wav")
         let uncached = directory.appendingPathComponent("uncached.wav")
+        let noDuration = directory.appendingPathComponent("no-duration.wav")
+        let noCues = directory.appendingPathComponent("no-cues.wav")
         let tracks = [valid, stale, missing, unsupported, uncertain, old]
         let bytes = Data(repeating: 42, count: 10_000)
         let initialDate = Date(timeIntervalSince1970: 1_700_000_000)
-        for track in tracks + [uncached] {
+        for track in tracks + [uncached, noDuration, noCues] {
             try bytes.write(to: track)
             try FileManager.default.setAttributes([.modificationDate: initialDate], ofItemAtPath: track.path)
         }
@@ -74,6 +76,12 @@ import CryptoKit
                 try await Task.sleep(for: .milliseconds(20))
             }
         }
+        let manual = Cue(kind: .cue, time: 12, confidence: 0.1, isManual: true, label: "Manual original")
+        let combined = CueAnalysis(grid: marker.grid, cues: marker.cues + [manual])
+        await cues.store(combined, edited: true, for: old)
+        await cues.store(combined, edited: true, for: stale)
+        await cues.store(combined, edited: true, for: uncached)
+        await cues.store(marker, edited: false, for: noDuration)
         let cueFile = cueDir.appendingPathComponent("cues.json")
         var entries = try JSONSerialization.jsonObject(with: Data(contentsOf: cueFile)) as! [String: [String: Any]]
         let oldKey = entries.keys.first { key in
@@ -92,7 +100,7 @@ import CryptoKit
         let queue = DJAnalysisQueue(cacheDirectory: metadataDir, reader: { _ in
             DJTrackMetadata(title: nil, artist: nil, duration: 120)
         })
-        queue.enqueue([valid, old])
+        queue.enqueue([valid, old, uncertain, uncached, noCues, stale])
         while !queue.pending.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         let metadataFiles = try FileManager.default.contentsOfDirectory(at: metadataDir, includingPropertiesForKeys: nil)
         let persistedFiles = [audioFile, cueFile] + metadataFiles
@@ -108,10 +116,32 @@ import CryptoKit
         }
         precondition(results[old]?.bpm == 124 && results[old]?.camelot == "8A")
         precondition(results[old]?.cueAnalysis == nil, "old detector cues must not be reused")
+        let exports = await DJClosedAnalysis.lookupForExport(tracks + [uncached, noDuration, noCues],
+                                                               cues: reloadedCues, metadataDirectory: metadataDir)
+        for track in [valid, uncertain, uncached, old, stale, noCues] {
+            precondition(exports[track]?.duration == 120, "missing verified duration: \(track.lastPathComponent)")
+        }
+        precondition(exports[valid]?.cues == marker.cues)
+        precondition(exports[uncertain]?.cues == marker.cues)
+        precondition(exports[uncached]?.cues == combined.cues)
+        precondition(exports[old]?.cues == [manual])
+        precondition(exports[stale]?.cues.isEmpty == true)
+        precondition(exports[noCues]?.cues.isEmpty == true)
+        for excluded in [missing, unsupported, noDuration] {
+            precondition(exports[excluded] == nil)
+        }
+        let report = try DJRekordboxPlan.make(name: "Closed fixture",
+                                             urls: [valid, uncertain, uncached, old, stale, noCues, noDuration],
+                                             metadata: [:], open: [:], closed: exports)
+        precondition(report.marks == 5)
+        precondition(Set(report.withoutCues) == Set([stale, noCues, noDuration].map(\.standardizedFileURL)))
+        let xml = String(decoding: report.data, as: UTF8.self)
+        precondition(xml.components(separatedBy: "Name=\"Outro\" Type=\"0\" Start=\"60.000\"").count == 4)
+        precondition(xml.components(separatedBy: "Name=\"Manual original\" Type=\"0\" Start=\"12.000\"").count == 3)
         try await Task.sleep(for: .milliseconds(100))
         let after = try persistedFiles.map { try Snapshot($0) }
         precondition(after == before, "lookup modified persistent cache")
-        print("PASS: closed-file cache identity, key confidence, cue versions and read-only lookup")
+        print("PASS: closed-file cache identity, key confidence, cue versions, export marks and read-only lookup")
     }
 
     static func pathDigest(_ url: URL) -> String {
@@ -133,5 +163,6 @@ SWIFT
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
     "$temp/Dependencies.swift" "$temp/KeyTypes.swift" "$repo/Mocawave/AudioCache.swift" \
     "$repo/Mocawave/Cues.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJClosedAnalysis.swift" \
+    "$repo/Mocawave/DJRekordboxPlan.swift" "$repo/Mocawave/DJRekordboxXML.swift" \
     "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"

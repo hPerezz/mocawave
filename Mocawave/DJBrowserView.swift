@@ -892,12 +892,9 @@ private struct DJRekordboxPreviewButton: View {
                   playlist.contains(url) else { continue }
             open[url] = DJRekordboxPlan.Source(duration: vm.duration, cues: vm.cues)
         }
-        let cached = await DJClosedAnalysis.lookup(urls.filter { open[$0] == nil },
-                                                  metadataDirectory: metadataDirectory)
+        let closed = await DJClosedAnalysis.lookupForExport(urls.filter { open[$0] == nil },
+                                                            metadataDirectory: metadataDirectory)
         guard !Task.isCancelled, showing else { return }
-        let closed = cached.mapValues {
-            DJRekordboxPlan.Source(duration: $0.duration, cues: $0.cueAnalysis?.cues ?? [])
-        }
         let name = folder.lastPathComponent
         let urls = urls
         let metadata = metadata
