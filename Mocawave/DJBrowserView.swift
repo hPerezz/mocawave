@@ -13,6 +13,14 @@ final class DJBrowserSession: ObservableObject {
     }
 
     let folderStore = DJFolderStore()
+    let fileStore = DJFolderStore(storageKey: "DJFileStore.bookmarks.v1", directories: false)
+    let playlistStore = DJFolderStore(storageKey: "DJPlaylistStore.bookmarks.v1", directories: false)
+    private var explicitPlaylists = Set<URL>()
+    private var discoveredPlaylists: [URL: Set<URL>] = [:]
+    private var reorderedPlaylists: [URL: [URL]] = [:]
+    @Published private(set) var playlistURLs = Set<URL>()
+    @Published var importFeedback: String?
+    @Published var importsInProgress = 0
     let playlistOrder = DJPlaylistOrder()
     let queue = DJAnalysisQueue()
     let waveformQueue = DJWaveformQueue()
@@ -30,21 +38,95 @@ final class DJBrowserSession: ObservableObject {
         guard !restored else { return [] }
         restored = true
         let urls = folderStore.restore()
+        importedURLs.formUnion(fileStore.restore().map(\.standardizedFileURL))
+        explicitPlaylists = Set(playlistStore.restore().map(\.standardizedFileURL))
+        refreshPlaylists()
+        rebuildCollection()
+        queue.enqueue(Array(importedURLs))
         objectWillChange.send()
         return urls
     }
 
     private var openURLs = Set<URL>()
+    private var importedURLs = Set<URL>()
+
+    func importFile(_ original: URL) throws -> Bool {
+        let url = original.standardizedFileURL
+        try fileStore.remember(original)
+        let inserted = importedURLs.insert(url).inserted
+        return inserted && !allTracks.contains(url)
+    }
+
+    func finishFileBatch() {
+        rebuildCollection()
+        queue.enqueue(Array(importedURLs))
+    }
+    func importPlaylist(_ original: URL) throws -> Bool {
+        try playlistStore.remember(original)
+        let url = original.standardizedFileURL
+        let inserted = !playlistURLs.contains(url)
+        explicitPlaylists.insert(url)
+        return inserted
+    }
+
+    func finishScan(folder: URL, tracks: [URL], playlists: [URL]) {
+        folders[folder] = tracks
+        discoveredPlaylists[folder] = Set(playlists)
+        scanning.remove(folder)
+        queue.enqueue(tracks)
+        refreshPlaylists()
+    }
+
+    func refreshPlaylists() {
+        let current = explicitPlaylists.union(discoveredPlaylists.values.flatMap { $0 })
+        let previous = playlistURLs
+        for removed in previous.subtracting(current) {
+            folders.removeValue(forKey: removed)
+            reorderedPlaylists.removeValue(forKey: removed)
+        }
+        playlistURLs = current
+        let allowed = Set(allTracks)
+        for playlist in current {
+            let tracks = (try? DJPlaylistFile.read(playlist, allowed: allowed)) ?? []
+            if let order = reorderedPlaylists[playlist] {
+                let available = Set(tracks)
+                let retained = order.filter { available.contains($0) }
+                let retainedSet = Set(retained)
+                folders[playlist] = retained + tracks.filter { !retainedSet.contains($0) }
+            } else {
+                folders[playlist] = tracks
+            }
+        }
+    }
+
+    func moveTrack(folder: URL, source: URL, target: URL, after: Bool) -> Bool {
+        guard var current = folders[folder], source != target,
+              current.contains(source), current.contains(target) else { return false }
+        if playlistURLs.contains(folder) {
+            current.removeAll { $0 == source }
+            guard let targetIndex = current.firstIndex(of: target) else { return false }
+            current.insert(source, at: targetIndex + (after ? 1 : 0))
+            reorderedPlaylists[folder] = current
+            folders[folder] = current
+        } else {
+            folders[folder] = playlistOrder.move(folder: folder, tracks: current,
+                                                  source: source, target: target, after: after)
+        }
+        return true
+    }
+
     @Published private(set) var allTracks: [URL] = []
 
     func updateOpenTracks(_ urls: [URL]) {
+        let changed = openURLs != Set(urls)
         openURLs = Set(urls)
         rebuildCollection()
+        if changed && !playlistURLs.isEmpty { refreshPlaylists() }
         queue.enqueue(urls)
     }
 
     private func rebuildCollection() {
-        allTracks = openURLs.union(folders.values.flatMap { $0 }).sorted {
+        allTracks = openURLs.union(importedURLs).union(folders.filter { !playlistURLs.contains($0.key) }.values.flatMap { $0 }).sorted {
             $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
         }
     }
@@ -73,6 +155,17 @@ struct DJBrowserView: View {
         return folder
     }
 
+    private var libraryTitle: String {
+        switch session.source {
+        case .all: return "Library"
+        case .opened: return "Open tracks"
+        case .pending: return "Metadata queue"
+        case .folder(let url):
+            return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
+                ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        }
+    }
+
     private var openTracks: [URL] {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
     }
@@ -92,48 +185,46 @@ struct DJBrowserView: View {
         HStack(spacing: 0) {
             if session.sidebarVisible {
                 sidebar
+                    .padding(.top, 26)
                     .frame(width: 224)
                     .background(.regularMaterial)
                 Divider()
             }
             VStack(spacing: 0) {
-                HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    session.sidebarVisible.toggle()
-                                }
-                            } label: {
-                                Image(systemName: "sidebar.left")
-                                    .font(.system(size: 15, weight: .medium))
-                            }
-                            .buttonStyle(.plain)
-                            .help(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
-                            Text("Library")
-                                .font(.system(size: 26, weight: .semibold))
+                HStack(spacing: 12) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { session.sidebarVisible.toggle() }
+                    } label: {
+                        Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium))
+                            .frame(width: 24, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+                    Text(libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    if !session.sidebarVisible {
+                        if session.importsInProgress > 0 {
+                            ProgressView().controlSize(.small)
+                        } else if let feedback = session.importFeedback {
+                            Text(feedback).font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }
-                        HStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundColor(.secondary)
-                            TextField("Search tracks", text: $session.query)
-                                .textFieldStyle(.plain)
-                            if !session.query.isEmpty {
-                                Button { session.query = "" } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(9)
-                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-                        .frame(maxWidth: 320)
                     }
                     Spacer()
-                    DJBrowserPlayer(vm: store.selected.viewModel, waveformQueue: session.waveformQueue, onAnalyze: onAnalyze)
-                        .frame(width: 280)
+                    HStack(spacing: 7) {
+                        Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                        TextField("Search tracks", text: $session.query).textFieldStyle(.plain)
+                        if !session.query.isEmpty {
+                            Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 10).frame(maxWidth: 264, minHeight: 28)
+                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
                 }
-                .padding(20)
+                .padding(.leading, session.sidebarVisible ? 16 : 86)
+                .padding(.trailing, 18).padding(.vertical, 9)
+                .background(WindowDragArea())
+                Divider()
+                DJBrowserPlayer(vm: store.selected.viewModel, onAnalyze: onAnalyze)
                 Divider()
                 trackList
             }
@@ -177,13 +268,13 @@ struct DJBrowserView: View {
             }
 
             HStack {
-                Text("Folders")
+                Text("Folders & playlists")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(.secondary)
                 Spacer()
-                Button(action: pickFolders) { Image(systemName: "plus") }
+                Button(action: pickFilesAndFolders) { Image(systemName: "plus") }
                     .buttonStyle(.plain)
-                    .help("Add folders")
+                    .help("Add audio files, folders or playlists")
             }
             .padding(.horizontal, 10)
             .padding(.top, 16)
@@ -193,8 +284,18 @@ struct DJBrowserView: View {
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 10)
             }
+            if session.fileStore.unavailableCount > 0 {
+                Text("Some saved tracks are unavailable. Reconnect them or add them again.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
+            if session.playlistStore.unavailableCount > 0 {
+                Text("Some saved playlists are unavailable.")
+                    .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
+            }
             if session.bookmarkError {
-                Text("A folder could not be saved for the next session.")
+                Text("Some items could not be saved for the next session.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 10)
@@ -202,20 +303,31 @@ struct DJBrowserView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(session.folders.keys.sorted { $0.path < $1.path }, id: \.self) { folder in
-                        sourceRow(folder.lastPathComponent, icon: "folder", count: session.folders[folder]?.count ?? 0,
+                        sourceRow(session.playlistURLs.contains(folder) ? folder.deletingPathExtension().lastPathComponent : folder.lastPathComponent,
+                                  icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                                   source: .folder(folder))
                             .help(folder.path)
                     }
                 }
             }
             Spacer(minLength: 8)
-            Button(action: pickFolders) {
+            if session.importsInProgress > 0 {
+                ProgressView("Importing…").controlSize(.small)
+            }
+            if let feedback = session.importFeedback {
+                Text(feedback)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("libraryImportFeedback")
+            }
+            Button(action: pickFilesAndFolders) {
                 VStack(spacing: 8) {
                     Image(systemName: "folder.badge.plus")
                         .font(.title2)
-                    Text("Drop folders here")
+                    Text("Drop tracks, folders or playlists")
                         .font(.callout.weight(.medium))
-                    Text("or browse for folders")
+                    Text("or browse for files and folders")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -260,7 +372,7 @@ struct DJBrowserView: View {
 
     private var trackList: some View {
         GeometryReader { geometry in
-            trackList(showWaveform: geometry.size.width >= (reorderFolder == nil ? 720 : 748))
+            trackList(showWaveform: geometry.size.width >= (reorderFolder == nil ? 660 : 700))
         }
     }
 
@@ -306,7 +418,7 @@ struct DJBrowserView: View {
                         .foregroundColor(.secondary)
                     Text("No tracks")
                         .font(.headline)
-                    Text(session.source == .pending ? "No tracks waiting for metadata." : "Add a folder or open an audio file to get started.")
+                    Text(session.source == .pending ? "No tracks waiting for metadata." : "Drop the folder containing your audio files to load tracks.")
                         .foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -425,10 +537,8 @@ struct DJBrowserView: View {
             .onDrop(of: [PlaylistRowDrop.type], delegate: PlaylistRowDrop(
                 target: url, dragged: $draggedTrack, insertion: $insertion,
                 move: { source, after in
-                    guard reorderFolder == folder, let current = session.folders[folder] else { return false }
-                    session.folders[folder] = session.playlistOrder.move(folder: folder, tracks: current,
-                                                                        source: source, target: url, after: after)
-                    return true
+                    guard reorderFolder == folder else { return false }
+                    return session.moveTrack(folder: folder, source: source, target: url, after: after)
                 }))
         } else {
             row(url, showWaveform: showWaveform, grip: nil)
@@ -442,8 +552,14 @@ struct DJBrowserView: View {
             metadata: session.queue.results[url],
             waveformQueue: session.waveformQueue, showWaveform: showWaveform,
             query: session.query, selected: session.selection == url, grip: grip)
-            .onTapGesture(count: 2) { open(url) }
-            .onTapGesture { session.selection = url }
+            .onTapGesture(count: 2) {
+                session.selection = url
+                let tab = store.open(url)
+                if tab.viewModel.duration > 0 && !tab.viewModel.isPlaying && !tab.viewModel.isPreparingAudio {
+                    tab.viewModel.togglePlay()
+                }
+            }
+            .simultaneousGesture(TapGesture().onEnded { session.selection = url })
             .contextMenu { Button("Open in Analyze") { open(url) } }
     }
 
@@ -458,27 +574,79 @@ struct DJBrowserView: View {
         onAnalyze()
     }
 
-    private func pickFolders() {
+    private func pickFilesAndFolders() {
         let panel = NSOpenPanel()
-        panel.canChooseFiles = false
+        panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = DJLibraryImport.audioExtensions.union(DJLibraryImport.playlistExtensions).compactMap { UTType(filenameExtension: $0) }
         if panel.runModal() == .OK {
-            addFolders(panel.urls)
+            importItems(panel.urls.map(Optional.some))
         }
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        for provider in providers {
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                guard let url = (item as? Data).flatMap({ URL(dataRepresentation: $0, relativeTo: nil) }) ?? (item as? URL)
-                else { return }
-                DispatchQueue.main.async {
-                    addFolders([url])
+        guard !providers.isEmpty else { return false }
+        session.importsInProgress += 1
+        session.source = .all
+        session.query = ""
+        DJLibraryImport.collect(providers) { urls in
+            importItems(urls)
+            session.importsInProgress -= 1
+        }
+        return true
+    }
+
+    private func importItems(_ items: [URL?]) {
+        session.source = .all
+        session.query = ""
+        session.selection = nil
+        var addedFiles = 0
+        var addedFolders = 0
+        var addedPlaylists = 0
+        var duplicates = 0
+        var failed = 0
+        for item in items {
+            guard let original = item else { failed += 1; continue }
+            switch DJLibraryImport.kind(of: original) {
+            case .folder:
+                let url = original.standardizedFileURL
+                let existed = session.folders[url] != nil
+                do {
+                    try session.folderStore.remember(original)
+                    addFolders([url], remember: false)
+                    if existed { duplicates += 1 } else { addedFolders += 1 }
+                } catch {
+                    session.bookmarkError = true
+                    failed += 1
                 }
+            case .audio:
+                do {
+                    if try session.importFile(original) { addedFiles += 1 } else { duplicates += 1 }
+                } catch {
+                    session.bookmarkError = true
+                    failed += 1
+                }
+            case .playlist:
+                do {
+                    if try session.importPlaylist(original) { addedPlaylists += 1 } else { duplicates += 1 }
+                } catch {
+                    session.bookmarkError = true
+                    failed += 1
+                }
+            case .unsupported:
+                failed += 1
             }
         }
-        return !providers.isEmpty
+        session.finishFileBatch()
+        session.refreshPlaylists()
+        var feedback: [String] = []
+        if addedFiles > 0 { feedback.append("\(addedFiles) tracks added") }
+        if addedFolders > 0 { feedback.append("\(addedFolders) folders added") }
+        if addedPlaylists > 0 { feedback.append("\(addedPlaylists) playlists added") }
+        if duplicates > 0 { feedback.append("\(duplicates) already added") }
+        if failed > 0 { feedback.append("\(failed) could not be imported") }
+        session.importFeedback = feedback.isEmpty ? nil : feedback.joined(separator: " · ")
     }
 
     private func addFolders(_ urls: [URL], remember: Bool = true) {
@@ -496,17 +664,26 @@ struct DJBrowserView: View {
             if session.folders[url] == nil { session.folders[url] = [] }
             session.scanning.insert(url)
             Task {
-                let results = await Task.detached(priority: .utility) { Self.audioFiles(in: url) }.value
-                let ordered = session.playlistOrder.restore(folder: url, scanned: results)
-                session.folders[url] = ordered
-                session.queue.enqueue(ordered)
-                session.scanning.remove(url)
+                let results = await Task.detached(priority: .utility) { Self.scanFiles(in: url) }.value
+                let ordered = session.playlistOrder.restore(folder: url, scanned: results.tracks)
+                session.finishScan(folder: url, tracks: ordered, playlists: results.playlists)
             }
         }
     }
 
+    nonisolated private static func scanFiles(in root: URL) -> (tracks: [URL], playlists: [URL]) {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
+        let playlists = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys,
+                                                                      options: [.skipsHiddenFiles])) ?? []).filter { url in
+            guard DJLibraryImport.playlistExtensions.contains(url.pathExtension.lowercased()),
+                  let values = try? url.resourceValues(forKeys: Set(keys)) else { return false }
+            return values.isRegularFile == true && values.isSymbolicLink == false
+        }.map(\.standardizedFileURL)
+        return (audioFiles(in: root), playlists)
+    }
+
     nonisolated private static func audioFiles(in root: URL) -> [URL] {
-        let supported = Set(["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"])
+        let supported = DJLibraryImport.audioExtensions
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants])
@@ -627,8 +804,7 @@ private struct DJBrowserTrackCells: View {
                         .onDrag(grip)
                 }
                 HStack(spacing: 9) {
-                    Image(systemName: "waveform")
-                        .foregroundColor(.secondary)
+                    DJAlbumCover(url: url, size: 28)
                     Text(title).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -644,7 +820,7 @@ private struct DJBrowserTrackCells: View {
             }
             .font(.system(size: 12))
             .padding(.horizontal, 18)
-            .frame(height: 35)
+            .frame(height: 40)
             .background(selected ? Color.accentColor.opacity(0.19) : .clear)
             .overlay(alignment: .bottom) { Divider().opacity(0.45) }
             .contentShape(Rectangle())
@@ -655,48 +831,64 @@ private struct DJBrowserTrackCells: View {
 
 private struct DJBrowserPlayer: View {
     @ObservedObject var vm: AudioPlayerViewModel
-    let waveformQueue: DJWaveformQueue
     let onAnalyze: () -> Void
 
+    private var sections: [WaveformSection] {
+        guard vm.duration > 0 else { return [] }
+        return vm.cues.filter { $0.kind != .cue }.sorted { $0.time < $1.time }
+            .map { WaveformSection(start: $0.time / vm.duration, color: $0.kind.color, label: $0.kind.letter) }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
-                Image(systemName: "waveform")
-                    .font(.title3)
-                    .frame(width: 32, height: 32)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(vm.embeddedTitle ?? vm.loadedURL?.deletingPathExtension().lastPathComponent ?? "No track loaded")
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
-                    if let artist = vm.embeddedArtist {
-                        Text(artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
+        VStack(spacing: 12) {
+            if let url = vm.loadedURL {
+                HStack(spacing: 12) {
+                    DJAlbumCover(url: url, size: 46)
+                    Button(action: vm.togglePlay) {
+                        Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.black).frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white))
                     }
+                    .buttonStyle(.plain)
+                    .disabled(vm.duration <= 0)
+                    .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(vm.embeddedTitle ?? url.deletingPathExtension().lastPathComponent)
+                            .font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                        if let artist = vm.embeddedArtist {
+                            Text(artist).foregroundColor(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    HStack(spacing: 5) {
+                        Text(vm.formattedCurrentTime)
+                        Text("/ " + vm.formattedDuration).foregroundColor(.secondary)
+                    }
+                    .font(.system(size: 12, weight: .medium, design: .monospaced)).fixedSize()
+                    Button(action: onAnalyze) {
+                        HStack(spacing: 6) {
+                            Text("Analyze").fontWeight(.medium)
+                            Image(systemName: "arrow.up.right")
+                        }
+                        .padding(.horizontal, 11).frame(height: 28)
+                        .background(Color.primary.opacity(0.09), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
-                Spacer(minLength: 0)
-                Button(action: vm.togglePlay) {
-                    Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(width: 20)
-                }
-                .disabled(vm.loadedURL == nil)
-                .help(vm.isPlaying ? "Pause" : "Play")
-                Button(action: onAnalyze) { Image(systemName: "arrow.up.right") }
-                    .disabled(vm.loadedURL == nil)
-                    .help("Analyze track")
-            }
-            if let url = vm.loadedURL?.standardizedFileURL {
-                DJWaveformThumbnail(queue: waveformQueue, url: url, progress: vm.progress)
-                    .frame(height: 22)
-                    .id(url)
+                WaveformView(samples: vm.waveformSamples.isEmpty ? vm.waveformPreviewSamples : vm.waveformSamples,
+                             progress: vm.progress, onSeek: { vm.seekToFraction($0) }, sections: sections)
+                    .frame(maxWidth: .infinity).frame(height: 58)
             } else {
-                ProgressView(value: 0.0)
-                    .progressViewStyle(.linear)
-                    .frame(height: 4)
+                HStack {
+                    Text("Double-click a track to play").foregroundColor(.secondary)
+                    Spacer()
+                    Button("Back to player", action: onAnalyze).buttonStyle(.plain)
+                }
             }
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        .padding(.horizontal, 18).padding(.vertical, 13)
+        .background(Color.primary.opacity(0.025))
     }
 }
 

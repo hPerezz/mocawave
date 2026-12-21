@@ -1,0 +1,60 @@
+import Foundation
+
+/// Reads the local paths in a UTF-8 M3U/M3U8 playlist, in their listed order.
+nonisolated enum DJPlaylistFile {
+    enum ReadError: Error {
+        case unsupportedURL
+        case inputTooLarge
+        case invalidUTF8
+    }
+
+    private static let maximumBytes = 4 * 1024 * 1024
+    private static let audioExtensions: Set<String> = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
+
+    static func read(_ url: URL, allowed: Set<URL>) throws -> [URL] {
+        guard url.isFileURL else { throw ReadError.unsupportedURL }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: maximumBytes + 1) ?? Data()
+        guard data.count <= maximumBytes else { throw ReadError.inputTooLarge }
+        guard var contents = String(data: data, encoding: .utf8) else { throw ReadError.invalidUTF8 }
+        if contents.first == "\u{FEFF}" { contents.removeFirst() }
+
+        var allowedByPath: [String: URL] = [:]
+        for track in allowed.sorted(by: { $0.absoluteString < $1.absoluteString }) {
+            guard track.isFileURL, audioExtensions.contains(track.pathExtension.lowercased()) else { continue }
+            allowedByPath[track.standardizedFileURL.path] = track
+        }
+        let parent = url.deletingLastPathComponent()
+        var result: [URL] = []
+        var seen = Set<String>()
+        for line in contents.split(whereSeparator: \.isNewline) {
+            let entry = line.trimmingCharacters(in: .whitespaces)
+            guard !entry.isEmpty, !entry.hasPrefix("#"), !entry.contains("\0"),
+                  let track = candidate(entry, parent: parent) else { continue }
+            let path = track.standardizedFileURL.path
+            if let known = allowedByPath[path], seen.insert(path).inserted {
+                result.append(known)
+            }
+        }
+        return result
+    }
+
+    private static func candidate(_ entry: String, parent: URL) -> URL? {
+        let track: URL
+        if entry.lowercased().hasPrefix("file:") {
+            guard let url = URL(string: entry), url.isFileURL,
+                  url.host == nil || url.host == "" || url.host?.lowercased() == "localhost",
+                  url.path.hasPrefix("/"), url.query == nil, url.fragment == nil else { return nil }
+            track = url
+        } else {
+            guard !entry.hasPrefix("//"), !entry.hasPrefix("\\"),
+                  !entry.split(separator: "/").contains(".."),
+                  URLComponents(string: entry)?.scheme == nil else { return nil }
+            track = entry.hasPrefix("/") ? URL(fileURLWithPath: entry)
+                : parent.appendingPathComponent(entry)
+        }
+        guard !track.path.split(separator: "/").contains("..") else { return nil }
+        return track
+    }
+}

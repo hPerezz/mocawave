@@ -90,7 +90,7 @@ struct BrowserSmoke {
 SWIFT
 } > "$scratch/BrowserSmoke.swift"
 
-swiftc -swift-version 6 \
+swiftc -swift-version 6 "$repo/Mocawave/DJFolderStore.swift" \
     "$repo/Mocawave/DJPlaylistOrder.swift" \
     "$repo/Mocawave/DJAnalysisQueue.swift" \
     "$scratch/BrowserSmoke.swift" -o "$scratch/browser-smoke"

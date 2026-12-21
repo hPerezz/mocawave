@@ -1369,15 +1369,15 @@ struct ContentView: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let tight = width < 1040
-            let leading: CGFloat = showTabs ? 24 : 84
+            let leading: CGFloat = showTabs ? 24 : 10
             HStack(spacing: 0) {
                 if !showTabs {
                     DJBrowserToggle(store: tabStore)
-                        .padding(.trailing, 4)
+                        .frame(width: 74, alignment: .leading)
                 }
                 playbackButton
                 trackButton
-                    .frame(width: max(116, width * 0.34 - leading - (showTabs ? 80 : 110)))
+                    .frame(width: max(116, width * 0.34 - (showTabs ? 104 : 164)))
                     .padding(.leading, tight ? 14 : 20)
                 if viewModel.loadedURL == nil && !viewModel.isPreparingAudio {
                     Spacer(minLength: 6)

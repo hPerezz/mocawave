@@ -244,7 +244,6 @@ struct MocawaveRootView: View {
         ZStack(alignment: .bottomLeading) {
             if store.showingDJBrowser {
                 VStack(spacing: 0) {
-                    TabStrip(store: store, showsBrowserToggle: true)
                     DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

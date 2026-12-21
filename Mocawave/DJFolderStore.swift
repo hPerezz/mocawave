@@ -1,6 +1,7 @@
 import Foundation
+import UniformTypeIdentifiers
 
-/// Owns the read-only security scopes for the lifetime of the DJ browser.
+/// Owns the read-only security scopes for saved folders or audio files.
 @MainActor
 final class DJFolderStore {
     private struct Record: Codable {
@@ -12,20 +13,22 @@ final class DJFolderStore {
         case inaccessible
 
         var errorDescription: String? {
-            "The folder could not be accessed. Select it again to renew access."
+            "This item could not be accessed. Select it again to renew access."
         }
     }
 
     private let defaults: UserDefaults
     private let storageKey: String
+    private let directories: Bool
     private var records: [Record]
     private var active: [URL] = []
 
     private(set) var unavailableCount = 0
 
-    init(defaults: UserDefaults = .standard, storageKey: String = "DJFolderStore.bookmarks.v1") {
+    init(defaults: UserDefaults = .standard, storageKey: String = "DJFolderStore.bookmarks.v1", directories: Bool = true) {
         self.defaults = defaults
         self.storageKey = storageKey
+        self.directories = directories
         records = defaults.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode([Record].self, from: $0) } ?? []
     }
@@ -56,7 +59,7 @@ final class DJFolderStore {
                     throw FolderError.inaccessible
                 }
 
-                guard isAccessibleDirectory(url) else {
+                guard isAccessibleResource(url) else {
                     url.stopAccessingSecurityScopedResource()
                     throw FolderError.inaccessible
                 }
@@ -101,7 +104,7 @@ final class DJFolderStore {
                 url.stopAccessingSecurityScopedResource()
             }
         }
-        guard isAccessibleDirectory(url) else {
+        guard isAccessibleResource(url) else {
             throw FolderError.inaccessible
         }
         let bookmark = try makeBookmark(url)
@@ -123,8 +126,9 @@ final class DJFolderStore {
         url.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    private func isAccessibleDirectory(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    private func isAccessibleResource(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else { return false }
+        return (directories ? values.isDirectory == true : values.isRegularFile == true)
             && FileManager.default.isReadableFile(atPath: url.path)
     }
 
@@ -139,6 +143,60 @@ final class DJFolderStore {
     private func save() {
         if let data = try? JSONEncoder().encode(records) {
             defaults.set(data, forKey: storageKey)
+        }
+    }
+}
+
+
+nonisolated enum DJLibraryImport {
+    static let playlistExtensions: Set<String> = ["m3u", "m3u8"]
+    static let audioExtensions: Set<String> = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
+
+    enum Kind {
+        case folder, audio, playlist, unsupported
+    }
+
+    static func kind(of url: URL) -> Kind {
+        guard url.isFileURL else { return .unsupported }
+        let started = url.startAccessingSecurityScopedResource()
+        defer { if started { url.stopAccessingSecurityScopedResource() } }
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]),
+              FileManager.default.isReadableFile(atPath: url.path) else { return .unsupported }
+        if values.isDirectory == true { return .folder }
+        if values.isRegularFile == true && audioExtensions.contains(url.pathExtension.lowercased()) { return .audio }
+        if values.isRegularFile == true && playlistExtensions.contains(url.pathExtension.lowercased()) { return .playlist }
+        return .unsupported
+    }
+
+    static func fileURL(from item: NSSecureCoding?) -> URL? {
+        let url: URL?
+        switch item {
+        case let value as URL: url = value
+        case let value as Data: url = URL(dataRepresentation: value, relativeTo: nil)
+        case let value as String:
+            url = value.hasPrefix("/") ? URL(fileURLWithPath: value) : URL(string: value)
+        default: url = nil
+        }
+        guard let url, url.isFileURL else { return nil }
+        return url
+    }
+
+    @MainActor static func collect(_ providers: [NSItemProvider], completion: @escaping @MainActor ([URL?]) -> Void) {
+        let group = DispatchGroup()
+        var urls = Array<URL?>(repeating: nil, count: providers.count)
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            // Initiate every load before returning from the drop callback.
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let url = fileURL(from: item)
+                DispatchQueue.main.async {
+                    urls[index] = url
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) {
+            completion(urls)
         }
     }
 }
