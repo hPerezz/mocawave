@@ -8,10 +8,48 @@ final class DJBrowserSession: ObservableObject {
     enum Source: Equatable {
         case all
         case opened
+        case pending
         case folder(URL)
     }
 
-    @Published var folders: [URL: [URL]] = [:]
+    let folderStore = DJFolderStore()
+    let queue = DJAnalysisQueue()
+    private var queueObservation: AnyCancellable?
+    private var restored = false
+    @Published var bookmarkError = false
+
+    init() {
+        queueObservation = queue.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+
+    func restoreFolders() -> [URL] {
+        guard !restored else { return [] }
+        restored = true
+        let urls = folderStore.restore()
+        objectWillChange.send()
+        return urls
+    }
+
+    private var openURLs = Set<URL>()
+    @Published private(set) var allTracks: [URL] = []
+
+    func updateOpenTracks(_ urls: [URL]) {
+        openURLs = Set(urls)
+        rebuildCollection()
+        queue.enqueue(urls)
+    }
+
+    private func rebuildCollection() {
+        allTracks = openURLs.union(folders.values.flatMap { $0 }).sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
+    }
+
+    @Published var folders: [URL: [URL]] = [:] {
+        didSet { rebuildCollection() }
+    }
     @Published var scanning: Set<URL> = []
     @Published var source: Source = .all
     @Published var query = ""
@@ -29,16 +67,13 @@ struct DJBrowserView: View {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
     }
 
-    private var allTracks: Set<URL> {
-        Set(openTracks + session.folders.values.flatMap { $0 })
-    }
-
     private var tracks: [URL] {
         let urls: Set<URL>
         switch session.source {
-        case .all: urls = allTracks
+        case .all: return session.allTracks
         case .opened: urls = Set(openTracks)
-        case .folder(let url): urls = Set(session.folders[url] ?? [])
+        case .pending: return session.queue.pending
+        case .folder(let url): return session.folders[url] ?? []
         }
         return urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
@@ -95,6 +130,13 @@ struct DJBrowserView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(.thinMaterial)
+        .onAppear {
+            addFolders(session.restoreFolders(), remember: false)
+            session.updateOpenTracks(openTracks)
+        }
+        .onChange(of: openTracks) { urls in
+            session.updateOpenTracks(urls)
+        }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
         .overlay {
             if dropTargeted {
@@ -112,8 +154,15 @@ struct DJBrowserView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 10)
-            sourceRow("All tracks", icon: "music.note.list", count: allTracks.count, source: .all)
+            sourceRow("All tracks", icon: "music.note.list", count: session.allTracks.count, source: .all)
             sourceRow("Open tracks", icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened)
+            sourceRow("Metadata queue", icon: "list.bullet", count: session.queue.pending.count, source: .pending)
+            if !session.queue.failed.isEmpty {
+                Text("\(session.queue.failed.count) tracks could not be read")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
 
             HStack {
                 Text("Folders")
@@ -126,6 +175,18 @@ struct DJBrowserView: View {
             }
             .padding(.horizontal, 10)
             .padding(.top, 16)
+            if session.folderStore.unavailableCount > 0 {
+                Text("Some saved folders are unavailable. Reconnect them or add them again.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
+            if session.bookmarkError {
+                Text("A folder could not be saved for the next session.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(session.folders.keys.sorted { $0.path < $1.path }, id: \.self) { folder in
@@ -190,6 +251,7 @@ struct DJBrowserView: View {
             HStack(spacing: 12) {
                 Text("Track").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Artist").frame(width: 140, alignment: .leading)
+                Text("Time").frame(width: 58, alignment: .trailing)
                 Text("BPM").frame(width: 62, alignment: .trailing)
                 Text("Key").frame(width: 72, alignment: .trailing)
             }
@@ -206,7 +268,7 @@ struct DJBrowserView: View {
                         .foregroundColor(.secondary)
                     Text("No tracks")
                         .font(.headline)
-                    Text("Add a folder or open an audio file to get started.")
+                    Text(session.source == .pending ? "No tracks waiting for metadata." : "Add a folder or open an audio file to get started.")
                         .foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -217,6 +279,7 @@ struct DJBrowserView: View {
                             DJBrowserTrackRow(
                                 url: url,
                                 vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
+                                metadata: session.queue.results[url],
                                 query: session.query, selected: session.selection == url)
                                 .onTapGesture(count: 2) { open(url) }
                                 .onTapGesture { session.selection = url }
@@ -258,16 +321,24 @@ struct DJBrowserView: View {
         return !providers.isEmpty
     }
 
-    private func addFolders(_ urls: [URL]) {
+    private func addFolders(_ urls: [URL], remember: Bool = true) {
         for original in urls {
             let url = original.standardizedFileURL
-            guard !session.scanning.contains(url),
-                  (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            guard !session.scanning.contains(url) else { continue }
+            if remember {
+                guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+                do {
+                    try session.folderStore.remember(original)
+                } catch {
+                    session.bookmarkError = true
+                }
+            }
             if session.folders[url] == nil { session.folders[url] = [] }
             session.scanning.insert(url)
             Task {
                 let results = await Task.detached(priority: .utility) { Self.audioFiles(in: url) }.value
                 session.folders[url] = results
+                session.queue.enqueue(results)
                 session.scanning.remove(url)
             }
         }
@@ -279,26 +350,27 @@ struct DJBrowserView: View {
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants])
         else { return [] }
-        return files.compactMap { item in
+        return files.compactMap { item -> URL? in
             guard let url = item as? URL, supported.contains(url.pathExtension.lowercased()),
                   (try? url.resourceValues(forKeys: Set(keys)).isRegularFile) == true else { return nil }
             return url.standardizedFileURL
-        }
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 }
 
 private struct DJBrowserTrackRow: View {
     let url: URL
     let vm: AudioPlayerViewModel?
+    let metadata: DJTrackMetadata?
     let query: String
     let selected: Bool
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, query: query, selected: selected)
+            DJBrowserLoadedRow(vm: vm, url: url, metadata: metadata, query: query, selected: selected)
         } else {
-            DJBrowserTrackCells(url: url, title: url.deletingPathExtension().lastPathComponent,
-                                artist: nil, bpm: nil, key: nil, query: query, selected: selected)
+            DJBrowserTrackCells(url: url, title: metadata?.title ?? url.deletingPathExtension().lastPathComponent,
+                                artist: metadata?.artist, duration: metadata?.duration, bpm: nil, key: nil, query: query, selected: selected)
         }
     }
 }
@@ -306,12 +378,13 @@ private struct DJBrowserTrackRow: View {
 private struct DJBrowserLoadedRow: View {
     @ObservedObject var vm: AudioPlayerViewModel
     let url: URL
+    let metadata: DJTrackMetadata?
     let query: String
     let selected: Bool
 
     var body: some View {
-        DJBrowserTrackCells(url: url, title: vm.embeddedTitle ?? url.deletingPathExtension().lastPathComponent,
-                            artist: vm.embeddedArtist, bpm: vm.bpm ?? vm.analyzedBPM,
+        DJBrowserTrackCells(url: url, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
+                            artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM,
                             key: vm.analyzedKey, query: query, selected: selected)
     }
 }
@@ -320,10 +393,17 @@ private struct DJBrowserTrackCells: View {
     let url: URL
     let title: String
     let artist: String?
+    let duration: Double?
     let bpm: Int?
     let key: String?
     let query: String
     let selected: Bool
+
+    private var durationText: String {
+        guard let duration, duration.isFinite, duration >= 0, duration < Double(Int.max) else { return "—" }
+        let seconds = Int(duration)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
 
     var body: some View {
         let fields = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? ""]
@@ -336,6 +416,7 @@ private struct DJBrowserTrackCells: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(artist ?? "—").lineLimit(1).frame(width: 140, alignment: .leading)
+                Text(durationText).monospacedDigit().frame(width: 58, alignment: .trailing)
                 Text(bpm.map(String.init) ?? "—").frame(width: 62, alignment: .trailing)
                 Text(key ?? "—").lineLimit(1).frame(width: 72, alignment: .trailing)
             }
