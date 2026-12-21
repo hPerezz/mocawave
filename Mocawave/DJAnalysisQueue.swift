@@ -1,8 +1,9 @@
 import AVFoundation
 import Combine
+import CryptoKit
 import Foundation
 
-struct DJTrackMetadata: Equatable, Sendable {
+nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
     let title: String?
     let artist: String?
     let duration: Double?
@@ -14,7 +15,17 @@ final class DJAnalysisQueue: ObservableObject {
     @Published private(set) var results: [URL: DJTrackMetadata] = [:]
     @Published private(set) var failed: Set<URL> = []
 
+    private let cacheDirectory: URL
+    private let reader: @Sendable (URL) async -> DJTrackMetadata?
     private var known: Set<URL> = []
+
+    init(cacheDirectory: URL? = nil,
+         reader: @escaping @Sendable (URL) async -> DJTrackMetadata? = DJAnalysisQueue.readMetadata) {
+        self.cacheDirectory = cacheDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory,
+                                                                         in: .userDomainMask)[0]
+            .appendingPathComponent("Mocawave-1.6/DJAnalysis", isDirectory: true)
+        self.reader = reader
+    }
     private var pendingIndices: [URL: Int] = [:]
     private var work: [URL] = []
     private var nextIndex = 0
@@ -31,6 +42,7 @@ final class DJAnalysisQueue: ObservableObject {
         for (index, url) in additions.enumerated() {
             pendingIndices[url] = pending.count + index
         }
+        if !failed.isDisjoint(with: additions) { failed.subtract(additions) }
         pending.append(contentsOf: additions)
         work.append(contentsOf: additions)
         guard !running else { return }
@@ -42,14 +54,18 @@ final class DJAnalysisQueue: ObservableObject {
         while nextIndex < work.count {
             let url = work[nextIndex]
             nextIndex += 1
+            let directory = cacheDirectory
+            let read = reader
             let metadata = await Task.detached(priority: .utility) {
-                await Self.readMetadata(url)
+                await Self.cachedMetadata(url, directory: directory, reader: read)
             }.value
             if let metadata {
                 results[url] = metadata
             } else {
+                results.removeValue(forKey: url)
                 failed.insert(url)
             }
+            known.remove(url)
             removePending(url)
         }
         work.removeAll()
@@ -70,7 +86,53 @@ final class DJAnalysisQueue: ObservableObject {
         pending.removeLast()
     }
 
-    nonisolated private static func readMetadata(_ url: URL) async -> DJTrackMetadata? {
+    private nonisolated struct FileStamp: Codable, Equatable {
+        let size: Int
+        let modified: Date
+    }
+
+    private nonisolated struct CacheEntry: Codable {
+        let path: String
+        let stamp: FileStamp
+        let metadata: DJTrackMetadata
+    }
+
+    nonisolated private static func stamp(_ url: URL) -> FileStamp? {
+        let fresh = URL(fileURLWithPath: url.path)
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey,
+                                        .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let values = try? fresh.resourceValues(forKeys: keys), values.isRegularFile == true,
+              let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
+        if values.isUbiquitousItem == true,
+           values.ubiquitousItemDownloadingStatus != .current,
+           values.ubiquitousItemDownloadingStatus != .downloaded { return nil }
+        return FileStamp(size: size, modified: modified)
+    }
+
+    nonisolated private static func cachedMetadata(
+        _ url: URL, directory: URL, reader: @Sendable (URL) async -> DJTrackMetadata?
+    ) async -> DJTrackMetadata? {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let before = stamp(url) else { return nil }
+        let digest = SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let cacheFile = directory.appendingPathComponent(digest + ".json")
+        if let data = try? Data(contentsOf: cacheFile),
+           let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
+           entry.path == url.path, entry.stamp == before { return entry.metadata }
+
+        guard let metadata = await reader(url), stamp(url) == before else { return nil }
+        let entry = CacheEntry(path: url.path, stamp: before, metadata: metadata)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(entry).write(to: cacheFile, options: .atomic)
+        } catch {
+            // Analysis remains useful even if the optional cache cannot be written.
+        }
+        return metadata
+    }
+
+    nonisolated static func readMetadata(_ url: URL) async -> DJTrackMetadata? {
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }

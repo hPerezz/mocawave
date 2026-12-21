@@ -13,6 +13,7 @@ final class DJBrowserSession: ObservableObject {
     }
 
     let folderStore = DJFolderStore()
+    let playlistOrder = DJPlaylistOrder()
     let queue = DJAnalysisQueue()
     private var queueObservation: AnyCancellable?
     private var restored = false
@@ -62,6 +63,14 @@ struct DJBrowserView: View {
     @ObservedObject var session: DJBrowserSession
     let onAnalyze: () -> Void
     @State private var dropTargeted = false
+    @State private var draggedTrack: URL?
+    @State private var insertion: PlaylistInsertion?
+
+    private var reorderFolder: URL? {
+        guard session.query.isEmpty, case .folder(let folder) = session.source,
+              !session.scanning.contains(folder) else { return nil }
+        return folder
+    }
 
     private var openTracks: [URL] {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
@@ -137,6 +146,8 @@ struct DJBrowserView: View {
         .onChange(of: openTracks) { urls in
             session.updateOpenTracks(urls)
         }
+        .onChange(of: session.source) { _ in clearPlaylistDrag() }
+        .onChange(of: session.query) { _ in clearPlaylistDrag() }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
         .overlay {
             if dropTargeted {
@@ -249,6 +260,9 @@ struct DJBrowserView: View {
     private var trackList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
+                if reorderFolder != nil {
+                    Color.clear.frame(width: 16, height: 1)
+                }
                 Text("Track").frame(maxWidth: .infinity, alignment: .leading)
                 Text("Artist").frame(width: 140, alignment: .leading)
                 Text("Time").frame(width: 58, alignment: .trailing)
@@ -276,20 +290,64 @@ struct DJBrowserView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(tracks, id: \.self) { url in
-                            DJBrowserTrackRow(
-                                url: url,
-                                vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
-                                metadata: session.queue.results[url],
-                                query: session.query, selected: session.selection == url)
-                                .onTapGesture(count: 2) { open(url) }
-                                .onTapGesture { session.selection = url }
-                                .contextMenu { Button("Open in Analyze") { open(url) } }
+                            trackRow(url)
                         }
                     }
                 }
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func trackRow(_ url: URL) -> some View {
+        if let folder = reorderFolder {
+            row(url, grip: {
+                draggedTrack = url
+                insertion = nil
+                let provider = NSItemProvider()
+                provider.registerDataRepresentation(forTypeIdentifier: PlaylistRowDrop.type.identifier,
+                                                    visibility: .ownProcess) { completion in
+                    completion(Data([1]), nil)
+                    return nil
+                }
+                return provider
+            })
+            .overlay(alignment: insertion?.after == true ? .bottom : .top) {
+                if insertion?.target == url {
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(height: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [PlaylistRowDrop.type], delegate: PlaylistRowDrop(
+                target: url, dragged: $draggedTrack, insertion: $insertion,
+                move: { source, after in
+                    guard reorderFolder == folder, let current = session.folders[folder] else { return false }
+                    session.folders[folder] = session.playlistOrder.move(folder: folder, tracks: current,
+                                                                        source: source, target: url, after: after)
+                    return true
+                }))
+        } else {
+            row(url, grip: nil)
+        }
+    }
+
+    private func row(_ url: URL, grip: (() -> NSItemProvider)?) -> some View {
+        DJBrowserTrackRow(
+            url: url,
+            vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
+            metadata: session.queue.results[url],
+            query: session.query, selected: session.selection == url, grip: grip)
+            .onTapGesture(count: 2) { open(url) }
+            .onTapGesture { session.selection = url }
+            .contextMenu { Button("Open in Analyze") { open(url) } }
+    }
+
+    private func clearPlaylistDrag() {
+        draggedTrack = nil
+        insertion = nil
     }
 
     private func open(_ url: URL) {
@@ -337,8 +395,9 @@ struct DJBrowserView: View {
             session.scanning.insert(url)
             Task {
                 let results = await Task.detached(priority: .utility) { Self.audioFiles(in: url) }.value
-                session.folders[url] = results
-                session.queue.enqueue(results)
+                let ordered = session.playlistOrder.restore(folder: url, scanned: results)
+                session.folders[url] = ordered
+                session.queue.enqueue(ordered)
                 session.scanning.remove(url)
             }
         }
@@ -346,15 +405,54 @@ struct DJBrowserView: View {
 
     nonisolated private static func audioFiles(in root: URL) -> [URL] {
         let supported = Set(["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"])
-        let keys: [URLResourceKey] = [.isRegularFileKey]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants])
         else { return [] }
         return files.compactMap { item -> URL? in
             guard let url = item as? URL, supported.contains(url.pathExtension.lowercased()),
-                  (try? url.resourceValues(forKeys: Set(keys)).isRegularFile) == true else { return nil }
+                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
             return url.standardizedFileURL
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+}
+
+private struct PlaylistInsertion: Equatable {
+    let target: URL
+    let after: Bool
+}
+
+private struct PlaylistRowDrop: DropDelegate {
+    static let type = UTType(exportedAs: "com.mocawave.playlist-reorder")
+
+    let target: URL
+    @Binding var dragged: URL?
+    @Binding var insertion: PlaylistInsertion?
+    let move: (URL, Bool) -> Bool
+
+    func validateDrop(info: DropInfo) -> Bool {
+        guard let dragged else { return false }
+        return dragged != target && info.hasItemsConforming(to: [Self.type])
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard validateDrop(info: info) else { return DropProposal(operation: .cancel) }
+        insertion = PlaylistInsertion(target: target, after: info.location.y >= 17.5)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if insertion?.target == target { insertion = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer {
+            dragged = nil
+            insertion = nil
+        }
+        guard validateDrop(info: info), let dragged else { return false }
+        return move(dragged, info.location.y >= 17.5)
     }
 }
 
@@ -364,13 +462,14 @@ private struct DJBrowserTrackRow: View {
     let metadata: DJTrackMetadata?
     let query: String
     let selected: Bool
+    let grip: (() -> NSItemProvider)?
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, metadata: metadata, query: query, selected: selected)
+            DJBrowserLoadedRow(vm: vm, url: url, metadata: metadata, query: query, selected: selected, grip: grip)
         } else {
             DJBrowserTrackCells(url: url, title: metadata?.title ?? url.deletingPathExtension().lastPathComponent,
-                                artist: metadata?.artist, duration: metadata?.duration, bpm: nil, key: nil, query: query, selected: selected)
+                                artist: metadata?.artist, duration: metadata?.duration, bpm: nil, key: nil, query: query, selected: selected, grip: grip)
         }
     }
 }
@@ -381,11 +480,12 @@ private struct DJBrowserLoadedRow: View {
     let metadata: DJTrackMetadata?
     let query: String
     let selected: Bool
+    let grip: (() -> NSItemProvider)?
 
     var body: some View {
         DJBrowserTrackCells(url: url, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM,
-                            key: vm.analyzedKey, query: query, selected: selected)
+                            key: vm.analyzedKey, query: query, selected: selected, grip: grip)
     }
 }
 
@@ -398,6 +498,7 @@ private struct DJBrowserTrackCells: View {
     let key: String?
     let query: String
     let selected: Bool
+    let grip: (() -> NSItemProvider)?
 
     private var durationText: String {
         guard let duration, duration.isFinite, duration >= 0, duration < Double(Int.max) else { return "—" }
@@ -409,6 +510,14 @@ private struct DJBrowserTrackCells: View {
         let fields = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? ""]
         if query.isEmpty || fields.contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
             HStack(spacing: 12) {
+                if let grip {
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundColor(.secondary)
+                        .frame(width: 16, height: 35)
+                        .contentShape(Rectangle())
+                        .help("Drag to reorder playlist")
+                        .onDrag(grip)
+                }
                 HStack(spacing: 9) {
                     Image(systemName: "waveform")
                         .foregroundColor(.secondary)
