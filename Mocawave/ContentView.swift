@@ -1061,7 +1061,7 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
-                if showTabs { TabStrip(store: tabStore) }
+                if showTabs { TabStrip(store: tabStore, showsBrowserToggle: true) }
                 transportHeader
             }
             .frame(maxWidth: .infinity, alignment: .top)
@@ -1371,9 +1371,13 @@ struct ContentView: View {
             let tight = width < 1040
             let leading: CGFloat = showTabs ? 24 : 84
             HStack(spacing: 0) {
+                if !showTabs {
+                    DJBrowserToggle(store: tabStore)
+                        .padding(.trailing, 4)
+                }
                 playbackButton
                 trackButton
-                    .frame(width: max(116, width * 0.34 - leading - 80))
+                    .frame(width: max(116, width * 0.34 - leading - (showTabs ? 80 : 110)))
                     .padding(.leading, tight ? 14 : 20)
                 if viewModel.loadedURL == nil && !viewModel.isPreparingAudio {
                     Spacer(minLength: 6)
@@ -1911,6 +1915,8 @@ struct ContentView: View {
         // Change the frame once. Animating its origin and size separately while
         // pinning the new height causes AppKit to slide the title bar on screen.
         (window.delegate as? FixedHeightWindowDelegate)?.fixedHeight = contentHeight
+        window.contentMinSize = NSSize(width: Self.minimumWindowWidth, height: 0)
+        window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         window.minSize = NSSize(width: Self.minimumWindowWidth, height: min(window.frame.height, frameHeight))
         window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: max(window.frame.height, frameHeight))
         window.setFrame(frame, display: true, animate: false)

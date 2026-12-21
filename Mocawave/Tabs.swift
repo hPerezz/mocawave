@@ -78,6 +78,7 @@ final class TabStore: ObservableObject {
 
     @Published private(set) var tabs: [PlayerTab]
     @Published var selectedID: UUID
+    @Published var showingDJBrowser = false
     #if MOCA_LIVE_DEV
     @Published var showingAlbumDNA = false
     #endif
@@ -100,6 +101,7 @@ final class TabStore: ObservableObject {
 
     /// Opens every file in its own tab; the last one is selected (and plays).
     func open(urls: [URL]) {
+        if !urls.isEmpty { showingDJBrowser = false }
         for (i, url) in urls.enumerated() { open(url, select: i == urls.count - 1) }
     }
 
@@ -160,6 +162,7 @@ final class TabStore: ObservableObject {
     // MARK: Tabs
 
     func newTab() {
+        showingDJBrowser = false
         if let empty = tabs.first(where: \.isEmpty) {
             selectedID = empty.id
             return
@@ -234,12 +237,28 @@ final class TabStore: ObservableObject {
 
 /// The window: browser-style tab strip in the title bar, the selected tab's player below.
 struct MocawaveRootView: View {
+    @StateObject private var browserSession = DJBrowserSession()
     @ObservedObject var store: TabStore
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            ContentView(tab: store.selected)
-                .id(store.selectedID)
+            if store.showingDJBrowser {
+                VStack(spacing: 0) {
+                    TabStrip(store: store, showsBrowserToggle: true)
+                    DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .background(MocaTheme.canvas)
+                .preferredColorScheme(.dark)
+                .ignoresSafeArea()
+                .configureWindow { window in
+                    guard store.showingDJBrowser else { return }
+                    configureBrowserWindow(window)
+                }
+            } else {
+                ContentView(tab: store.selected)
+                    .id(store.selectedID)
+            }
         }
         .configureWindow { window in
             window.titleVisibility = .hidden
@@ -250,6 +269,27 @@ struct MocawaveRootView: View {
             let name = store.selected.viewModel.fileName
             (NSApp.keyWindow ?? NSApp.mainWindow)?.title = store.selected.isEmpty ? "Mocawave" : name
         }
+    }
+
+    private func configureBrowserWindow(_ window: NSWindow) {
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
+        let targetHeight = min(680, visible.height)
+        let width = window.contentRect(forFrameRect: window.frame).width
+        let frameHeight = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: targetHeight)).height
+        var frame = window.frame
+        frame.origin.y = max(visible.minY, min(frame.maxY, visible.maxY) - frameHeight)
+        frame.size.height = frameHeight
+
+        // The analysis surface owns a fixed-height window. Update its delegate before resizing;
+        // mounting ContentView again restores the selected tab's analysis height.
+        (window.delegate as? FixedHeightWindowDelegate)?.fixedHeight = targetHeight
+        window.contentMinSize = NSSize(width: window.contentMinSize.width, height: min(targetHeight, window.contentRect(forFrameRect: window.frame).height))
+        window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        window.minSize = NSSize(width: window.minSize.width, height: min(window.frame.height, frameHeight))
+        window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: max(window.frame.height, frameHeight))
+        window.setFrame(frame, display: true, animate: false)
+        window.minSize = NSSize(width: window.minSize.width, height: frameHeight)
+        window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
     }
 }
 
@@ -270,15 +310,20 @@ enum TabStripMetrics {
 /// zooms it (title bar behaviour). The selected tab is a raised card that flows into the top bar below.
 struct TabStrip: View {
     @ObservedObject var store: TabStore
+    var showsBrowserToggle = false
     @State private var dragging: UUID?
     @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
-            let available = geo.size.width - TabStripMetrics.leadingInset - TabStripMetrics.addButtonWidth - 16
+            let available = geo.size.width - TabStripMetrics.leadingInset - TabStripMetrics.addButtonWidth - (showsBrowserToggle ? 44 : 16)
             let width = min(TabStripMetrics.maxTabWidth,
                             max(TabStripMetrics.minTabWidth, available / CGFloat(max(store.tabs.count, 1))))
             HStack(alignment: .bottom, spacing: 0) {
+                if showsBrowserToggle {
+                    DJBrowserToggle(store: store)
+                        .frame(width: 28, height: TabStripMetrics.tabHeight)
+                }
                 ForEach(Array(store.tabs.enumerated()), id: \.element.id) { index, tab in
                     TabItem(viewModel: tab.viewModel,
                             isSelected: tab.id == store.selectedID,
@@ -335,6 +380,24 @@ struct TabStrip: View {
                 }
                 store.selectedID = tab.id
             }
+    }
+}
+
+struct DJBrowserToggle: View {
+    @ObservedObject var store: TabStore
+
+    var body: some View {
+        Button {
+            store.showingDJBrowser.toggle()
+        } label: {
+            Image(systemName: store.showingDJBrowser ? "waveform" : "folder")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(store.showingDJBrowser ? "Show Analysis" : "Browse Tracks")
+        .accessibilityLabel(store.showingDJBrowser ? "Show Analysis" : "Browse Tracks")
     }
 }
 
