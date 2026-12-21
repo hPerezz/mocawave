@@ -60,7 +60,7 @@ struct BrowserSmoke {
         let cache = temp.appendingPathComponent("cache", isDirectory: true)
 
         let order = DJPlaylistOrder(defaults: defaults)
-        let scanned = Scanner.audioFiles(in: folder)
+        let scanned = try Scanner.audioFiles(in: folder)
         precondition(scanned == [first, second], "Unexpected scan: \(scanned)")
         let restored = order.restore(folder: folder, scanned: scanned)
         precondition(restored == scanned)
@@ -77,7 +77,7 @@ struct BrowserSmoke {
         let moved = order.move(folder: folder, tracks: restored, source: first, target: second, after: true)
         precondition(moved == [second, first])
         let reopened = DJPlaylistOrder(defaults: UserDefaults(suiteName: suite)!)
-        let reopenedTracks = reopened.restore(folder: folder, scanned: Scanner.audioFiles(in: folder))
+        let reopenedTracks = reopened.restore(folder: folder, scanned: try Scanner.audioFiles(in: folder))
         precondition(reopenedTracks == moved, "Reopening did not retain playlist order")
         let reopenedQueue = DJAnalysisQueue(cacheDirectory: cache, reader: { _ in nil })
         reopenedQueue.enqueue(reopenedTracks)

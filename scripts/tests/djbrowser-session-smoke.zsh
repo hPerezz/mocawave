@@ -35,9 +35,13 @@ trap 'rm -rf -- "$scratch"' EXIT
 @main struct SessionSmoke {
     @MainActor static func scan(_ folder: URL, into session: DJBrowserSession) {
         session.scanning.insert(folder)
-        let scanned = Scanner.scanFiles(in: folder)
-        let ordered = session.playlistOrder.restore(folder: folder, scanned: scanned.tracks)
-        session.finishScan(folder: folder, tracks: ordered, playlists: scanned.playlists)
+        do {
+            let scanned = try Scanner.scanFiles(in: folder)
+            let ordered = session.playlistOrder.restore(folder: folder, scanned: scanned.tracks)
+            session.finishScan(folder: folder, tracks: ordered, playlists: scanned.playlists)
+        } catch {
+            session.failScan(folder: folder)
+        }
         precondition(!session.scanning.contains(folder))
     }
 
@@ -86,8 +90,21 @@ trap 'rm -rf -- "$scratch"' EXIT
         try Data("#EXTM3U\nB.wav\nA.wav\nC.wav\n".utf8).write(to: playlist)
         scan(folder, into: reopened)
         precondition(reopened.playlistStatus[playlist] == nil)
+        reopened.source = .folder(playlist)
+        reopened.selection = b
+        reopened.query = "B"
+        let moved = root.appendingPathComponent("moved")
+        try fm.moveItem(at: folder, to: moved)
+        scan(folder, into: reopened)
+        precondition(reopened.scanFailures == [folder])
+        precondition(reopened.folders[folder] == [a, b, missing])
+        precondition(reopened.source == .folder(playlist))
+        try fm.moveItem(at: moved, to: folder)
         try fm.removeItem(at: playlist)
         scan(folder, into: reopened)
+        precondition(reopened.scanFailures.isEmpty)
+        precondition(reopened.source == .folder(folder))
+        precondition(reopened.selection == nil && reopened.query == "B")
         precondition(reopened.playlistURLs.isEmpty)
         precondition(reopened.playlistStatus.isEmpty)
         precondition(Set(reopened.folders.keys) == [folder])

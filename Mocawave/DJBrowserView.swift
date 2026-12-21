@@ -70,11 +70,30 @@ final class DJBrowserSession: ObservableObject {
     }
 
     func finishScan(folder: URL, tracks: [URL], playlists: [URL]) {
+        let previousPlaylists = discoveredPlaylists[folder] ?? []
         folders[folder] = tracks
         discoveredPlaylists[folder] = Set(playlists)
         scanning.remove(folder)
+        scanFailures.remove(folder)
         queue.enqueue(tracks)
         refreshPlaylists()
+        if case .folder(let selected) = source, previousPlaylists.contains(selected), !playlistURLs.contains(selected) {
+            source = .folder(folder)
+            selection = nil
+        } else if let selection {
+            switch source {
+            case .folder(let selected):
+                if !(folders[selected] ?? []).contains(selection) { self.selection = nil }
+            case .all:
+                if !allTracks.contains(selection) { self.selection = nil }
+            case .opened, .pending: break
+            }
+        }
+    }
+
+    func failScan(folder: URL) {
+        scanning.remove(folder)
+        scanFailures.insert(folder)
     }
 
     func refreshPlaylists() {
@@ -137,6 +156,7 @@ final class DJBrowserSession: ObservableObject {
         didSet { rebuildCollection() }
     }
     @Published var scanning: Set<URL> = []
+    @Published private(set) var scanFailures: Set<URL> = []
     @Published var source: Source = .all
     @Published var query = ""
     @Published var selection: URL?
@@ -309,6 +329,18 @@ struct DJBrowserView: View {
                                   icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                                   source: .folder(folder))
                             .help(folder.path)
+                            .contextMenu {
+                                if !session.playlistURLs.contains(folder) {
+                                    Button("Rescan Folder") { addFolders([folder], remember: false) }
+                                        .disabled(session.scanning.contains(folder))
+                                }
+                            }
+                        if session.scanFailures.contains(folder) {
+                            Text("Could not scan folder. Rescan to retry.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .padding(.leading, 34)
+                        }
                         if let status = session.playlistStatus[folder] {
                             Text(status)
                                 .font(.caption)
@@ -672,36 +704,46 @@ struct DJBrowserView: View {
             if session.folders[url] == nil { session.folders[url] = [] }
             session.scanning.insert(url)
             Task {
-                let results = await Task.detached(priority: .utility) { Self.scanFiles(in: url) }.value
-                let ordered = session.playlistOrder.restore(folder: url, scanned: results.tracks)
-                session.finishScan(folder: url, tracks: ordered, playlists: results.playlists)
+                do {
+                    let results = try await Task.detached(priority: .utility) { try Self.scanFiles(in: url) }.value
+                    let ordered = session.playlistOrder.restore(folder: url, scanned: results.tracks)
+                    session.finishScan(folder: url, tracks: ordered, playlists: results.playlists)
+                } catch {
+                    session.failScan(folder: url)
+                }
             }
         }
     }
 
-    nonisolated private static func scanFiles(in root: URL) -> (tracks: [URL], playlists: [URL]) {
+    nonisolated private static func scanFiles(in root: URL) throws -> (tracks: [URL], playlists: [URL]) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
-        let playlists = ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys,
-                                                                      options: [.skipsHiddenFiles])) ?? []).filter { url in
+        let playlists = (try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys,
+                                                                      options: [.skipsHiddenFiles])).filter { url in
             guard DJLibraryImport.playlistExtensions.contains(url.pathExtension.lowercased()),
                   let values = try? url.resourceValues(forKeys: Set(keys)) else { return false }
             return values.isRegularFile == true && values.isSymbolicLink == false
         }.map(\.standardizedFileURL)
-        return (audioFiles(in: root), playlists)
+        return (try audioFiles(in: root), playlists)
     }
 
-    nonisolated private static func audioFiles(in root: URL) -> [URL] {
+    nonisolated private static func audioFiles(in root: URL) throws -> [URL] {
         let supported = DJLibraryImport.audioExtensions
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
+        var scanError: Error?
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
-                                                         options: [.skipsHiddenFiles, .skipsPackageDescendants])
-        else { return [] }
-        return files.compactMap { item -> URL? in
+                                                         options: [.skipsHiddenFiles, .skipsPackageDescendants],
+                                                         errorHandler: { _, error in
+            scanError = error
+            return false
+        }) else { throw CocoaError(.fileReadUnknown) }
+        let tracks = files.compactMap { item -> URL? in
             guard let url = item as? URL, supported.contains(url.pathExtension.lowercased()),
                   let values = try? url.resourceValues(forKeys: Set(keys)),
                   values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
             return url.standardizedFileURL
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        if let scanError { throw scanError }
+        return tracks
     }
 }
 

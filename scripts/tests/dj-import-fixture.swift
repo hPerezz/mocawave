@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
@@ -33,6 +34,36 @@ import UniformTypeIdentifiers
         precondition(DJLibraryImport.kind(of: playlist) == .playlist)
         precondition(DJLibraryImport.kind(of: invalid) == .unsupported)
         precondition(Set(results.compactMap { $0 }).count == 4)
+
+        // Pass --appkit-pasteboard to include the integration test on macOS.
+        // It requires access to the system private pasteboard service.
+        if CommandLine.arguments.contains("--appkit-pasteboard") {
+            // Simulate Finder's file URL payload using real AppKit pasteboard writers.
+            // A unique private pasteboard avoids changing the user's clipboard.
+            let draggedURLs = [base, playlist, audio]
+            let draggingItems = draggedURLs.map { NSDraggingItem(pasteboardWriter: $0 as NSURL) }
+            let pasteboard = NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            let writers = draggingItems.compactMap { $0.item as? NSPasteboardWriting }
+            precondition(writers.count == draggedURLs.count)
+            precondition(pasteboard.writeObjects(writers))
+            let pastedItems = pasteboard.pasteboardItems ?? []
+            precondition(pastedItems.count == draggedURLs.count)
+            let draggedProviders = try pastedItems.map { item in
+                guard let data = item.data(forType: .fileURL) else {
+                    throw NSError(domain: "Mocawave.ImportFixture", code: 2)
+                }
+                return NSItemProvider(item: data as NSData, typeIdentifier: UTType.fileURL.identifier)
+            }
+            let droppedURLs: [URL?] = await withCheckedContinuation { continuation in
+                DJLibraryImport.collect(draggedProviders) { continuation.resume(returning: $0) }
+            }
+            precondition(droppedURLs == draggedURLs.map(Optional.some))
+            precondition(droppedURLs.compactMap { $0 }.map { DJLibraryImport.kind(of: $0) } == [.folder, .playlist, .audio])
+            print("PASS: mixed AppKit dragging items through private pasteboard and production import collector")
+        } else {
+            print("SKIP: AppKit private pasteboard integration (run with --appkit-pasteboard)")
+        }
 
         let suite = "Mocawave.ImportFixture." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
