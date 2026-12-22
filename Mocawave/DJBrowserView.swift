@@ -410,6 +410,16 @@ struct DJBrowserView: View {
                     .padding(.horizontal, 10)
             }
 
+            #if MOCA_LIVE_DEV
+            if session.queue.localProfileJob != nil {
+                ProgressView("Analyzing DJ profile locally…").controlSize(.small)
+                    .padding(.horizontal, 10)
+            }
+            if let status = session.queue.localProfileStatus {
+                Text(status).font(.caption).foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
+            #endif
             if !liveSets.sets.isEmpty {
                 Menu {
                     ForEach(liveSets.sets) { item in
@@ -741,7 +751,19 @@ struct DJBrowserView: View {
                 searchFocused = false
                 session.selection = url
             })
-            .contextMenu { Button("Open in Analyze") { open(url) } }
+            .contextMenu {
+                Button("Open in Analyze") { open(url) }
+                #if MOCA_LIVE_DEV
+                Button("Analyze DJ profile locally") { session.queue.analyzeProfileLocally(url) }
+                    .disabled(session.queue.localProfileJob != nil)
+                if session.queue.results[url]?.profile != nil {
+                    Button("Reanalyze DJ profile locally") {
+                        session.queue.analyzeProfileLocally(url, reanalyze: true)
+                    }
+                    .disabled(session.queue.localProfileJob != nil)
+                }
+                #endif
+            }
     }
 
     private func installKeyMonitor() {

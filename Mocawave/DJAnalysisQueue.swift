@@ -62,6 +62,80 @@ final class DJAnalysisQueue: ObservableObject {
             .appendingPathComponent("Mocawave-1.6/DJAnalysis", isDirectory: true)
         self.reader = reader
     }
+    #if MOCA_LIVE_DEV || DJ_PROFILE_CLIENT_TEST
+    @Published private(set) var localProfileJob: URL?
+    @Published private(set) var localProfileStatus: String?
+
+    func analyzeProfileLocally(_ incoming: URL, reanalyze: Bool = false, timeout: Double = 180) {
+        guard incoming.isFileURL, localProfileJob == nil else { return }
+        let url = incoming.standardizedFileURL
+        localProfileJob = url
+        localProfileStatus = "Checking DJ profile for \(url.lastPathComponent)…"
+        let directory = cacheDirectory
+        Task {
+            let outcome = await Task.detached(priority: .utility) {
+                await Self.requestProfile(url, directory: directory, reanalyze: reanalyze, timeout: timeout)
+            }.value
+            if outcome == nil {
+                enqueue([url], refreshActive: true)
+                localProfileStatus = "Verified DJ profile for \(url.lastPathComponent)."
+            } else {
+                localProfileStatus = outcome
+            }
+            localProfileJob = nil
+        }
+    }
+
+    nonisolated private static func requestProfile(_ url: URL, directory: URL,
+                                                   reanalyze: Bool, timeout: Double) async -> String? {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let before = stamp(url) else { return "Audio unavailable. Reconnect the file and retry." }
+        if !reanalyze, readProfile(url, directory: directory, before: before) != nil { return nil }
+
+        let requests = directory.appendingPathComponent("Requests", isDirectory: true)
+        let responses = directory.appendingPathComponent("Responses", isDirectory: true)
+        let filename = UUID().uuidString + ".json"
+        let request = requests.appendingPathComponent(filename)
+        let response = responses.appendingPathComponent(filename)
+        let fm = FileManager.default
+        defer {
+            try? fm.removeItem(at: request)
+            try? fm.removeItem(at: response)
+        }
+        do {
+            try fm.createDirectory(at: requests, withIntermediateDirectories: true)
+            try fm.createDirectory(at: responses, withIntermediateDirectories: true)
+            let payload: [String: Any] = ["schema": 1, "path": url.path,
+                                          "created": Date().timeIntervalSince1970]
+            try JSONSerialization.data(withJSONObject: payload).write(to: request, options: .atomic)
+        } catch {
+            return "Could not submit local DJ analysis. Check cache permissions and retry."
+        }
+
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if let data = try? Data(contentsOf: response),
+               let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               number(reply["schema"]) == 1 {
+                if reply["status"] as? String == "ready" {
+                    guard stamp(url) == before,
+                          readProfile(url, directory: directory, before: before) != nil else {
+                        return "Local analysis returned an unverifiable profile. Check worker logs and retry."
+                    }
+                    return nil
+                }
+                if reply["status"] as? String == "failed" {
+                    let detail = reply["error"] as? String ?? ""
+                    return "Local DJ analysis failed. \(detail) Check worker logs and retry."
+                }
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return "Local DJ analysis timed out. Start or check the local DJ profile worker and retry."
+    }
+    #endif
+
     private var pendingIndices: [URL: Int] = [:]
     private var work: [URL] = []
     private var nextIndex = 0

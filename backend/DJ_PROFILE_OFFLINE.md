@@ -61,5 +61,32 @@ Use a trusted local directory and trusted callbacks. Atomic replacement prevents
 The following synthetic bridge exercises Python publication and Swift queue consumption without starting the app.
 
 ```sh
-zsh scripts/tests/dj-profile-bridge.zsh
+PYTHON=../../midi-agent/.venv/bin/python zsh scripts/tests/dj-profile-bridge.zsh
 ```
+
+## Explicit offline analysis worker
+
+Run manually from the checkout using the already provisioned dj-stack Python environment:
+
+```sh
+../../dj-stack/pipeline/.venv/bin/python -B -m backend.dj_worker \
+  --cache "$HOME/Library/Containers/wave.mocawave.app.alpha16/Data/Library/Application Support/Mocawave-1.6/DJAnalysis" \
+  --root "/absolute/path/to/approved/music" \
+  --pipeline ../../dj-stack/pipeline
+```
+
+Use the application's actual DJAnalysis cache directory. Both the cache and
+approved music root must exist. Add `--once` to process currently available
+requests and exit. The worker polls once per second and runs one analysis at a
+time. It uses local djpipe models with a disk-only model resolver. Missing
+weights or dependencies require separate preparation; the worker cannot fetch
+models. It runs without calling separation, starting a service or accessing the
+catalog. Stop it with Ctrl-C.
+
+Requests are schema 1 JSON files under Requests with UUID filenames and fields
+`path` (absolute local audio path) and `created` (Unix seconds). The worker
+validates the request size and age, approved root and regular audio file.
+It writes its terminal status atomically under Responses with the same
+filename. Successful jobs publish content-verified profiles under Profiles,
+using the fresh mix-only analysis path. Completed requests are skipped while
+their responses exist. The application owns request and response cleanup.
