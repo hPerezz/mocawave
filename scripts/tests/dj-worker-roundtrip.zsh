@@ -13,7 +13,7 @@ import sys
 import time
 import wave
 
-from backend.dj_worker import process_requests
+from backend.dj_worker import process_requests, worker_presence
 
 root = Path(sys.argv[1]).resolve()
 source = root / "source.wav"
@@ -34,15 +34,16 @@ def classify(features, tag, taxonomy):
     return "House", "áudio 0.8 @ 120 BPM"
 
 
-(root / "worker-ready").touch()
-deadline = time.monotonic() + 20
-while time.monotonic() < deadline:
-    process_requests(cache, root, (analyze, classify, {}))
-    if list((cache / "Responses").glob("*.json")):
-        break
-    time.sleep(0.05)
-else:
-    raise AssertionError("Worker did not respond")
+with worker_presence(cache):
+    (root / "worker-ready").touch()
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        process_requests(cache, root, (analyze, classify, {}))
+        if list((cache / "Responses").glob("*.json")):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("Worker did not respond")
 PYTHON
 
 cat > "$temp/WorkerBridge.swift" <<'SWIFT'

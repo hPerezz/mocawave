@@ -1,6 +1,7 @@
 """Explicit local worker for Browse DJ analysis requests."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import json
 import math
@@ -129,6 +130,20 @@ def process_requests(cache, root, callbacks):
                 write_response(response, status)
 
 
+@contextmanager
+def worker_presence(cache):
+    """Advertise a running polling worker for the lifetime of its lock."""
+    fd = os.open(cache / ".worker.online", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("worker presence must be a regular file")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.fchmod(fd, 0o600)
+        yield
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", required=True, type=Path)
@@ -141,11 +156,13 @@ def main():
     if not cache.is_dir() or not root.is_dir():
         parser.error("cache and root must be existing directories")
     callbacks = load_callbacks(args.pipeline)
-    while True:
+    if args.once:
         process_requests(cache, root, callbacks)
-        if args.once:
-            return
-        time.sleep(1)
+        return
+    with worker_presence(cache):
+        while True:
+            process_requests(cache, root, callbacks)
+            time.sleep(1)
 
 
 if __name__ == "__main__":

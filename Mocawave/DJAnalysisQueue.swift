@@ -93,6 +93,10 @@ final class DJAnalysisQueue: ObservableObject {
         guard let before = stamp(url) else { return "Audio unavailable. Reconnect the file and retry." }
         if !reanalyze, readProfile(url, directory: directory, before: before) != nil { return nil }
 
+        guard profileWorkerOnline(directory) else {
+            return "Local DJ profile worker is offline. Start the worker and retry."
+        }
+
         let requests = directory.appendingPathComponent("Requests", isDirectory: true)
         let responses = directory.appendingPathComponent("Responses", isDirectory: true)
         let filename = UUID().uuidString + ".json"
@@ -115,6 +119,8 @@ final class DJAnalysisQueue: ObservableObject {
 
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         while ProcessInfo.processInfo.systemUptime < deadline {
+            let workerOnline = profileWorkerOnline(directory)
+            // If the worker has exited, its last response may already be published.
             if let data = try? Data(contentsOf: response),
                let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                number(reply["schema"]) == 1 {
@@ -130,9 +136,25 @@ final class DJAnalysisQueue: ObservableObject {
                     return "Local DJ analysis failed. \(detail) Check worker logs and retry."
                 }
             }
+            guard workerOnline else {
+                return "Local DJ profile worker stopped. Restart the worker and retry."
+            }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         return "Local DJ analysis timed out. Start or check the local DJ profile worker and retry."
+    }
+    nonisolated private static func profileWorkerOnline(_ directory: URL) -> Bool {
+        let path = directory.appendingPathComponent(".worker.online").path
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
+        if flock(descriptor, LOCK_SH | LOCK_NB) == 0 {
+            flock(descriptor, LOCK_UN)
+            return false
+        }
+        return errno == EWOULDBLOCK
     }
     #endif
 

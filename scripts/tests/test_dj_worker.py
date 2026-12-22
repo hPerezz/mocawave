@@ -1,4 +1,8 @@
 import json
+import os
+import stat
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import time
@@ -6,7 +10,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from backend.dj_worker import process_requests, request_source
+from backend.dj_worker import process_requests, request_source, worker_presence
 
 
 class WorkerTests(unittest.TestCase):
@@ -26,6 +30,53 @@ class WorkerTests(unittest.TestCase):
         request = self.cache / "Requests" / (str(uuid.uuid4()) + ".json")
         request.write_text(json.dumps(dict(schema=1, path=str(source), created=time.time()) | fields))
         return request
+
+    def test_presence_stale_concurrency_and_cleanup(self):
+        marker = self.cache / ".worker.online"
+        marker.touch()
+        inode = marker.stat().st_ino
+        with worker_presence(self.cache):
+            self.assertEqual(stat.S_IMODE(marker.stat().st_mode), 0o600)
+            with self.assertRaises(BlockingIOError):
+                with worker_presence(self.cache):
+                    self.fail("second worker acquired presence")
+        with self.assertRaises(RuntimeError):
+            with worker_presence(self.cache):
+                raise RuntimeError("worker failed")
+        with worker_presence(self.cache):
+            self.assertEqual(marker.stat().st_ino, inode)
+
+    def test_presence_process_death(self):
+        code = (
+            "from backend.dj_worker import worker_presence; "
+            "from pathlib import Path; import sys, time\n"
+            "with worker_presence(Path(sys.argv[1])):\n"
+            "    print('ready', flush=True)\n    time.sleep(60)\n"
+        )
+        with subprocess.Popen([sys.executable, "-B", "-c", code, str(self.cache)],
+                              stdout=subprocess.PIPE, text=True) as worker:
+            try:
+                self.assertEqual(worker.stdout.readline().strip(), "ready")
+                with self.assertRaises(BlockingIOError):
+                    with worker_presence(self.cache):
+                        self.fail("second worker acquired presence")
+            finally:
+                worker.kill()
+                worker.wait(timeout=5)
+        with worker_presence(self.cache):
+            self.assertTrue((self.cache / ".worker.online").is_file())
+
+    def test_presence_rejects_unsafe_file(self):
+        marker = self.cache / ".worker.online"
+        marker.symlink_to(self.source)
+        with self.assertRaises(OSError):
+            with worker_presence(self.cache):
+                self.fail("symlink accepted")
+        marker.unlink()
+        os.mkfifo(marker)
+        with self.assertRaises(ValueError):
+            with worker_presence(self.cache):
+                self.fail("FIFO accepted")
 
     def test_ready_and_duplicate(self):
         request = self.request(self.source)

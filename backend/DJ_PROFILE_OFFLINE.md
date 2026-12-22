@@ -81,7 +81,12 @@ requests and exit. The worker polls once per second and runs one analysis at a
 time. It uses local djpipe models with a disk-only model resolver. Missing
 weights or dependencies require separate preparation; the worker cannot fetch
 models. It runs without calling separation, starting a service or accessing the
-catalog. Stop it with Ctrl-C.
+catalog. Stop it with Ctrl-C. The polling worker holds an exclusive advisory
+lock on `.worker.online` throughout its lifetime, including between requests
+and during analysis. Browse uses the lock to distinguish an active worker from
+a stale file after exit or process death. `--once` can service existing jobs
+but does not advertise availability for new jobs. The separate `.worker.lock`
+continues to serialize request processing. Leave both lock files in place.
 
 Requests are schema 1 JSON files under Requests with UUID filenames and fields
 `path` (absolute local audio path) and `created` (Unix seconds). The worker

@@ -37,6 +37,7 @@ PYTHON
 
 cat > "$temp/ProfileBridge.swift" <<'SWIFT'
 import Foundation
+import Darwin
 
 @main struct ProfileBridge {
     @MainActor
@@ -66,6 +67,21 @@ import Foundation
         precondition(metadata?.fileGenre == "File tag")
         let requests = cache.appendingPathComponent("Requests")
         let responses = cache.appendingPathComponent("Responses")
+        func offline() async throws {
+            let start = ProcessInfo.processInfo.systemUptime
+            queue.analyzeProfileLocally(source, reanalyze: true, timeout: 10)
+            while queue.localProfileJob != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+            precondition(queue.localProfileStatus?.contains("offline") == true)
+            precondition(ProcessInfo.processInfo.systemUptime - start < 2)
+            precondition(!FileManager.default.fileExists(atPath: requests.path))
+        }
+        try await offline()
+        let marker = cache.appendingPathComponent(".worker.online")
+        let descriptor = open(marker.path, O_CREAT | O_RDWR, 0o600)
+        precondition(descriptor >= 0)
+        defer { close(descriptor) }
+        try await offline()
+        precondition(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
         queue.analyzeProfileLocally(source, reanalyze: true, timeout: 3)
         var request: URL?
         for _ in 0..<100 {
@@ -80,14 +96,27 @@ import Foundation
         queue.analyzeProfileLocally(source, reanalyze: true)
         let reply = responses.appendingPathComponent(file.lastPathComponent)
         try Data("{\"schema\":1,\"status\":\"ready\"}".utf8).write(to: reply, options: .atomic)
+        precondition(flock(descriptor, LOCK_UN) == 0)
         while queue.localProfileJob != nil { try await Task.sleep(nanoseconds: 20_000_000) }
         precondition(queue.localProfileStatus?.hasPrefix("Verified") == true)
         precondition(!FileManager.default.fileExists(atPath: file.path))
+        precondition(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        queue.analyzeProfileLocally(source, reanalyze: true, timeout: 10)
+        for _ in 0..<100 {
+            if !(try FileManager.default.contentsOfDirectory(atPath: requests.path)).isEmpty { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        precondition(!(try! FileManager.default.contentsOfDirectory(atPath: requests.path)).isEmpty)
+        precondition(flock(descriptor, LOCK_UN) == 0)
+        while queue.localProfileJob != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(queue.localProfileStatus?.contains("stopped") == true)
+        precondition(try! FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
+        precondition(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
         queue.analyzeProfileLocally(source, reanalyze: true, timeout: 0.1)
         while queue.localProfileJob != nil { try await Task.sleep(nanoseconds: 20_000_000) }
         precondition(queue.localProfileStatus?.contains("timed out") == true)
         precondition(try! FileManager.default.contentsOfDirectory(atPath: requests.path).isEmpty)
-        print("PASS: verified cache reuse, local request, ready response, single-flight and timeout cleanup")
+        print("PASS: verified cache reuse, local request, ready response, single-flight, missing/stale worker, worker exit and timeout cleanup")
     }
 }
 SWIFT
