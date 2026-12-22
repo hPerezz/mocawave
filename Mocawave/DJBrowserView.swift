@@ -641,8 +641,8 @@ struct DJBrowserView: View {
             let bpm = vm.analyzedBPM.flatMap { $0 > 0 ? $0 : nil }
             let camelot = vm.keyAnalysisResult?.isResolved == true
                 ? vm.analyzedCamelot.flatMap { CamelotKey($0)?.code } : nil
-            var energy: Int?
-            if case .ready(let info) = vm.trackInfo {
+            var energy = session.queue.results[url]?.profile?.energy
+            if energy == nil, case .ready(let info) = vm.trackInfo {
                 let sources = info.sources.filter {
                     $0.kind == "audio" && $0.name == "Our audio analysis" && $0.origin == "analysis"
                 }
@@ -660,14 +660,14 @@ struct DJBrowserView: View {
             guard let cached = closed[url] else {
                 if let meta = session.queue.results[url], let bpm = meta.bpm,
                    let code = meta.key.flatMap({ CamelotKey($0)?.code }) {
-                    analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: code, energy: nil)
+                    analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: code, energy: meta.profile?.energy)
                     cacheCount += 1
                 }
                 continue
             }
             cacheCount += 1
             analyzed[url] = DJNextTrack.Track(url: url, bpm: cached.bpm,
-                                             camelot: cached.camelot, energy: nil)
+                                             camelot: cached.camelot, energy: session.queue.results[url]?.profile?.energy)
             if let duration = cached.duration, duration.isFinite, duration > 0,
                let analysis = cached.cueAnalysis {
                 mixTracks[url] = DJMixCues.Track(duration: duration, cues: analysis.cues,
@@ -968,7 +968,7 @@ private struct DJBrowserTrackRow: View {
             DJBrowserLoadedRow(vm: vm, url: url, sound: sound, reason: reason, metadata: metadata, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
         } else {
             DJBrowserTrackCells(url: url, sound: sound, reason: reason, title: metadata?.title ?? url.deletingPathExtension().lastPathComponent,
-                                artist: metadata?.artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+                                artist: metadata?.artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
         }
     }
 }
@@ -988,7 +988,7 @@ private struct DJBrowserLoadedRow: View {
     var body: some View {
         DJBrowserTrackCells(url: url, sound: sound, reason: reason, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
-                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
     }
 }
 
@@ -1002,6 +1002,7 @@ private struct DJBrowserTrackCells: View {
     let bpm: Int?
     let key: String?
     let genre: String?
+    let profile: DJVerifiedProfile?
     let waveformQueue: DJWaveformQueue
     let showWaveform: Bool
     let query: String
@@ -1014,9 +1015,26 @@ private struct DJBrowserTrackCells: View {
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
+    private var style: (label: String?, source: String) { DJGenre.resolve(genre, url, profile: profile) }
+    private var energy: String? { profile?.energy.map { "Energy \($0)" } }
+    private var tags: [String] { profile?.tags ?? [] }
+    private var humanTags: [String] { tags.map { $0.replacingOccurrences(of: "_", with: " ") } }
+    private var fields: [String] {
+        let basic = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", style.label ?? "", energy ?? ""]
+        return basic + tags + humanTags
+    }
+    private var profileHelp: String {
+        let joinedTags = humanTags.isEmpty ? nil : humanTags.joined(separator: " · ")
+        return [profile?.explanation, energy, joinedTags].compactMap { $0 }.joined(separator: "\n")
+    }
+    private var styleHelp: String {
+        let joinedTags = humanTags.isEmpty ? nil : humanTags.joined(separator: " · ")
+        let explanation = profile?.genre == nil ? profile?.explanation : nil
+        let parts: [String?] = [reason, style.source, explanation, energy, joinedTags]
+        return parts.compactMap { $0 }.joined(separator: "\n")
+    }
+
     var body: some View {
-        let style = DJGenre.resolve(genre, url)
-        let fields = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", style.label ?? ""]
         if query.isEmpty || fields.contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
             HStack(spacing: 12) {
                 if let grip {
@@ -1036,7 +1054,7 @@ private struct DJBrowserTrackCells: View {
                     Text(artist ?? "—").lineLimit(1)
                     if let label = sound ?? style.label {
                         Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .help(reason ?? style.source)
+                            .help(styleHelp)
                     }
                 }.frame(width: 140, alignment: .leading)
                 if showWaveform {
@@ -1054,7 +1072,7 @@ private struct DJBrowserTrackCells: View {
             .background(selected ? Color.accentColor.opacity(0.19) : .clear)
             .overlay(alignment: .bottom) { Divider().opacity(0.45) }
             .contentShape(Rectangle())
-            .help(reason ?? url.path)
+            .help([reason ?? url.path, profileHelp].filter { !$0.isEmpty }.joined(separator: "\n"))
         }
     }
 }
@@ -1375,7 +1393,7 @@ private struct DJNextTrackPopover: View {
                 Text("Select a track in this playlist first.")
                     .font(.subheadline)
             }
-            Text("Later tracks within 4% BPM, with matching, adjacent or relative keys. Local energy breaks ties.")
+            Text("Later tracks within 4% BPM, with matching, adjacent or relative keys. Local audio energy breaks ties.")
                 .font(.caption)
                 .foregroundColor(.secondary)
             let ready = snapshot.tracks.filter { $0.bpm != nil && $0.camelot != nil }.count
@@ -1501,7 +1519,8 @@ private struct DJSetStrip: View {
                         suggestions = nextTrack(cached)
                     }
                 }
-                Text("File tags")
+                Text("Genre")
+                    .help("Local audio profile when available, then file tags and folder hints")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

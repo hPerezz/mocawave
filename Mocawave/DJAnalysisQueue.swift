@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import CryptoKit
+import CoreFoundation
 import Foundation
 import Darwin
 
@@ -11,6 +12,13 @@ nonisolated struct DJAudioTraits: Codable, Equatable, Sendable {
     let dynamics: Double
 }
 
+nonisolated struct DJVerifiedProfile: Equatable, Sendable {
+    let genre: String?
+    let energy: Int?
+    let tags: [String]
+    let explanation: String
+}
+
 nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
     let title: String?
     let artist: String?
@@ -19,6 +27,11 @@ nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
     let bpm: Int?
     let key: String?
     let traits: DJAudioTraits?
+    var profile: DJVerifiedProfile? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case title, artist, duration, fileGenre, bpm, key, traits
+    }
 
     init(title: String?, artist: String?, duration: Double?, fileGenre: String? = nil,
          bpm: Int? = nil, key: String? = nil, traits: DJAudioTraits? = nil) {
@@ -184,7 +197,7 @@ final class DJAnalysisQueue: ObservableObject {
         let cacheFile = cacheFile(for: url, directory: directory)
         if let metadata = readCache(for: url, file: cacheFile, expectedStamp: before),
            let duration = metadata.duration, duration.isFinite, duration > 0, stamp(url) == before {
-            return metadata
+            return withProfile(metadata, url: url, directory: directory, before: before)
         }
 
         guard let metadata = await reader(url), stamp(url) == before else { return nil }
@@ -195,7 +208,111 @@ final class DJAnalysisQueue: ObservableObject {
         } catch {
             // Analysis remains useful even if the optional cache cannot be written.
         }
-        return metadata
+        return withProfile(metadata, url: url, directory: directory, before: before)
+    }
+
+    nonisolated private static func withProfile(_ metadata: DJTrackMetadata, url: URL,
+                                                directory: URL, before: FileStamp) -> DJTrackMetadata? {
+        var result = metadata
+        result.profile = readProfile(url, directory: directory, before: before)
+        return stamp(url) == before ? result : nil
+    }
+
+    nonisolated private static func readProfile(_ url: URL, directory: URL,
+                                                before: FileStamp) -> DJVerifiedProfile? {
+        let file = cacheFile(for: url, directory: directory.appendingPathComponent("Profiles", isDirectory: true))
+        var info = stat()
+        guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size > 0, info.st_size <= 1_048_576,
+              let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 1_048_577), data.count <= 1_048_576,
+              let profile = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let schema = number(profile["schema"]), schema == 1,
+              let digest = profile["source_sha256"] as? String, validDigest(digest),
+              stamp(url) == before, let audio = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? audio.close() }
+        var hasher = SHA256()
+        do {
+            while let chunk = try audio.read(upToCount: 1_048_576), !chunk.isEmpty {
+                hasher.update(data: chunk)
+            }
+        } catch { return nil }
+        guard hasher.finalize().map({ String(format: "%02x", $0) }).joined() == digest,
+              stamp(url) == before else { return nil }
+
+        var genre: String?
+        var energy: Int?
+        var sources: [String] = []
+        if let field = profile["genre"] as? [String: Any], let source = analysisSource(field),
+           let value = field["value"] as? String, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "_revisar",
+           let why = field["why"] as? String,
+           let regex = try? NSRegularExpression(pattern: #"^áudio ([0-9]+(?:\.[0-9]+)?|\.[0-9]+) @ ([0-9]+(?:\.[0-9]+)?|\.[0-9]+) BPM$"#),
+           let match = regex.firstMatch(in: why, range: NSRange(why.startIndex..., in: why)),
+           match.range.length == why.utf16.count,
+           let scoreRange = Range(match.range(at: 1), in: why), let score = Double(why[scoreRange]),
+           score.isFinite, score > 0,
+           let bpmRange = Range(match.range(at: 2), in: why), let bpm = Double(why[bpmRange]),
+           (30...300).contains(bpm) {
+            genre = value
+            sources.append("Genre: \(source) (\(why))")
+        }
+        if let field = profile["energy"] as? [String: Any], let source = analysisSource(field),
+           let value = number(field["value"]), (1...10).contains(value), value.rounded() == value {
+            energy = Int(value)
+            sources.append("Energy: \(source) (analysis)")
+        }
+        let tags = verifiedStemTags(profile, digest: digest)
+        if !tags.isEmpty { sources.append("Stem sections (source-bound drums and bass analysis)") }
+        guard genre != nil || energy != nil || !tags.isEmpty else { return nil }
+        return DJVerifiedProfile(genre: genre, energy: energy, tags: tags,
+                                 explanation: sources.joined(separator: " · "))
+    }
+
+    nonisolated private static func validDigest(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    nonisolated private static func number(_ value: Any?) -> Double? {
+        guard let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+              value.doubleValue.isFinite else { return nil }
+        return value.doubleValue
+    }
+
+    nonisolated private static func analysisSource(_ field: [String: Any]) -> String? {
+        guard field["origin"] as? String == "analysis", let source = field["source"] as? String,
+              !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return source
+    }
+
+    nonisolated private static func verifiedStemTags(_ profile: [String: Any], digest: String) -> [String] {
+        guard let provenance = profile["stems_provenance"] as? [String: Any],
+              provenance["source_sha256"] as? String == digest,
+              let drums = provenance["drums_sha256"] as? String, validDigest(drums),
+              let bass = provenance["bass_sha256"] as? String, validDigest(bass),
+              Set([digest, drums, bass]).count == 3,
+              let thresholds = provenance["thresholds"] as? [String: Any],
+              number(thresholds["drums_max_fraction"]) == 0.10,
+              number(thresholds["bass_min_fraction"]) == 0.50,
+              let sections = profile["sections"] as? [[String: Any]], sections.count >= 2 else { return [] }
+        var end = 0.0
+        var hasPeak = false
+        var hasTag = false
+        for section in sections {
+            guard let start = number(section["start_s"]), start >= end,
+                  let nextEnd = number(section["end_s"]), nextEnd > start,
+                  let tags = section["tags"] as? [String],
+                  tags.isEmpty || tags == ["drums_low_bass_present"] else { return [] }
+            end = nextEnd
+            if let power = number(section["energy_db_relative"]), power <= 0 {
+                hasPeak = hasPeak || power == 0
+                hasTag = hasTag || !tags.isEmpty
+            } else if !(section["energy_db_relative"] is NSNull && tags.isEmpty) {
+                return []
+            }
+        }
+        return hasPeak && hasTag ? ["drums_low_bass_present"] : []
     }
 
     nonisolated static func readMetadata(_ url: URL) async -> DJTrackMetadata? {

@@ -22,6 +22,15 @@ struct Fixture {
         precondition(first.blocks.map(\.range) == [0..<2, 2..<3, 3..<4])
         precondition(first.blocks[0].lower == 0 && first.blocks[0].upper == 0.4)
 
+        var verified = metadata
+        verified[urls[0]]?.profile = DJVerifiedProfile(genre: "Indie Dance", energy: 7,
+                                                      tags: ["drums_low_bass_present"], explanation: "Verified fixture")
+        let profiled = DJSetTimeline(urls: Array(urls.prefix(2)), metadata: verified)
+        precondition(profiled.blocks.map(\.genre) == ["Indie Dance", "house"])
+        precondition(DJGenre.resolve("House", urls[0], profile: verified[urls[0]]?.profile).source == "Verified fixture")
+        let sonic = DJSetTimeline(urls: Array(urls.prefix(2)), metadata: verified, soundLabels: [urls[0]: "Warm"])
+        precondition(sonic.blocks.map(\.genre) == ["Warm", "Unmeasured"])
+
         let folder = URL(fileURLWithPath: "/fixture", isDirectory: true)
         let suite = "DJSetTimeline.fixture.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!

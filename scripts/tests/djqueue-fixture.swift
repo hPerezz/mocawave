@@ -2,6 +2,7 @@
 // swiftc -swift-version 6 Mocawave/DJAnalysisQueue.swift scripts/tests/djqueue-fixture.swift -o /tmp/djqueue-fixture
 // /tmp/djqueue-fixture
 import AVFoundation
+import CryptoKit
 import Foundation
 
 private actor ReadGate {
@@ -214,6 +215,63 @@ private actor ReadGate {
                 $0.isFinite && (0...1).contains($0)
             })
         }
+        // Profile updates must be observed even when metadata is a cache hit.
+        let profiles = cache.appendingPathComponent("Profiles", isDirectory: true)
+        try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
+        func digest(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        let audioDigest = digest(try Data(contentsOf: good))
+        let pathDigest = digest(Data(good.path.utf8))
+        let profileFile = profiles.appendingPathComponent(pathDigest + ".json")
+        let profile: [String: Any] = [
+            "schema": 1, "source_sha256": audioDigest,
+            "genre": ["value": "House", "source": "audio classifier", "origin": "analysis", "why": "áudio 0.9 @ 125 BPM"],
+            "energy": ["value": 6, "source": "audio classifier", "origin": "analysis"],
+            "sections": [
+                ["start_s": 0, "end_s": 0.2, "energy_db_relative": 0, "tags": []],
+                ["start_s": 0.2, "end_s": 0.4, "energy_db_relative": -3, "tags": ["drums_low_bass_present"]]
+            ],
+            "stems_provenance": [
+                "source_sha256": audioDigest,
+                "drums_sha256": String(repeating: "a", count: 64),
+                "bass_sha256": String(repeating: "b", count: 64),
+                "thresholds": ["drums_max_fraction": 0.1, "bass_min_fraction": 0.5]
+            ]
+        ]
+        try JSONSerialization.data(withJSONObject: profile).write(to: profileFile)
+        cacheOnly.enqueue([good])
+        while !cacheOnly.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(cacheOnly.results[good]?.profile?.genre == "House")
+        precondition(cacheOnly.results[good]?.profile?.energy == 6)
+        precondition(cacheOnly.results[good]?.profile?.tags == ["drums_low_bass_present"])
+        // Metadata write on a cold cache must also omit the attached profile.
+        let mainCacheFile = cache.appendingPathComponent(pathDigest + ".json")
+        try FileManager.default.removeItem(at: mainCacheFile)
+        queue.enqueue([good])
+        while !queue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(queue.results[good]?.profile != nil)
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: mainCacheFile)) as! [String: Any]
+        precondition((saved["metadata"] as! [String: Any])["profile"] == nil)
+        var stale = profile
+        stale["source_sha256"] = String(repeating: "c", count: 64)
+        try JSONSerialization.data(withJSONObject: stale).write(to: profileFile, options: .atomic)
+        cacheOnly.enqueue([good])
+        while !cacheOnly.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(cacheOnly.results[good]?.profile == nil)
+        var changed = profile
+        changed["energy"] = ["value": 8, "source": "audio classifier", "origin": "analysis"]
+        changed["stems_provenance"] = NSNull()
+        try JSONSerialization.data(withJSONObject: changed).write(to: profileFile, options: .atomic)
+        cacheOnly.enqueue([good])
+        while !cacheOnly.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(cacheOnly.results[good]?.profile?.energy == 8)
+        precondition(cacheOnly.results[good]?.profile?.tags == [])
+        try FileManager.default.removeItem(at: profileFile)
+        cacheOnly.enqueue([good])
+        while !cacheOnly.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(cacheOnly.results[good]?.profile == nil)
+        print("PASS: verified optional profiles")
         print("PASS: duration, missing/corrupt files, dedup, cache, invalidation, retry, audio traits")
     }
 }

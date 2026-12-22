@@ -29,10 +29,10 @@ nonisolated struct DJSetTimeline {
             let track = metadata[url]
             if let duration = track?.duration, duration.isFinite, duration > 0 {
                 sum += duration
-                return (duration, soundLabels.map { $0[url] ?? "Unmeasured" } ?? DJGenre.resolve(track?.fileGenre, url).label)
+                return (duration, soundLabels.map { $0[url] ?? "Unmeasured" } ?? DJGenre.resolve(track?.fileGenre, url, profile: track?.profile).label)
             }
             missing += 1
-            return (nil, soundLabels.map { $0[url] ?? "Unmeasured" } ?? DJGenre.resolve(track?.fileGenre, url).label)
+            return (nil, soundLabels.map { $0[url] ?? "Unmeasured" } ?? DJGenre.resolve(track?.fileGenre, url, profile: track?.profile).label)
         }
         missingDurationCount = missing
         let total = missingDurationCount == 0 && sum.isFinite ? sum : nil
@@ -90,7 +90,10 @@ nonisolated enum DJGenre {
         "techno": "Techno", "progressive": "Progressive"
     ]
 
-    static func resolve(_ tag: String?, _ url: URL) -> (label: String?, source: String) {
+    static func resolve(_ tag: String?, _ url: URL, profile: DJVerifiedProfile? = nil) -> (label: String?, source: String) {
+        if let profile, let genre = profile.genre {
+            return (genre, profile.explanation)
+        }
         let raw = tag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let parts = raw.components(separatedBy: CharacterSet(charactersIn: ",;/"))
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }

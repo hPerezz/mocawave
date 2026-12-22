@@ -12,7 +12,7 @@ Pass the resulting measurements to `backend.dj_profile.build_profile(source_sha2
 
 Genre requires a unique fresh audio source with an audio-based classifier reason. Store and file tags cannot supply it. The classifier score sums style outputs and can exceed one. Mix energy uses the existing 1–10 estimate. Section power compares the sum of squared drum and bass RMS with its maximum across supplied ranges. Silence has no dB value. The experimental drums_low_bass_present tag requires drum RMS at most 10% of its own maximum and bass RMS at least 50% of its own maximum. Both stems must have signal somewhere.
 
-Tests validate computation on synthetic inputs. Musical accuracy is unmeasured. The app's cached FLAC stems, running API and Browse queue are not connected yet.
+Tests validate computation on synthetic inputs. Musical accuracy is unmeasured. The app's cached FLAC stems and running API remain independent of this experiment. Browse can read published profiles as described below.
 
 ## FLAC verification pilot
 
@@ -48,4 +48,18 @@ The optional local rules test uses the dj-stack classifier with synthetic featur
 
 ```sh
 zsh scripts/tests/djmix-rules.zsh
+```
+
+## Local profile publication
+
+`backend.dj_publish.publish_profile(source_path, output_dir, analyze, classify, taxonomy, *, stem_dir=None, manifest=None, ranges=None)` invokes the fresh mix adapter with its same trusted synchronous callbacks and optional verified stem evidence. Supply an existing local output directory (its final component cannot be a symbolic link). The helper returns the absolute Path of the JSON file.
+
+The filename is the lowercase SHA-256 of the UTF-8 absolute path after lexical normalization of path components, followed by `.json`. On macOS, the helper also drops an initial /private component when the resulting alias identifies the same existing file, matching Foundation's standardized paths. Other parent aliases are preserved. The source's own digest is recorded in the schema 1 profile payload. The helper serializes the schema 1 profile without adding fields, checks the original file identity and full SHA-256 again immediately before publication, and atomically replaces the sidecar in the destination directory. Failed analysis or verification leaves an existing sidecar in place. Repeated successful publications replace the old profile.
+
+Use a trusted local directory and trusted callbacks. Atomic replacement prevents partially written sidecars from being read, but a source may change after verification or publication. Readers need to verify its current digest. For Browse, explicitly choose its local DJAnalysis/Profiles directory. The analysis queue reads a candidate profile when processing an enqueued source and verifies the current source digest before exposing its fields. The queue does not schedule profile analysis or separation jobs automatically. This wrapper does not invoke a separation model.
+
+The following synthetic bridge exercises Python publication and Swift queue consumption without starting the app.
+
+```sh
+zsh scripts/tests/dj-profile-bridge.zsh
 ```
