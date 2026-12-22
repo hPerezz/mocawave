@@ -26,7 +26,21 @@ struct Fixture {
         try store.save(draft)
         let restored = DJLiveSetStore(defaults: defaults)
         precondition(restored.sets == [draft])
-        draft.orders[1].swapAt(0, 1)
+        let original = draft.orders
+        draft.orders[1] = DJSetReorder.moving(two, to: one, edge: .after,
+                                             in: original[1], displayed: [two, one])!
+        precondition(draft.orders[1] == [three, one, two])
+        precondition(draft.orders[0] == original[0] && draft.orders[2] == original[2])
+        precondition(DJSetReorder.moving(three, to: one, edge: .before,
+                                         in: original[0], displayed: original[0]) == [three, one, two])
+        precondition(DJSetReorder.moving(one, to: three, edge: .after,
+                                         in: original[0], displayed: original[0]) == [two, three, one])
+        precondition(DJSetReorder.moving(one, to: two, edge: .before,
+                                         in: original[0], displayed: original[0]) == nil)
+        precondition(DJSetReorder.moving(one, to: one, edge: .after,
+                                         in: original[0], displayed: original[0]) == nil)
+        precondition(DJSetReorder.moving(one, to: three, edge: .after,
+                                         in: original[0], displayed: [one, two]) == nil)
         draft.name = "Set edited"
         try restored.save(draft)
         let reopened = DJLiveSetStore(defaults: defaults)

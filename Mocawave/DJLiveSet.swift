@@ -77,6 +77,22 @@ final class DJLiveSetStore: ObservableObject {
     }
 }
 
+/// Insert relative to the visible destination, preserving all other tracks.
+nonisolated enum DJSetReorder {
+    enum Edge: Equatable { case before, after }
+
+    static func moving(_ source: URL, to destination: URL, edge: Edge,
+                       in order: [URL], displayed: [URL]) -> [URL]? {
+        guard source != destination, displayed.contains(source), displayed.contains(destination),
+              let index = order.firstIndex(of: source) else { return nil }
+        var result = order
+        result.remove(at: index)
+        guard let target = result.firstIndex(of: destination) else { return nil }
+        result.insert(source, at: target + (edge == .after ? 1 : 0))
+        return result == order ? nil : result
+    }
+}
+
 /// Duration readiness for a particular selection, independent of other queue work.
 nonisolated struct DJSetScanProgress: Equatable {
     let ready: Set<URL>

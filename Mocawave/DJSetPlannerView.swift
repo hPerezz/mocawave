@@ -14,10 +14,17 @@ struct DJSetPlannerView: View {
     @State private var sources: [URL]
     @State private var orders: [[URL]]
     @State private var option: Int
-    @State private var dragged: URL?
+    private struct ReorderDrag {
+        let token = UUID()
+        let option: Int
+        let source: URL
+        let order: [URL]
+        let displayed: [URL]
+    }
+    @State private var dragged: ReorderDrag?
     @State private var stale = false
     @State private var automatic = true
-    private static let reorder = UTType(exportedAs: "wave.mocawave.set-reorder")
+    fileprivate static let reorder = UTType(exportedAs: "wave.mocawave.set-reorder")
     @State private var generating = false
     @State private var edited = false
     @State private var confirmReset = false
@@ -229,6 +236,41 @@ struct DJSetPlannerView: View {
         return DJSonicOrder.reason(a, b)
     }
 
+    private func startDrag(_ source: URL) -> NSItemProvider {
+        let drag = ReorderDrag(option: option, source: source, order: urls, displayed: displayRows.map(\.url))
+        dragged = drag
+        let data = Data(drag.token.uuidString.utf8)
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: Self.reorder.identifier, visibility: .ownProcess) { done in
+            done(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    private func drop(_ destination: URL, edge: DJSetReorder.Edge, providers: [NSItemProvider]) -> Bool {
+        guard let drag = dragged, drag.option == option,
+              !stale, !generating, !saving, saved == nil,
+              drag.order == urls, drag.displayed == displayRows.map(\.url),
+              let provider = providers.first,
+              let moved = DJSetReorder.moving(drag.source, to: destination, edge: edge,
+                                             in: urls, displayed: drag.displayed) else { return false }
+        provider.loadDataRepresentation(forTypeIdentifier: Self.reorder.identifier) { data, _ in
+            DispatchQueue.main.async {
+                guard let data, String(data: data, encoding: .utf8) == drag.token.uuidString,
+                      dragged?.token == drag.token, drag.option == option,
+                      !stale, !generating, !saving, saved == nil,
+                      drag.order == urls, drag.displayed == displayRows.map(\.url) else { return }
+                dragged = nil
+                orders[option] = moved
+                edited = true
+                automatic = false
+                refresh()
+            }
+        }
+        return true
+    }
+
     private func prepare() {
         if automatic && !edited && !generating && poolProgress.complete {
             generate()
@@ -302,34 +344,20 @@ struct DJSetPlannerView: View {
                         ForEach(displayRows, id: \.url) { item in
                             HStack {
                                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
-                                    .onDrag {
-                                        dragged = item.url
-                                        let provider = NSItemProvider()
-                                        provider.registerDataRepresentation(forTypeIdentifier: Self.reorder.identifier, visibility: .ownProcess) { done in
-                                            done(Data([1]), nil)
-                                            return nil
-                                        }
-                                        return provider
+                                    .onDrag { startDrag(item.url) }
+                                DJSetDropRow(onDrop: { edge, providers in
+                                    drop(item.url, edge: edge, providers: providers)
+                                }) {
+                                    HStack {
+                                        Text(entries.isEmpty ? "—" : time(item.start)).monospacedDigit().frame(width: 96, alignment: .leading)
+                                        if item.url == anchor { Image(systemName: "flag.fill").foregroundStyle(.orange) }
+                                        Text(item.url.deletingPathExtension().lastPathComponent).lineLimit(1)
+                                        Spacer()
+                                        Text(entries.isEmpty ? "—" : String(format: "%.1f s", item.overlap)).monospacedDigit().foregroundStyle(.secondary)
                                     }
-                                Text(entries.isEmpty ? "—" : time(item.start)).monospacedDigit().frame(width: 96, alignment: .leading)
-                                if item.url == anchor { Image(systemName: "flag.fill").foregroundStyle(.orange) }
-                                Text(item.url.deletingPathExtension().lastPathComponent).lineLimit(1)
-                                Spacer()
-                                Text(entries.isEmpty ? "—" : String(format: "%.1f s", item.overlap)).monospacedDigit().foregroundStyle(.secondary)
+                                }
                             }
                             .help(reason(item.url))
-                            .contentShape(Rectangle())
-                            .onDrop(of: [Self.reorder], isTargeted: nil) { providers in
-                                guard let dragged, let i = urls.firstIndex(of: dragged),
-                                      let j = urls.firstIndex(of: item.url), i != j else { return false }
-                                self.dragged = nil
-                                orders[option].remove(at: i)
-                                orders[option].insert(dragged, at: j)
-                                edited = true
-                                automatic = false
-                                refresh()
-                                return true
-                            }
                         }
                     }
                 }.frame(minHeight: 76, maxHeight: .infinity).disabled(saving || generating || saved != nil)
@@ -355,7 +383,12 @@ struct DJSetPlannerView: View {
         }
         .padding(22).frame(width: 650, height: 598)
         .interactiveDismissDisabled(saving || generating)
-        .onChange(of: option) { _ in refresh() }
+        .onChange(of: option) { _ in dragged = nil; refresh() }
+        .onChange(of: orders) { _ in dragged = nil }
+        .onChange(of: sources) { _ in dragged = nil }
+        .onChange(of: generating) { _ in dragged = nil }
+        .onChange(of: saving) { _ in dragged = nil }
+        .onDisappear { dragged = nil }
         .onAppear {
             retry(orderProgress.missing.union(poolProgress.missing))
             prepare()
@@ -409,5 +442,33 @@ struct DJSetPlannerView: View {
                 message = nil
             } catch { message = error.localizedDescription }
         }
+    }
+}
+
+
+/// Two drop zones provide explicit insertion edges beside the visible track.
+private struct DJSetDropRow<Content: View>: View {
+    let onDrop: (DJSetReorder.Edge, [NSItemProvider]) -> Bool
+    @ViewBuilder var content: Content
+    @State private var before = false
+    @State private var after = false
+
+    var body: some View {
+        content
+            .padding(.vertical, 3)
+            .overlay {
+                VStack(spacing: 0) {
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onDrop(of: [DJSetPlannerView.reorder], isTargeted: $before) { onDrop(.before, $0) }
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onDrop(of: [DJSetPlannerView.reorder], isTargeted: $after) { onDrop(.after, $0) }
+                }
+            }
+            .overlay(alignment: .top) {
+                if before { Capsule().fill(Color.accentColor).frame(height: 3).allowsHitTesting(false) }
+            }
+            .overlay(alignment: .bottom) {
+                if after { Capsule().fill(Color.accentColor).frame(height: 3).allowsHitTesting(false) }
+            }
     }
 }

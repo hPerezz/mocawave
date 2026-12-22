@@ -145,6 +145,53 @@ private actor ReadGate {
         }
         precondition(queue.results[missing] != nil)
         precondition(!queue.failed.contains(missing))
+        // Keep both URLs in the same queue while a failing file is repaired.
+        let retry = directory.appendingPathComponent("retry.wav")
+        let unrelated = directory.appendingPathComponent("unrelated.wav")
+        try Data([0]).write(to: retry)
+        try Data([7]).write(to: unrelated)
+        let retryCache = directory.appendingPathComponent("retry-cache")
+        let retryQueue = DJAnalysisQueue(cacheDirectory: retryCache, reader: { url in
+            guard let byte = try? Data(contentsOf: url).first, byte > 0 else { return nil }
+            return DJTrackMetadata(title: nil, artist: nil, duration: Double(byte))
+        })
+        retryQueue.enqueue([retry, unrelated])
+        while !retryQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(retryQueue.failed == [retry])
+        precondition(retryQueue.results[retry] == nil)
+        precondition(retryQueue.results[unrelated]?.duration == 7)
+        try Data([4]).write(to: retry)
+        retryQueue.enqueue([retry, retry])
+        precondition(retryQueue.pending == [retry])
+        precondition(retryQueue.failed.isEmpty)
+        while !retryQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(retryQueue.results[retry]?.duration == 4)
+        precondition(retryQueue.results[unrelated]?.duration == 7)
+        precondition(retryQueue.failed.isEmpty)
+
+        // Preserve the real cache stamp/path and corrupt only the duration.
+        let retryCacheFiles = try FileManager.default.contentsOfDirectory(at: retryCache, includingPropertiesForKeys: nil)
+        var repairedEntries = 0
+        for file in retryCacheFiles {
+            let data = try Data(contentsOf: file)
+            var entry = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            guard entry["path"] as? String == retry.path else { continue }
+            var metadata = entry["metadata"] as! [String: Any]
+            metadata["duration"] = 0
+            entry["metadata"] = metadata
+            try JSONSerialization.data(withJSONObject: entry).write(to: file, options: .atomic)
+            repairedEntries += 1
+        }
+        precondition(repairedEntries == 1)
+        precondition(DJAnalysisQueue.cachedDuration(for: retry, directory: retryCache) == nil)
+        precondition(DJAnalysisQueue.cachedDuration(for: unrelated, directory: retryCache) == 7)
+        retryQueue.enqueue([retry])
+        while !retryQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        precondition(retryQueue.results[retry]?.duration == 4)
+        precondition(retryQueue.failed.isEmpty)
+        precondition(DJAnalysisQueue.cachedDuration(for: retry, directory: retryCache) == 4)
+        precondition(retryQueue.results[unrelated]?.duration == 7)
+        precondition(DJAnalysisQueue.cachedDuration(for: unrelated, directory: retryCache) == 7)
         let low = directory.appendingPathComponent("low.wav")
         let high = directory.appendingPathComponent("high.wav")
         for (url, frequency) in [(low, 80.0), (high, 6_000.0)] {
