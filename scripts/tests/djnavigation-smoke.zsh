@@ -36,6 +36,13 @@ final class StubPlayer {
 }
 
 @MainActor
+final class MediaTransport {
+    static let shared = MediaTransport()
+    func playbackStarted(in tab: PlayerTab) {}
+    func refresh() {}
+}
+
+@MainActor
 final class PlayerTab {
     let id = UUID()
     let viewModel = StubPlayer()

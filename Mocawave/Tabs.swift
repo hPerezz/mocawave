@@ -179,6 +179,7 @@ final class TabStore: ObservableObject {
         tab.viewModel.stopAndReset()
         watchers[id] = nil
         tabs.remove(at: index)
+        MediaTransport.shared.refresh()
         if tabs.isEmpty {
             let fresh = PlayerTab()
             tabs = [fresh]
@@ -222,8 +223,14 @@ final class TabStore: ObservableObject {
         let id = tab.id
         watchers[id] = tab.viewModel.$isPlaying
             .removeDuplicates()
-            .filter { $0 }
-            .sink { [weak self] _ in self?.pauseAll(except: id) }
+            .sink { [weak self, weak tab] isPlaying in
+                guard let self, let tab else { return }
+                if isPlaying {
+                    self.pauseAll(except: id)
+                    MediaTransport.shared.playbackStarted(in: tab)
+                }
+                Task { @MainActor in MediaTransport.shared.refresh() }
+            }
     }
 
     private func pauseAll(except id: UUID) {

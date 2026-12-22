@@ -194,6 +194,9 @@ struct DJBrowserView: View {
     @ObservedObject var session: DJBrowserSession
     let onAnalyze: () -> Void
     @State private var dropTargeted = false
+    @State private var keyMonitor: Any?
+    @State private var windowRef: NSWindow?
+    @FocusState private var searchFocused: Bool
     @State private var draggedTrack: URL?
     @State private var insertion: PlaylistInsertion?
 
@@ -260,6 +263,7 @@ struct DJBrowserView: View {
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                         TextField("Search tracks", text: $session.query).textFieldStyle(.plain)
+                            .focused($searchFocused)
                         if !session.query.isEmpty {
                             Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                                 .buttonStyle(.plain)
@@ -279,9 +283,17 @@ struct DJBrowserView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(.thinMaterial)
+        .configureWindow { window in windowRef = window }
         .onAppear {
+            installKeyMonitor()
             addFolders(session.restoreFolders(), remember: false)
             session.updateOpenTracks(openTracks)
+        }
+        .onDisappear {
+            if let keyMonitor {
+                NSEvent.removeMonitor(keyMonitor)
+                self.keyMonitor = nil
+            }
         }
         .onChange(of: openTracks) { urls in
             session.updateOpenTracks(urls)
@@ -508,6 +520,7 @@ struct DJBrowserView: View {
                                    },
                                    metadataDirectory: session.queue.cacheDirectory,
                                    nextTrack: nextTrackSnapshot) { url in
+                            searchFocused = false
                             session.selection = url
                             proxy.scrollTo(url, anchor: .center)
                         }
@@ -619,14 +632,39 @@ struct DJBrowserView: View {
             waveformQueue: session.waveformQueue, showWaveform: showWaveform,
             query: session.query, selected: session.selection == url, grip: grip)
             .onTapGesture(count: 2) {
+                searchFocused = false
                 session.selection = url
-                let tab = store.open(url)
-                if tab.viewModel.duration > 0 && !tab.viewModel.isPlaying && !tab.viewModel.isPreparingAudio {
-                    tab.viewModel.togglePlay()
+                playTrack(url)
+            }
+            .simultaneousGesture(TapGesture().onEnded {
+                searchFocused = false
+                session.selection = url
+            })
+            .contextMenu { Button("Open in Analyze") { open(url) } }
+    }
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            guard store.showingDJBrowser,
+                  PlaybackSpaceShortcut.accepts(event, in: windowRef) else { return event }
+            if !event.isARepeat {
+                let vm = store.selected.viewModel
+                if vm.duration > 0 {
+                    vm.togglePlay()
+                } else if !vm.isPreparingAudio, let url = session.selection, tracks.contains(url) {
+                    playTrack(url)
                 }
             }
-            .simultaneousGesture(TapGesture().onEnded { session.selection = url })
-            .contextMenu { Button("Open in Analyze") { open(url) } }
+            return nil
+        }
+    }
+
+    private func playTrack(_ url: URL) {
+        let tab = store.open(url)
+        if tab.viewModel.duration > 0 && !tab.viewModel.isPlaying && !tab.viewModel.isPreparingAudio {
+            tab.viewModel.togglePlay()
+        }
     }
 
     private func clearPlaylistDrag() {
@@ -635,6 +673,7 @@ struct DJBrowserView: View {
     }
 
     private func open(_ url: URL) {
+        searchFocused = false
         session.selection = url
         store.open(url)
         onAnalyze()

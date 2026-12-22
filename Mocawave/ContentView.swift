@@ -825,6 +825,19 @@ struct TopBarWaveformToggleCell: View {
     }
 }
 
+@MainActor
+enum PlaybackSpaceShortcut {
+    static func accepts(_ event: NSEvent, in window: NSWindow?) -> Bool {
+        guard event.keyCode == 49,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock).isEmpty,
+              let window, event.window === window, window.isKeyWindow,
+              !((window is NSPanel) || window.attachedSheet != nil || NSApp.modalWindow != nil),
+              !(window.firstResponder is NSTextView),
+              !(window.firstResponder is NSTextField) else { return false }
+        return true
+    }
+}
+
 struct ContentView: View {
     @StateObject private var viewModel: AudioPlayerViewModel
     @State private var isDropTargeted = false
@@ -2017,6 +2030,7 @@ struct ContentView: View {
     }
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
+        guard !tabStore.showingDJBrowser, tabStore.selectedID == tab.id else { return false }
         #if MOCA_LIVE_DEV
         if reviewAnchor != nil { return false }
         #endif
@@ -2122,7 +2136,8 @@ struct ContentView: View {
 
         switch event.keyCode {
         case 49: // space
-            viewModel.togglePlay()
+            guard PlaybackSpaceShortcut.accepts(event, in: windowRef) else { return false }
+            if !event.isARepeat { viewModel.togglePlay() }
             return true
         case 123: // left arrow
             viewModel.seek(to: viewModel.currentTime - seekStep)

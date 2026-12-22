@@ -17,6 +17,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             #if MOCA_LIVE_DEV
             DevPreview.start()
             #endif
+            MediaTransport.shared.start(store: TabStore.shared)
             showMainWindow()
         }
         NSApp.activate(ignoringOtherApps: true)
