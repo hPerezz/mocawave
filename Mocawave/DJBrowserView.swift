@@ -194,8 +194,11 @@ struct DJBrowserView: View {
     @ObservedObject var session: DJBrowserSession
     let onAnalyze: () -> Void
     @StateObject private var liveSets = DJLiveSetStore()
-    @State private var draft: DJLiveSet?
-    @State private var planningSet = false
+    private struct PlannerRequest: Identifiable {
+        let id = UUID()
+        let draft: DJLiveSet?
+    }
+    @State private var planner: PlannerRequest?
     @State private var soundOrder: [URL]?
     @State private var soundLabels = [URL: String]()
     @State private var transitionsByURL = [URL: String]()
@@ -321,15 +324,14 @@ struct DJBrowserView: View {
                     .help("Preview a sequence by sound, tempo and key, starting from the selected track. Original order is preserved.")
                     Button {
                         searchFocused = false
-                        draft = nil
-                        planningSet = true
+                        planner = PlannerRequest(draft: nil)
                     } label: {
                         Label("New Set", systemImage: "clock.badge.checkmark")
                     }
                     .disabled(tracks.isEmpty || !session.query.isEmpty || session.source == .pending)
                     .help("Clear search to plan a set. Plan a timed set from the visible tracks in order")
-                    .sheet(isPresented: $planningSet) {
-                        DJSetPlannerView(session: session, store: store, urls: tracks, title: libraryTitle, library: liveSets, draft: draft)
+                    .sheet(item: $planner) { request in
+                        DJSetPlannerView(session: session, store: store, urls: tracks, title: libraryTitle, library: liveSets, draft: request.draft)
                     }
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
@@ -412,8 +414,7 @@ struct DJBrowserView: View {
                 Menu {
                     ForEach(liveSets.sets) { item in
                         Button(item.name + " · " + String(item.minutes) + " min") {
-                            draft = item
-                            planningSet = true
+                            planner = PlannerRequest(draft: item)
                         }
                     }
                 } label: { Label("Live Sets", systemImage: "music.note.list") }
