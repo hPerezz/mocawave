@@ -14,6 +14,14 @@ import Foundation
             precondition(abs(previous.start + previous.duration - current.start - current.overlap) < 1e-6)
             precondition(current.overlap >= 0 && current.overlap <= 60)
         }
+        for (seconds, displayed, expected) in [(0.0, "0.0 s", true), (9.94, "9.9 s", true), (9.96, "10.0 s", false), (10.0, "10.0 s", false), (20.0, "20.0 s", false)] {
+            let entry = DJTimedSet.Entry(url: urls[0], start: 0, duration: 240, overlap: seconds)
+            precondition(DJTimedSet.displayedOverlap(seconds) == displayed)
+            precondition(DJTimedSet.needsRehearsal(entry, at: 1) == expected)
+            precondition(!DJTimedSet.needsRehearsal(entry, at: 0))
+        }
+        let boundary = DJTimedSet.Entry(url: urls[0], start: 0, duration: 240, overlap: 9.95)
+        precondition(DJTimedSet.needsRehearsal(boundary, at: 1) == (DJTimedSet.displayedOverlap(9.95) == "9.9 s"))
         print("DJTimedSet fixture passed")
     }
 }

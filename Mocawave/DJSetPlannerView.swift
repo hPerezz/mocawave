@@ -330,6 +330,13 @@ struct DJSetPlannerView: View {
             if !stale {
                 HStack {
                     Text("\(entries.count) of \(urls.count) tracks").bold()
+                    let shortCount = entries.enumerated().filter { DJTimedSet.needsRehearsal($0.element, at: $0.offset) }.count
+                    if shortCount > 0 {
+                        Label("\(shortCount) to rehearse", systemImage: "exclamationmark.circle")
+                            .font(.caption).foregroundStyle(.orange)
+                            .help("Incoming overlaps under 10 seconds at the displayed precision.")
+                            .accessibilityLabel("\(shortCount) transitions to rehearse: incoming overlaps under 10 seconds")
+                    }
                     Spacer()
                     Text(entries.isEmpty ? "" : "Planned  " + time(Double(minutes * 60))).monospacedDigit()
                 }
@@ -341,7 +348,7 @@ struct DJSetPlannerView: View {
                 }.font(.caption.bold()).foregroundStyle(.secondary)
                 ScrollView {
                     LazyVStack(spacing: 7) {
-                        ForEach(displayRows, id: \.url) { item in
+                        ForEach(Array(displayRows.enumerated()), id: \.element.url) { index, item in
                             HStack {
                                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                                     .onDrag { startDrag(item.url) }
@@ -353,7 +360,13 @@ struct DJSetPlannerView: View {
                                         if item.url == anchor { Image(systemName: "flag.fill").foregroundStyle(.orange) }
                                         Text(item.url.deletingPathExtension().lastPathComponent).lineLimit(1)
                                         Spacer()
-                                        Text(entries.isEmpty ? "—" : String(format: "%.1f s", item.overlap)).monospacedDigit().foregroundStyle(.secondary)
+                                        if !entries.isEmpty && DJTimedSet.needsRehearsal(item, at: index) {
+                                            Image(systemName: "exclamationmark.circle")
+                                                .foregroundStyle(.orange)
+                                                .help("Rehearse this incoming transition: overlap under 10 seconds.")
+                                                .accessibilityLabel("Rehearse incoming transition: overlap under 10 seconds")
+                                        }
+                                        Text(entries.isEmpty ? "—" : DJTimedSet.displayedOverlap(item.overlap)).monospacedDigit().foregroundStyle(.secondary)
                                     }
                                 }
                             }

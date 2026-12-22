@@ -9,6 +9,20 @@ nonisolated enum DJTimedSet {
         let overlap: Double
     }
 
+    static func displayedOverlap(_ seconds: Double) -> String {
+        formattedOverlap(seconds) + " s"
+    }
+
+    private static func formattedOverlap(_ seconds: Double) -> String {
+        String(format: "%.1f", seconds)
+    }
+
+    static func needsRehearsal(_ entry: Entry, at index: Int) -> Bool {
+        guard index > 0 else { return false }
+        // Use the same displayed precision as the planner's overlap column.
+        return Double(formattedOverlap(entry.overlap)).map { $0 < 10 } ?? false
+    }
+
     enum PlanningError: LocalizedError {
         case invalid(String)
         case coverage(String)
