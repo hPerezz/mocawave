@@ -4,17 +4,31 @@ import CryptoKit
 import Foundation
 import Darwin
 
+nonisolated struct DJAudioTraits: Codable, Equatable, Sendable {
+    let bass: Double
+    let brightness: Double
+    let density: Double
+    let dynamics: Double
+}
+
 nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
     let title: String?
     let artist: String?
     let duration: Double?
     let fileGenre: String?
+    let bpm: Int?
+    let key: String?
+    let traits: DJAudioTraits?
 
-    init(title: String?, artist: String?, duration: Double?, fileGenre: String? = nil) {
+    init(title: String?, artist: String?, duration: Double?, fileGenre: String? = nil,
+         bpm: Int? = nil, key: String? = nil, traits: DJAudioTraits? = nil) {
         self.title = title
         self.artist = artist
         self.duration = duration
         self.fileGenre = fileGenre
+        self.bpm = bpm
+        self.key = key
+        self.traits = traits
     }
 }
 
@@ -144,7 +158,7 @@ final class DJAnalysisQueue: ObservableObject {
                                               expectedStamp: FileStamp) -> DJTrackMetadata? {
         guard let data = try? Data(contentsOf: file),
               let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
-              entry.version == 3, entry.path == url.path,
+              entry.version == 5, entry.path == url.path,
               entry.stamp == expectedStamp else { return nil }
         return entry.metadata
     }
@@ -173,7 +187,7 @@ final class DJAnalysisQueue: ObservableObject {
         }
 
         guard let metadata = await reader(url), stamp(url) == before else { return nil }
-        let entry = CacheEntry(version: 3, path: url.path, stamp: before, metadata: metadata)
+        let entry = CacheEntry(version: 5, path: url.path, stamp: before, metadata: metadata)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(entry).write(to: cacheFile, options: .atomic)
@@ -207,11 +221,146 @@ final class DJAnalysisQueue: ObservableObject {
         let artist = await stringValue(common, identifier: .commonIdentifierArtist)
         let metadata = (try? await asset.load(.metadata)) ?? []
         let genre = await embeddedGenre(metadata)
+        var bpm = await embeddedBPM(metadata)
+        var key = await embeddedKey(metadata)
+        #if MOCA_LIVE_DEV
+        if bpm == nil {
+            bpm = try? BPMAnalyzer4.analyze(url: url)
+        }
+        if key == nil, let result = try? KeyAnalyzer.analyze(url: url) {
+            key = result.camelot ?? result.key
+        }
+        #endif
+        let traits = try? audioTraits(url)
         let seconds = duration.seconds
 
         return DJTrackMetadata(title: title, artist: artist,
                                duration: seconds.isFinite && seconds >= 0 ? seconds : nil,
-                               fileGenre: genre)
+                               fileGenre: genre, bpm: bpm, key: key, traits: traits)
+    }
+
+    // Three distributed excerpts capture the body of a track while avoiding intros and outros.
+    // Energy ratios and relative levels are independent of overall mastering gain.
+    nonisolated private static func audioTraits(_ url: URL) throws -> DJAudioTraits? {
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let format = file.processingFormat
+        let rate = format.sampleRate
+        let channels = Int(format.channelCount)
+        guard rate >= 8_000, channels > 0, file.length > 0 else { return nil }
+        let windowLength = min(file.length, AVAudioFramePosition(8 * rate))
+        let starts = file.length <= windowLength * 3 ? [0, file.length - windowLength] :
+            [0.15, 0.50, 0.85].map { AVAudioFramePosition(Double(file.length - windowLength) * $0) }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format,
+                                            frameCapacity: AVAudioFrameCount(windowLength)) else { return nil }
+
+        // One-pole low-pass and high-pass split at approximately 160 Hz and 3 kHz.
+        let bassCoefficient = Float(1 - exp(-2 * Double.pi * 160 / rate))
+        let topCoefficient = Float(1 - exp(-2 * Double.pi * 3_000 / rate))
+        let frameSize = max(1, Int(rate * 0.02))
+        var totalEnergy = 0.0
+        var bassEnergy = 0.0
+        var topEnergy = 0.0
+        var levels: [Double] = []
+        var attackCount = 0
+        var measuredSeconds = 0.0
+
+        for start in Set(starts).sorted() {
+            file.framePosition = start
+            try file.read(into: buffer, frameCount: AVAudioFrameCount(windowLength))
+            guard let samples = buffer.floatChannelData else { continue }
+            let frameCount = Int(buffer.frameLength)
+            var lows = [Float](repeating: 0, count: channels)
+            var highLows = lows
+            var previousLevel: Double?
+            var lastAttack = -5
+            var segmentLevels: [Double] = []
+            var segmentHighs: [Double] = []
+            for offset in stride(from: 0, to: frameCount - frameSize + 1, by: frameSize) {
+                var energy = 0.0
+                var lowEnergy = 0.0
+                var highEnergy = 0.0
+                for channel in 0..<channels {
+                    let data = samples[channel]
+                    var low = lows[channel]
+                    var highLow = highLows[channel]
+                    for index in offset..<(offset + frameSize) {
+                        let value = data[index]
+                        low += bassCoefficient * (value - low)
+                        highLow += topCoefficient * (value - highLow)
+                        let high = value - highLow
+                        energy += Double(value * value)
+                        lowEnergy += Double(low * low)
+                        highEnergy += Double(high * high)
+                    }
+                    lows[channel] = low
+                    highLows[channel] = highLow
+                }
+                totalEnergy += energy
+                bassEnergy += lowEnergy
+                topEnergy += highEnergy
+                let sampleCount = Double(frameSize * channels)
+                segmentLevels.append(energy / sampleCount)
+                segmentHighs.append(highEnergy / sampleCount)
+            }
+
+            let averageHigh = segmentHighs.reduce(0, +) / Double(max(1, segmentHighs.count))
+            for (index, highEnergy) in segmentHighs.enumerated() {
+                // Count upward spectral envelope jumps with an 80 ms refractory period.
+                if let previousLevel, index - lastAttack >= 4,
+                   highEnergy > averageHigh * 0.12, highEnergy > previousLevel * 1.8 {
+                    attackCount += 1
+                    lastAttack = index
+                }
+                previousLevel = highEnergy
+            }
+            measuredSeconds += Double(segmentLevels.count * frameSize) / rate
+            // 100 ms power measurements smooth individual waveform cycles and drum transients.
+            for offset in stride(from: 0, to: segmentLevels.count - 4, by: 5) {
+                let mean = segmentLevels[offset..<(offset + 5)].reduce(0, +) / 5
+                levels.append(mean)
+            }
+        }
+        guard totalEnergy > 0, measuredSeconds > 0, !levels.isEmpty else { return nil }
+        levels.sort()
+        let quiet = levels[Int(Double(levels.count - 1) * 0.10)]
+        let loud = levels[Int(Double(levels.count - 1) * 0.90)]
+        guard loud > 0 else { return nil }
+        let rangeDB = 10 * log10(loud / max(quiet, loud * 0.001))
+        return DJAudioTraits(
+            bass: min(1, max(0, bassEnergy / totalEnergy)),
+            brightness: min(1, max(0, sqrt(topEnergy / totalEnergy))),
+            density: min(1, Double(attackCount) / measuredSeconds / 8),
+            dynamics: min(1, max(0, rangeDB / 24))
+        )
+    }
+
+    nonisolated private static func embeddedBPM(_ metadata: [AVMetadataItem]) async -> Int? {
+        for item in metadata where item.identifier == .id3MetadataBeatsPerMinute ||
+            item.identifier == .iTunesMetadataBeatsPerMin || item.commonKey?.rawValue == "tempo" {
+            guard let value = try? await item.load(.stringValue),
+                  let bpm = Double(value.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  bpm.isFinite, (30...300).contains(bpm) else { continue }
+            return Int(bpm.rounded())
+        }
+        return nil
+    }
+
+    nonisolated private static func embeddedKey(_ metadata: [AVMetadataItem]) async -> String? {
+        for item in AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .id3MetadataInitialKey) {
+            guard let value = try? await item.load(.stringValue) else { continue }
+            let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            let code = key.uppercased()
+            if let ring = code.last, ring == "A" || ring == "B",
+               let number = Int(code.dropLast()), (1...12).contains(number) {
+                return "\(number)\(ring)"
+            }
+            // ID3 musical notation uses A–G, optional accidental, and optional minor suffix.
+            if key.range(of: #"^[A-Ga-g][#b♯♭]?(?:m|M|\s*(?i:maj(?:or)?|min(?:or)?))?$"#,
+                         options: .regularExpression) != nil {
+                return key
+            }
+        }
+        return nil
     }
 
     nonisolated private static func embeddedGenre(_ metadata: [AVMetadataItem]) async -> String? {

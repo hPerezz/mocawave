@@ -145,6 +145,28 @@ private actor ReadGate {
         }
         precondition(queue.results[missing] != nil)
         precondition(!queue.failed.contains(missing))
-        print("PASS: duration, missing/corrupt files, dedup, persistent cache, invalidation, retry")
+        let low = directory.appendingPathComponent("low.wav")
+        let high = directory.appendingPathComponent("high.wav")
+        for (url, frequency) in [(low, 80.0), (high, 6_000.0)] {
+            buffer.frameLength = 44100
+            for index in 0..<Int(buffer.frameLength) {
+                buffer.floatChannelData![0][index] = Float(0.35 * sin(Double(index) * frequency * 2 * .pi / 44100))
+            }
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        let lowMetadata = await DJAnalysisQueue.readMetadata(low)
+        let highMetadata = await DJAnalysisQueue.readMetadata(high)
+        guard let lowTraits = lowMetadata?.traits, let highTraits = highMetadata?.traits else {
+            preconditionFailure("Expected PCM audio traits")
+        }
+        precondition(lowTraits.bass > highTraits.bass)
+        precondition(lowTraits.brightness < highTraits.brightness)
+        for traits in [lowTraits, highTraits] {
+            precondition([traits.bass, traits.brightness, traits.density, traits.dynamics].allSatisfy {
+                $0.isFinite && (0...1).contains($0)
+            })
+        }
+        print("PASS: duration, missing/corrupt files, dedup, cache, invalidation, retry, audio traits")
     }
 }

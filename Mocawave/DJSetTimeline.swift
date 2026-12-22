@@ -22,17 +22,17 @@ nonisolated struct DJSetTimeline {
     let segments: [Segment]
     let blocks: [Block]
 
-    init(urls: [URL], metadata: [URL: DJTrackMetadata]) {
+    init(urls: [URL], metadata: [URL: DJTrackMetadata], soundLabels: [URL: String]? = nil) {
         var missing = 0
         var sum = 0.0
         let tracks = urls.map { url -> (duration: Double?, genre: String?) in
             let track = metadata[url]
             if let duration = track?.duration, duration.isFinite, duration > 0 {
                 sum += duration
-                return (duration, track?.fileGenre)
+                return (duration, soundLabels.map { $0[url] ?? "Unmeasured" } ?? DJGenre.resolve(track?.fileGenre, url).label)
             }
             missing += 1
-            return (nil, track?.fileGenre)
+            return (nil, soundLabels.map { $0[url] ?? "Unmeasured" } ?? DJGenre.resolve(track?.fileGenre, url).label)
         }
         missingDurationCount = missing
         let total = missingDurationCount == 0 && sum.isFinite ? sum : nil
@@ -75,5 +75,34 @@ nonisolated struct DJSetTimeline {
         }
         self.segments = segments
         self.blocks = blocks
+    }
+}
+
+nonisolated enum DJGenre {
+    private static let aliases = [
+        "deep house": "Deep House", "house deep": "Deep House",
+        "progressive house": "Progressive House", "prog house": "Progressive House",
+        "house progressive": "Progressive House", "indie dance": "Indie Dance",
+        "melodic techno": "Melodic Techno", "tech house": "Tech House",
+        "afro house": "Afro House", "organic house": "Organic House",
+        "drum and bass": "Drum & Bass", "drum & bass": "Drum & Bass",
+        "dnb": "Drum & Bass", "nu disco": "Nu Disco", "house": "House",
+        "techno": "Techno", "progressive": "Progressive"
+    ]
+
+    static func resolve(_ tag: String?, _ url: URL) -> (label: String?, source: String) {
+        let raw = tag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let parts = raw.components(separatedBy: CharacterSet(charactersIn: ",;/"))
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        let folder = url.deletingLastPathComponent().lastPathComponent
+        let hint = aliases[folder.drop(while: { $0.isNumber || $0 == " " || $0 == "-" }).lowercased()]
+        let specific = parts.first { !["electronic","electronica","dance","house","unknown","other","edm"].contains($0) }
+        if let specific {
+            return (aliases[specific] ?? (parts.count == 1 ? raw : specific.capitalized), "File tag · " + raw)
+        }
+        if let hint, parts.first != "house" || hint.contains("House") {
+            return (hint, "Folder · " + folder + (raw.isEmpty ? "" : "  /  File tag · " + raw))
+        }
+        return (raw.isEmpty ? nil : raw, raw.isEmpty ? "No genre tag" : "File tag · " + raw)
     }
 }

@@ -193,6 +193,14 @@ struct DJBrowserView: View {
     @ObservedObject var store: TabStore
     @ObservedObject var session: DJBrowserSession
     let onAnalyze: () -> Void
+    @StateObject private var liveSets = DJLiveSetStore()
+    @State private var draft: DJLiveSet?
+    @State private var planningSet = false
+    @State private var soundOrder: [URL]?
+    @State private var soundLabels = [URL: String]()
+    @State private var transitionsByURL = [URL: String]()
+    @State private var arranging: Task<Void, Never>?
+    @State private var soundNotice: String?
     @State private var dropTargeted = false
     @State private var keyMonitor: Any?
     @State private var windowRef: NSWindow?
@@ -221,7 +229,52 @@ struct DJBrowserView: View {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
     }
 
-    private var tracks: [URL] {
+    private var tracks: [URL] { soundOrder ?? sourceTracks }
+
+    private func resetSoundOrder() {
+        arranging?.cancel()
+        arranging = nil
+        soundOrder = nil
+        soundLabels = [:]
+        transitionsByURL = [:]
+        soundNotice = nil
+    }
+
+    private func toggleSoundOrder() {
+        if soundOrder != nil || arranging != nil { resetSoundOrder(); return }
+        let list = sourceTracks
+        let info = session.queue.results
+        let seed = session.selection
+        guard list.lazy.filter({ info[$0]?.traits != nil }).prefix(2).count >= 2 else {
+            soundNotice = "Two measured tracks needed. Wait for the scan or rescan the folder."
+            return
+        }
+        soundNotice = nil
+        arranging = Task {
+            let snapshot = await Task.detached(priority: .userInitiated) {
+                let sorted = DJSonicOrder.arrange(list, metadata: info, seed: seed)
+                let measured = list.compactMap { info[$0] }.filter { $0.traits != nil }
+                var labels = [URL: String]()
+                var reasons = [URL: String]()
+                for (index, url) in sorted.enumerated() {
+                    guard let item = info[url], item.traits != nil else { continue }
+                    labels[url] = DJSonicOrder.label(item, among: measured)
+                    if index > 0, let previous = info[sorted[index-1]], previous.traits != nil {
+                        reasons[url] = DJSonicOrder.reason(previous, item)
+                    }
+                }
+                return (sorted, labels, reasons)
+            }.value
+            guard !Task.isCancelled else { return }
+            arranging = nil
+            guard list == sourceTracks else { return }
+            soundOrder = snapshot.0
+            soundLabels = snapshot.1
+            transitionsByURL = snapshot.2
+        }
+    }
+
+    private var sourceTracks: [URL] {
         let urls: Set<URL>
         switch session.source {
         case .all: return session.allTracks
@@ -260,6 +313,24 @@ struct DJBrowserView: View {
                         }
                     }
                     Spacer()
+                    Button(action: toggleSoundOrder) {
+                        Label(arranging != nil ? "Cancel" : soundOrder == nil ? "By sound" : "Original order",
+                              systemImage: soundOrder == nil ? "waveform.path" : "arrow.uturn.backward")
+                    }
+                    .disabled(sourceTracks.count < 2 || session.source == .pending || !session.query.isEmpty)
+                    .help("Preview a sequence by sound, tempo and key, starting from the selected track. Original order is preserved.")
+                    Button {
+                        searchFocused = false
+                        draft = nil
+                        planningSet = true
+                    } label: {
+                        Label("New Set", systemImage: "clock.badge.checkmark")
+                    }
+                    .disabled(tracks.isEmpty || !session.query.isEmpty || session.source == .pending)
+                    .help("Clear search to plan a set. Plan a timed set from the visible tracks in order")
+                    .sheet(isPresented: $planningSet) {
+                        DJSetPlannerView(session: session, store: store, urls: tracks, title: libraryTitle, library: liveSets, draft: draft)
+                    }
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                         TextField("Search tracks", text: $session.query).textFieldStyle(.plain)
@@ -276,6 +347,13 @@ struct DJBrowserView: View {
                 .padding(.trailing, 18).padding(.vertical, 9)
                 .background(WindowDragArea())
                 Divider()
+                if soundOrder != nil || soundNotice != nil {
+                    HStack {
+                        Text(soundNotice ?? "Sound order · Relative to this selection · Hover over a track for the transition")
+                        Spacer()
+                        Button("×") { resetSoundOrder() }.buttonStyle(.plain)
+                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 4)
+                }
                 DJBrowserPlayer(vm: store.selected.viewModel, onAnalyze: onAnalyze)
                 Divider()
                 trackList
@@ -295,6 +373,9 @@ struct DJBrowserView: View {
                 self.keyMonitor = nil
             }
         }
+        .onChange(of: session.source) { _ in resetSoundOrder() }
+        .onChange(of: sourceTracks) { _ in resetSoundOrder() }
+        .onChange(of: session.scanning) { _ in resetSoundOrder() }
         .onChange(of: openTracks) { urls in
             session.updateOpenTracks(urls)
         }
@@ -319,7 +400,7 @@ struct DJBrowserView: View {
                 .padding(.horizontal, 10)
             sourceRow("All tracks", icon: "music.note.list", count: session.allTracks.count, source: .all)
             sourceRow("Open tracks", icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened)
-            sourceRow("Metadata queue", icon: "list.bullet", count: session.queue.pending.count, source: .pending)
+            sourceRow("Analysis queue", icon: "list.bullet", count: session.queue.pending.count, source: .pending)
             if !session.queue.failed.isEmpty {
                 Text("\(session.queue.failed.count) tracks could not be read")
                     .font(.caption)
@@ -327,6 +408,17 @@ struct DJBrowserView: View {
                     .padding(.horizontal, 10)
             }
 
+            if !liveSets.sets.isEmpty {
+                Menu {
+                    ForEach(liveSets.sets) { item in
+                        Button(item.name + " · " + String(item.minutes) + " min") {
+                            draft = item
+                            planningSet = true
+                        }
+                    }
+                } label: { Label("Live Sets", systemImage: "music.note.list") }
+                .padding(.horizontal, 8)
+            }
             HStack {
                 Text("Folders & playlists")
                     .font(.caption.weight(.semibold))
@@ -457,7 +549,7 @@ struct DJBrowserView: View {
     private func trackList(showWaveform: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                if reorderFolder != nil {
+                if reorderFolder != nil && soundOrder == nil {
                     Color.clear.frame(width: 16, height: 1)
                 }
                 HStack(spacing: 8) {
@@ -475,7 +567,7 @@ struct DJBrowserView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Artist").frame(width: 140, alignment: .leading)
+                Text(soundOrder == nil ? "Artist / Genre" : "Artist / Sound").frame(width: 140, alignment: .leading)
                 if showWaveform {
                     Text("Waveform").frame(width: 124, alignment: .leading)
                 }
@@ -512,7 +604,7 @@ struct DJBrowserView: View {
                     }
                     if reorderFolder != nil && tracks.count >= 2 {
                         Divider()
-                        DJSetStrip(timeline: DJSetTimeline(urls: tracks, metadata: session.queue.results),
+                        DJSetStrip(timeline: DJSetTimeline(urls: tracks, metadata: session.queue.results, soundLabels: soundOrder == nil ? nil : soundLabels),
                                    selection: session.selection,
                                    closedURLs: {
                                        let opened = Set(openTracks)
@@ -564,7 +656,14 @@ struct DJBrowserView: View {
         let openCount = playlist.filter { analyzed[$0] != nil }.count
         var cacheCount = 0
         for url in playlist where analyzed[url] == nil {
-            guard let cached = closed[url] else { continue }
+            guard let cached = closed[url] else {
+                if let meta = session.queue.results[url], let bpm = meta.bpm,
+                   let code = meta.key.flatMap({ CamelotKey($0)?.code }) {
+                    analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: code, energy: nil)
+                    cacheCount += 1
+                }
+                continue
+            }
             cacheCount += 1
             analyzed[url] = DJNextTrack.Track(url: url, bpm: cached.bpm,
                                              camelot: cached.camelot, energy: nil)
@@ -593,7 +692,7 @@ struct DJBrowserView: View {
 
     @ViewBuilder
     private func trackRow(_ url: URL, showWaveform: Bool) -> some View {
-        if let folder = reorderFolder {
+        if let folder = reorderFolder, soundOrder == nil {
             row(url, showWaveform: showWaveform, grip: {
                 draggedTrack = url
                 insertion = nil
@@ -627,6 +726,7 @@ struct DJBrowserView: View {
     private func row(_ url: URL, showWaveform: Bool, grip: (() -> NSItemProvider)?) -> some View {
         DJBrowserTrackRow(
             url: url,
+            sound: soundLabels[url], reason: transitionsByURL[url],
             vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
             metadata: session.queue.results[url],
             waveformQueue: session.waveformQueue, showWaveform: showWaveform,
@@ -852,6 +952,8 @@ private struct PlaylistRowDrop: DropDelegate {
 
 private struct DJBrowserTrackRow: View {
     let url: URL
+    let sound: String?
+    let reason: String?
     let vm: AudioPlayerViewModel?
     let metadata: DJTrackMetadata?
     let waveformQueue: DJWaveformQueue
@@ -862,10 +964,10 @@ private struct DJBrowserTrackRow: View {
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, metadata: metadata, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+            DJBrowserLoadedRow(vm: vm, url: url, sound: sound, reason: reason, metadata: metadata, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
         } else {
-            DJBrowserTrackCells(url: url, title: metadata?.title ?? url.deletingPathExtension().lastPathComponent,
-                                artist: metadata?.artist, duration: metadata?.duration, bpm: nil, key: nil, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+            DJBrowserTrackCells(url: url, sound: sound, reason: reason, title: metadata?.title ?? url.deletingPathExtension().lastPathComponent,
+                                artist: metadata?.artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
         }
     }
 }
@@ -873,6 +975,8 @@ private struct DJBrowserTrackRow: View {
 private struct DJBrowserLoadedRow: View {
     @ObservedObject var vm: AudioPlayerViewModel
     let url: URL
+    let sound: String?
+    let reason: String?
     let metadata: DJTrackMetadata?
     let waveformQueue: DJWaveformQueue
     let showWaveform: Bool
@@ -881,19 +985,22 @@ private struct DJBrowserLoadedRow: View {
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
-        DJBrowserTrackCells(url: url, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
-                            artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM,
-                            key: vm.analyzedKey, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+        DJBrowserTrackCells(url: url, sound: sound, reason: reason, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
+                            artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
+                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
     }
 }
 
 private struct DJBrowserTrackCells: View {
     let url: URL
+    let sound: String?
+    let reason: String?
     let title: String
     let artist: String?
     let duration: Double?
     let bpm: Int?
     let key: String?
+    let genre: String?
     let waveformQueue: DJWaveformQueue
     let showWaveform: Bool
     let query: String
@@ -907,7 +1014,8 @@ private struct DJBrowserTrackCells: View {
     }
 
     var body: some View {
-        let fields = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? ""]
+        let style = DJGenre.resolve(genre, url)
+        let fields = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", style.label ?? ""]
         if query.isEmpty || fields.contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
             HStack(spacing: 12) {
                 if let grip {
@@ -923,7 +1031,13 @@ private struct DJBrowserTrackCells: View {
                     Text(title).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(artist ?? "—").lineLimit(1).frame(width: 140, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(artist ?? "—").lineLimit(1)
+                    if let label = sound ?? style.label {
+                        Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help(reason ?? style.source)
+                    }
+                }.frame(width: 140, alignment: .leading)
                 if showWaveform {
                     DJWaveformThumbnail(queue: waveformQueue, url: url)
                         .frame(width: 124, height: 25)
@@ -939,7 +1053,7 @@ private struct DJBrowserTrackCells: View {
             .background(selected ? Color.accentColor.opacity(0.19) : .clear)
             .overlay(alignment: .bottom) { Divider().opacity(0.45) }
             .contentShape(Rectangle())
-            .help(url.path)
+            .help(reason ?? url.path)
         }
     }
 }
