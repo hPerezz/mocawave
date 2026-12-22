@@ -11,6 +11,14 @@ struct Fixture {
         let one = URL(fileURLWithPath: "/fixture/One.wav")
         let two = URL(fileURLWithPath: "/fixture/Two.wav")
         let three = URL(fileURLWithPath: "/fixture/Three.wav")
+        let unrelated = URL(fileURLWithPath: "/fixture/Unrelated.wav")
+        let progress = DJSetScanProgress(urls: [one, two, two, three],
+                                         durations: [one: 60, three: .nan],
+                                         pending: [two, unrelated])
+        precondition(progress.ready == [one] && progress.queued == [two] && progress.missing == [three])
+        precondition(progress.total == 3 && !progress.complete)
+        let finished = DJSetScanProgress(urls: [one], durations: [one: 60], pending: [unrelated])
+        precondition(finished.complete)
         let store = DJLiveSetStore(defaults: defaults)
         var draft = DJLiveSet(name: "Set", sources: [URL(fileURLWithPath: "/fixture", isDirectory: true)],
                               orders: [[one, two, three], [two, three, one], [three, one, two]],

@@ -69,6 +69,52 @@ struct DJSetPlannerView: View {
         _edited = State(initialValue: draft != nil)
     }
 
+    private func metadataDurations(for urls: [URL]) -> [URL: Double] {
+        var durations = [URL: Double]()
+        for url in urls {
+            durations[url] = session.queue.results[url]?.duration
+        }
+        return durations
+    }
+
+    private var orderDurations: [URL: Double] {
+        var durations = metadataDurations(for: urls)
+        for tab in store.tabs {
+            let vm = tab.viewModel
+            if let url = vm.loadedURL?.standardizedFileURL, vm.duration.isFinite, vm.duration > 0,
+               !(durations[url].map { $0.isFinite && $0 > 0 } ?? false) {
+                durations[url] = vm.duration
+            }
+        }
+        return durations
+    }
+
+    private var orderProgress: DJSetScanProgress {
+        DJSetScanProgress(urls: urls, durations: orderDurations, pending: Set(session.queue.pending))
+    }
+
+    private var poolProgress: DJSetScanProgress {
+        DJSetScanProgress(urls: poolURLs, durations: metadataDurations(for: poolURLs), pending: Set(session.queue.pending))
+    }
+
+    private func retry(_ urls: Set<URL>) {
+        session.queue.enqueue(urls.filter(\.isFileURL))
+    }
+
+    private func scanStatus(_ title: String, _ progress: DJSetScanProgress) -> some View {
+        HStack {
+            ProgressView(value: Double(progress.ready.count), total: Double(max(1, progress.total)))
+                .frame(width: 80)
+            Text("\(title): \(progress.ready.count)/\(progress.total) ready")
+            if !progress.queued.isEmpty { Text("\(progress.queued.count) queued") }
+            if !progress.missing.isEmpty {
+                Text("\(progress.missing.count) missing/failed").foregroundStyle(.orange)
+                Button("Retry") { retry(progress.missing) }
+            }
+        }
+        .font(.caption)
+    }
+
     private func generate() {
         guard !generating, let impact else { return }
         let groups = pool, meta = session.queue.results, key = anchor
@@ -76,7 +122,7 @@ struct DJSetPlannerView: View {
         guard !groups.isEmpty, groups.allSatisfy({ !$0.isEmpty }) else {
             message = "Select available playlists first."; return
         }
-        guard poolURLs.allSatisfy({ meta[$0]?.duration != nil }) else {
+        guard poolProgress.complete else {
             message = "Waiting for track durations. Rescan missing files before generating."; return
         }
         automatic = false
@@ -152,19 +198,9 @@ struct DJSetPlannerView: View {
         message = nil
         guard !stale else { problem = "Generate options to apply source changes."; return }
         guard let impact else { problem = "Use m:ss.s for the track position."; return }
-        var durations = [URL: Double]()
-        for url in urls {
-            if let d = session.queue.results[url]?.duration, d.isFinite, d > 0 { durations[url] = d }
-        }
-        for tab in store.tabs {
-            let vm = tab.viewModel
-            if let url = vm.loadedURL?.standardizedFileURL, durations[url] == nil, vm.duration > 0 {
-                durations[url] = vm.duration
-            }
-        }
-        let missing = urls.filter { durations[$0] == nil }
-        guard missing.isEmpty else {
-            problem = "Missing duration for \(missing.count) tracks. Wait for metadata or rescan the folder."
+        let durations = orderDurations
+        guard orderProgress.complete else {
+            problem = nil
             return
         }
         problem = "Calculating set…"
@@ -194,7 +230,7 @@ struct DJSetPlannerView: View {
     }
 
     private func prepare() {
-        if automatic && !edited && !generating && poolURLs.allSatisfy({ session.queue.results[$0]?.duration != nil }) {
+        if automatic && !edited && !generating && poolProgress.complete {
             generate()
         } else { refresh() }
     }
@@ -242,6 +278,10 @@ struct DJSetPlannerView: View {
                 ProgressView("Building orders…").controlSize(.small)
             }
             Divider()
+            if !stale && !orderProgress.complete { scanStatus("Selected order", orderProgress) }
+            if !poolProgress.complete && (stale || poolProgress != orderProgress) {
+                scanStatus("Source pool", poolProgress)
+            }
             if let problem {
                 Text(problem).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
@@ -286,6 +326,7 @@ struct DJSetPlannerView: View {
                                 orders[option].remove(at: i)
                                 orders[option].insert(dragged, at: j)
                                 edited = true
+                                automatic = false
                                 refresh()
                                 return true
                             }
@@ -316,18 +357,21 @@ struct DJSetPlannerView: View {
         .interactiveDismissDisabled(saving || generating)
         .onChange(of: option) { _ in refresh() }
         .onAppear {
-            session.queue.enqueue(snapshot.filter { session.queue.results[$0] == nil })
+            retry(orderProgress.missing.union(poolProgress.missing))
             prepare()
         }
         .onChange(of: minutes) { value in at = min(at, value); refresh() }
         .onChange(of: anchor) { _ in offset = "0:00"; refresh() }
         .onChange(of: offset) { _ in refresh() }
         .onChange(of: at) { _ in refresh() }
-        .onChange(of: poolURLs.allSatisfy { session.queue.results[$0]?.duration != nil }) { done in
-            if done && saved == nil && !saving { prepare() }
+        .onChange(of: poolProgress) { progress in
+            if progress.complete && saved == nil && !saving && !generating { prepare() }
         }
-        .onChange(of: session.queue.pending.isEmpty) { done in
-            if done && entries.isEmpty && !generating { refresh() }
+        .onChange(of: orderProgress) { _ in
+            if !generating { refresh() }
+        }
+        .onChange(of: poolURLs) { _ in
+            retry(poolProgress.missing)
         }
     }
 

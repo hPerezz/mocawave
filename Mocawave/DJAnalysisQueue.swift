@@ -182,7 +182,8 @@ final class DJAnalysisQueue: ObservableObject {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         guard let before = stamp(url) else { return nil }
         let cacheFile = cacheFile(for: url, directory: directory)
-        if let metadata = readCache(for: url, file: cacheFile, expectedStamp: before), stamp(url) == before {
+        if let metadata = readCache(for: url, file: cacheFile, expectedStamp: before),
+           let duration = metadata.duration, duration.isFinite, duration > 0, stamp(url) == before {
             return metadata
         }
 

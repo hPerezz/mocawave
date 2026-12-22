@@ -76,3 +76,23 @@ final class DJLiveSetStore: ObservableObject {
             && (url.host == nil || url.host == "" || url.host?.lowercased() == "localhost")
     }
 }
+
+/// Duration readiness for a particular selection, independent of other queue work.
+nonisolated struct DJSetScanProgress: Equatable {
+    let ready: Set<URL>
+    let queued: Set<URL>
+    let missing: Set<URL>
+
+    init(urls: [URL], durations: [URL: Double], pending: Set<URL>) {
+        let selection = Set(urls)
+        ready = Set(selection.filter { url in
+            guard let duration = durations[url] else { return false }
+            return duration.isFinite && duration > 0
+        })
+        queued = selection.subtracting(ready).intersection(pending)
+        missing = selection.subtracting(ready).subtracting(queued)
+    }
+
+    var total: Int { ready.count + queued.count + missing.count }
+    var complete: Bool { total > 0 && ready.count == total }
+}
