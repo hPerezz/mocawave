@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// What could play here instead, best first, with the reasons lit up.
+/// What could play here instead, best first, with the reasons lit up. The best few come first and the rest
+/// arrives as the list scrolls: only what is shown gets listened to, and the ranking runs off the main thread.
 struct DJReplaceView: View {
     @ObservedObject var session: DJBrowserSession
     @ObservedObject var grooves: DJGrooveQueue
     @ObservedObject var signals: DJSignalQueue
-    @ObservedObject var player: AudioPlayerViewModel
+    /// Not observed here: it changes many times a second while a track plays.
+    let player: AudioPlayerViewModel
     let set: DJLiveSet
     let track: URL
     let durations: [URL: Double]
@@ -14,6 +16,22 @@ struct DJReplaceView: View {
 
     @State private var found: [URL] = []
     @State private var query = ""
+    @State private var candidates: [URL] = []
+    /// Every candidate, best first. nil until the first ranking.
+    @State private var ranked: [DJMatch]?
+    @State private var rankedAt = Date.distantPast
+    @State private var limit = Self.page
+    private static let page = 8
+
+    /// What the ranking depends on. Results only grow, so counting them is enough to notice new ones.
+    private struct Input: Equatable {
+        let set: DJLiveSet, track: URL, found: Int, library: Int, read: Int, grooves: Int, labels: Int, heard: Int, bars: Int
+    }
+
+    private var input: Input {
+        Input(set: set, track: track, found: found.count, library: session.allTracks.count, read: session.queue.results.count,
+              grooves: grooves.results.count, labels: signals.labels.count, heard: signals.heard.count, bars: signals.bars.count)
+    }
 
     private func name(_ url: URL) -> DJTrackName {
         let info = session.queue.results[url]
@@ -32,31 +50,48 @@ struct DJReplaceView: View {
     }
 
     /// The bench, the library and the folders this set came from, one copy of each song.
-    private var candidates: [URL] {
+    private func gathered() -> [URL] {
         var names = Set(set.order.map { $0.deletingPathExtension().lastPathComponent.lowercased() })
         return ((set.bench ?? []) + session.allTracks + found).filter {
             names.insert($0.deletingPathExtension().lastPathComponent.lowercased()).inserted
         }
     }
 
-    private func matches(_ candidates: [URL]) -> [DJMatch] {
-        guard let current = entry(track) else { return [] }
+    private func rank() async {
+        // Readings arrive one by one, so they are taken in together, at most this often.
+        let wait = 0.8 + rankedAt.timeIntervalSinceNow
+        if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+        guard !Task.isCancelled else { return }
+        rankedAt = Date()
+        candidates = gathered()
+        guard let current = entry(track) else { return ranked = [] }
         let place = DJMatch.Place(current: current, previous: entry(neighbours.previous), next: entry(neighbours.next))
-        return DJMatch.rank(candidates.compactMap { entry($0) }, for: place) { candidate in
-            guard let length = candidate.metadata.duration else { return nil }
-            var changed = set
-            changed.replace(track, with: candidate.url)
-            let schedule = DJSetSchedule(changed, durations: durations.merging([candidate.url: length]) { first, _ in first }, bars: signals.bars)
-            return max(abs(schedule.anchorDrift), abs(schedule.endDrift))
+        let entries = candidates.compactMap { entry($0) }
+        let (set, track, durations, bars) = (set, track, durations, signals.bars)
+        let result = await Task.detached(priority: .userInitiated) {
+            DJMatch.rank(entries, for: place) { candidate in
+                guard let length = candidate.metadata.duration else { return nil }
+                var changed = set
+                changed.replace(track, with: candidate.url)
+                let schedule = DJSetSchedule(changed, durations: durations.merging([candidate.url: length]) { first, _ in first }, bars: bars)
+                return max(abs(schedule.anchorDrift), abs(schedule.endDrift))
+            }
+        }.value
+        // Worth showing even when newer readings are already waiting for their turn.
+        if ranked != result { ranked = result }
+    }
+
+    private var matches: [DJMatch] {
+        let ranked = ranked ?? []
+        return query.isEmpty ? ranked : ranked.filter { match in
+            let name = name(match.url)
+            return [name.title, name.artist ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 
     var body: some View {
-        let candidates = candidates
-        let ranked = matches(candidates)
-        let shown = query.isEmpty ? ranked : ranked.filter { match in
-            [name(match.url).title, name(match.url).artist ?? ""].contains { $0.localizedCaseInsensitiveContains(query) }
-        }
+        let matches = matches
+        let shown = Array(matches.prefix(limit))
         let reading = candidates.filter { session.queue.results[$0] == nil && !session.queue.failed.contains($0) }.count
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
@@ -72,20 +107,24 @@ struct DJReplaceView: View {
             if let url = neighbours.previous { neighbour(url, "Plays before") }
             if shown.isEmpty {
                 VStack(spacing: MocaSpace.s) {
-                    if reading > 0 { ProgressView() }
-                    Text(reading > 0 ? "Listening to \(reading) tracks…" : query.isEmpty ? "No other tracks yet. Add a folder to your library or to the bench." : "No track matches “\(query)”.")
+                    if reading > 0 || ranked == nil { ProgressView() }
+                    Text(ranked == nil ? "Finding the best matches…" : reading > 0 ? "Listening to \(reading) tracks…" : query.isEmpty ? "No other tracks yet. Add a folder to your library or to the bench." : "No track matches “\(query)”.")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(shown) { match in
-                            row(match)
-                            preview(match.url)
-                            Divider().opacity(0.4)
+                GeometryReader { list in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(shown) { match in
+                                row(match)
+                                DJReplacePreview(player: player, waveforms: session.waveformQueue, url: match.url)
+                                Divider().opacity(0.4)
+                            }
+                            if matches.count > limit { more(list.size.height, after: limit) }
                         }
                     }
+                    .coordinateSpace(name: "matches")
                 }
             }
             if let url = neighbours.next {
@@ -99,6 +138,8 @@ struct DJReplaceView: View {
                 if reading > 0, !shown.isEmpty {
                     ProgressView().controlSize(.small)
                     Text("Listening to \(reading) more…")
+                } else if matches.count > shown.count {
+                    Text("Best \(shown.count) of \(matches.count). Scroll for more.").monospacedDigit()
                 } else { Text("The replaced track goes to the bench") }
             }
             .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -107,8 +148,20 @@ struct DJReplaceView: View {
         .frame(width: 664, height: 400)
         .solidPopover()
         .task { await gather() }
-        .onAppear { listen(candidates) }
-        .onChange(of: session.queue.results.count) { _ in listen(self.candidates) }
+        .task(id: input) { await rank() }
+        .onChange(of: shown.map(\.url)) { listen($0) }
+        .onChange(of: query) { _ in limit = Self.page }
+    }
+
+    /// The end of the list so far. A lazy stack builds it before it is on screen, so its place decides.
+    private func more(_ height: CGFloat, after count: Int) -> some View {
+        GeometryReader { box in
+            let visible = box.frame(in: .named("matches")).minY < height
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { if visible { limit = count + Self.page } }
+                .onChange(of: visible) { if $0 { limit = count + Self.page } }
+        }
+        .frame(height: 36).id(count)
     }
 
     private var context: String {
@@ -122,7 +175,7 @@ struct DJReplaceView: View {
             Text(place).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                 .frame(width: Self.action, alignment: .trailing)
           }
-          preview(url)
+          DJReplacePreview(player: player, waveforms: session.waveformQueue, url: url)
         }
         .background(Color.primary.opacity(0.06))
     }
@@ -134,12 +187,8 @@ struct DJReplaceView: View {
         let name = name(url)
         let info = session.queue.results[url]
         let energy = signals.energy(url, info)?.tenths
-        let playing = player.isPlaying && player.loadedURL?.standardizedFileURL == url
         return HStack(spacing: MocaSpace.s) {
-            Button { playing ? player.pause() : play(url) } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel(playing ? "Pause" : "Listen to \(name.title)")
+            DJReplacePlay(player: player, url: url, title: name.title, play: play)
             DJAlbumCover(url: url, size: 28)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
@@ -156,7 +205,7 @@ struct DJReplaceView: View {
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            chip(match, .key, info?.key ?? "—", width: 48)
+            chip(match, .key, info?.key.map { KeyNotation.current.text($0) } ?? "—", width: 48)
             chip(match, .tempo, info?.bpm.map(String.init) ?? "—", width: 50)
             chip(match, .energy, energy.map { "E\($0)" } ?? (match == nil ? "—" : "Energy"), cup: energy, width: 62)
             chip(match, .genre, signals.style(url, info) ?? (match == nil ? "—" : "Style"), width: 124)
@@ -164,29 +213,6 @@ struct DJReplaceView: View {
         }
         .font(.system(size: 12))
         .padding(.horizontal, MocaSpace.l).frame(height: 40)
-    }
-
-    /// What is being heard, right under its row: where it is, and a click to go anywhere in it.
-    @ViewBuilder private func preview(_ url: URL) -> some View {
-        if player.loadedURL?.standardizedFileURL == url, player.duration > 0 {
-            HStack(spacing: MocaSpace.s) {
-                Text(DJSetClock.length(player.currentTime)).frame(width: 36, alignment: .trailing)
-                GeometryReader { box in
-                    DJWaveformThumbnail(queue: session.waveformQueue, url: url, progress: player.currentTime / player.duration, playhead: .accentColor)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onEnded { drag in
-                            player.seek(to: player.duration * min(max(drag.location.x / max(1, box.size.width), 0), 1))
-                        })
-                }
-                .frame(height: 26)
-                Text(DJSetClock.length(player.duration)).frame(width: 36, alignment: .leading)
-            }
-            .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
-            .padding(.horizontal, MocaSpace.l).padding(.bottom, 6)
-            .help("Click to jump")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Playing, \(DJSetClock.length(player.currentTime)) of \(DJSetClock.length(player.duration))")
-        }
     }
 
     private func row(_ match: DJMatch) -> some View {
@@ -229,14 +255,59 @@ struct DJReplaceView: View {
         guard !Task.isCancelled else { return }
         found = files
         session.queue.enqueue(files.filter { session.queue.results[$0] == nil })
-        listen(candidates)
     }
 
-    private func listen(_ candidates: [URL]) {
+    /// Grooves and styles are measured from the audio, so only for what is on the list now.
+    private func listen(_ shown: [URL]) {
         let near = [track, neighbours.previous, neighbours.next].compactMap { $0 }
-        grooves.request((near + candidates).compactMap { url in
+        grooves.request((near + shown).compactMap { url in
             session.queue.results[url]?.bpm.map { (url: url, bpm: $0) }
         })
-        signals.request((near + candidates).filter { session.queue.results[$0] != nil }) { session.queue.results[$0]?.bpm }
+        signals.request((near + shown).filter { session.queue.results[$0] != nil }, shapes: false) { session.queue.results[$0]?.bpm }
+    }
+}
+
+/// Play or pause for one row. On its own, so playback redraws only this.
+private struct DJReplacePlay: View {
+    @ObservedObject var player: AudioPlayerViewModel
+    let url: URL
+    let title: String
+    let play: (URL) -> Void
+
+    var body: some View {
+        let playing = player.isPlaying && player.loadedURL?.standardizedFileURL == url
+        Button { playing ? player.pause() : play(url) } label: {
+            Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(playing ? "Pause" : "Listen to \(title)")
+    }
+}
+
+/// What is being heard, right under its row: where it is, and a click to go anywhere in it.
+private struct DJReplacePreview: View {
+    @ObservedObject var player: AudioPlayerViewModel
+    let waveforms: DJWaveformQueue
+    let url: URL
+
+    var body: some View {
+        if player.loadedURL?.standardizedFileURL == url, player.duration > 0 {
+            HStack(spacing: MocaSpace.s) {
+                Text(DJSetClock.length(player.currentTime)).frame(width: 36, alignment: .trailing)
+                GeometryReader { box in
+                    DJWaveformThumbnail(queue: waveforms, url: url, progress: player.currentTime / player.duration, playhead: .accentColor)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onEnded { drag in
+                            player.seek(to: player.duration * min(max(drag.location.x / max(1, box.size.width), 0), 1))
+                        })
+                }
+                .frame(height: 26)
+                Text(DJSetClock.length(player.duration)).frame(width: 36, alignment: .leading)
+            }
+            .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
+            .padding(.horizontal, MocaSpace.l).padding(.bottom, 6)
+            .help("Click to jump")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Playing, \(DJSetClock.length(player.currentTime)) of \(DJSetClock.length(player.duration))")
+        }
     }
 }
