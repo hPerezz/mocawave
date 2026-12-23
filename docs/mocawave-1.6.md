@@ -76,6 +76,9 @@ funcionar; o resto do app continua.
 - **Encaixar uma música nova:** abra a música no player e clique em **← Planejar**. O Mocawave mostra o
   melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Ver lugar** rola até esse ponto e mostra a
   faixa entre as vizinhas, sem mudar nada. **Outro lugar ou set** traz as outras opções, e dá para desfazer.
+- **Ponto de mixagem:** cada linha mostra quantos compassos dura a mixagem com a faixa anterior. Passe o mouse para ver
+  onde uma entra e a outra está. **1?** em laranja avisa que o "1" do compasso não é certo em uma das duas: ouça antes.
+  Para corrigir, toque a faixa, pare em um "1", clique nela com o botão direito e escolha **O "1" é aqui**.
 - **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
 - **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
   encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.
@@ -97,6 +100,8 @@ Em cada set:
 
 **Atenção:** o passo 3 troca os cues que essas faixas já tinham no rekordbox. Para levar só a ordem, pule o passo 3 ou
 escolha não levar cues em **Ajustes › rekordbox**. Teste antes com um set pequeno.
+
+O ponto de saída vai com o nome **MIX 16 bars**, e o de entrada, **IN**. Um **?** no fim avisa que o "1" não é certo.
 
 ## 6. Ajustes
 

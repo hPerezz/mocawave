@@ -6,11 +6,14 @@ nonisolated struct DJBars: Equatable, Sendable {
     /// Real bar lines, or just the first one when the tempo never moves. `period` carries on from the last.
     let lines: [Double]
     let period: Double
+    /// The beat and the "1" are clear, or the artist marked them.
+    var sure = true
 
-    init?(lines: [Double], period: Double) {
+    init?(lines: [Double], period: Double, sure: Bool = true) {
         guard let first = lines.first, first.isFinite, period.isFinite, period > 0.5 else { return nil }
         self.lines = lines
         self.period = period
+        self.sure = sure
     }
 
     func time(_ bar: Int) -> Double {
@@ -30,6 +33,10 @@ nonisolated struct DJMix: Equatable, Sendable {
     let leaves: Double
     /// Seconds the two files share, silent ends included.
     let overlap: Double
+    /// Whether each side's "1" can be trusted. Without both, the kicks may not line up.
+    var sureOut = true
+    var sureIn = true
+    var sure: Bool { sureOut && sureIn }
 
     static func options(_ playing: DJBars, _ length: Double, _ next: DJBars, _ nextLength: Double, after earliest: Double = 0) -> [DJMix] {
         let limit = DJSetSchedule.cap(length, nextLength) * 1.15
@@ -45,7 +52,8 @@ nonisolated struct DJMix: Equatable, Sendable {
             if bars == 0, playing.time(head + 4) <= length + playing.period / 2 { bars = 4 }
             guard bars >= 4, bars <= longest, bars <= DJBars.phrase || Double(bars) * playing.period <= limit,
                   next.time(bars) < nextLength / 2 else { continue }
-            found.append(.init(bars: bars, out: out, into: next.time(0), leaves: next.time(bars), overlap: length - out + next.time(0)))
+            found.append(.init(bars: bars, out: out, into: next.time(0), leaves: next.time(bars), overlap: length - out + next.time(0),
+                               sureOut: playing.sure, sureIn: next.sure))
         }
         return found
     }
@@ -92,7 +100,9 @@ nonisolated struct DJSetSchedule: Equatable, Sendable {
     var entries: [DJTimedSet.Entry] {
         slots.enumerated().map { index, slot in
             .init(url: slot.url, start: slot.start, duration: slot.duration, overlap: slot.overlap,
-                  cueIn: slot.mix?.into ?? 0, cueOut: index + 1 < slots.count ? slots[index + 1].mix?.out : nil)
+                  cueIn: slot.mix?.into ?? 0, cueOut: index + 1 < slots.count ? slots[index + 1].mix?.out : nil,
+                  bars: index + 1 < slots.count ? slots[index + 1].mix?.bars : nil,
+                  sureIn: slot.mix?.sureIn ?? true, sureOut: index + 1 < slots.count ? slots[index + 1].mix?.sureOut ?? true : true)
         }
     }
 

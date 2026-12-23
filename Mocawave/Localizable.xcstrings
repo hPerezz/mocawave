@@ -81,6 +81,16 @@
         }
       }
     },
+    "%lld bars": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld compassos"
+          }
+        }
+      }
+    },
     "%lld cues · %lld omitted cues": {
       "localizations": {
         "pt-BR": {
@@ -1141,6 +1151,16 @@
         }
       }
     },
+    "Comes in at %@, when the track before is at %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entra em %1$@, quando a faixa anterior está em %2$@"
+          }
+        }
+      }
+    },
     "Coming soon": {
       "localizations": {
         "pt-BR": {
@@ -1237,6 +1257,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não deu para ler a pasta. Leia de novo."
+          }
+        }
+      }
+    },
+    "Counts the bars from the beat under the playhead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta os compassos a partir da batida sob o cursor"
           }
         }
       }
@@ -2527,6 +2557,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Mocawave não conseguiu ler esta versão do rekordbox."
+          }
+        }
+      }
+    },
+    "Mocawave is not sure of this track's “1”. Stop on it and choose this.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mocawave não tem certeza do “1” desta faixa. Pare nele e escolha esta opção."
           }
         }
       }
@@ -4451,6 +4491,36 @@
         }
       }
     },
+    "The “1” Is Here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O “1” é aqui"
+          }
+        }
+      }
+    },
+    "The “1” Is Here (%@)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O “1” é aqui (%@)"
+          }
+        }
+      }
+    },
+    "The “1” of the track before is not certain. Listen first, or play it, stop on a “1” and choose The “1” Is Here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O “1” da faixa anterior não é certo. Ouça antes, ou toque a faixa, pare em um “1” e escolha O “1” é aqui."
+          }
+        }
+      }
+    },
     "Theme": {
       "localizations": {
         "pt-BR": {
@@ -4497,6 +4567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este set não existe mais."
+          }
+        }
+      }
+    },
+    "This track's “1” is not certain. Listen first, or play it, stop on a “1” and choose The “1” Is Here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O “1” desta faixa não é certo. Ouça antes, ou toque a faixa, pare em um “1” e escolha O “1” é aqui."
           }
         }
       }

@@ -73,6 +73,7 @@ nonisolated enum DJRekordboxXML {
                 if let duration = track.duration, duration.isFinite, duration > 0 {
                     attributes += " TotalTime=\"\(String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), duration.rounded(.down)))\""
 
+                    let clock = DJRekordboxClock.offset(track.url)
                     let eligible = try track.cues.filter { cue in
                         try Task.checkCancellation()
                         return (0...1).contains(cue.confidence)
@@ -82,7 +83,7 @@ nonisolated enum DJRekordboxXML {
 
                     for cue in eligible {
                         try Task.checkCancellation()
-                        let milliseconds = (cue.time * 1000).rounded(.down)
+                        let milliseconds = ((cue.time + clock) * 1000).rounded(.down)
                         guard milliseconds.isFinite else { continue }
                         let seconds = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), milliseconds / 1000)
                         let manualLabel = cue.isManual ? cue.label : nil
@@ -189,5 +190,50 @@ nonisolated enum DJRekordboxXML {
             }
         }
         return escaped
+    }
+}
+
+/// Rekordbox counts the silence an MP3 encoder leaves at the start of the file; Core Audio skips it. So the same
+/// kick sits 12 to 51 ms later in Rekordbox, always the same for one kind of file. Measured on 495 tracks with a
+/// Rekordbox grid: the kicks of WAV and FLAC agree, and each kind of MP3 is off by exactly these samples.
+nonisolated enum DJRekordboxClock {
+    /// What to add to one of our times to get Rekordbox's, in seconds. 0 for anything but an MP3 that can be read.
+    static func offset(_ url: URL) -> Double {
+        guard url.pathExtension.lowercased() == "mp3", let file = try? FileHandle(forReadingFrom: url) else { return 0 }
+        defer { try? file.close() }
+        func read(_ at: UInt64, _ count: Int) -> [UInt8] {
+            guard (try? file.seek(toOffset: at)) != nil, let data = try? file.read(upToCount: count) else { return [] }
+            return [UInt8](data)
+        }
+        // Tags come first, and one can follow another.
+        var start: UInt64 = 0
+        for _ in 0..<8 {
+            let tag = read(start, 10)
+            guard tag.count == 10, tag.starts(with: Array("ID3".utf8)) else { break }
+            start += 10 + tag[6...9].reduce(UInt64(0)) { $0 << 7 | UInt64($1 & 0x7F) }
+        }
+        let head = read(start, 8192)
+        guard let sync = head.indices.dropLast(3).first(where: { head[$0] == 0xFF && head[$0 + 1] & 0xE0 == 0xE0 && head[$0 + 1] & 0x06 == 0x02 && head[$0 + 2] >> 2 & 3 != 3 }) else { return 0 }
+        return offset(frame: Array(head[sync...].prefix(400)))
+    }
+
+    /// The same from the first frame of the file.
+    static func offset(frame: [UInt8]) -> Double {
+        guard frame.count > 4 else { return 0 }
+        let version = frame[1] >> 3 & 3    // 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+        let rate = [44_100.0, 48_000, 32_000][Int(min(2, frame[2] >> 2 & 3))] / (version == 3 ? 1 : version == 2 ? 2 : 4)
+        let decoder = 529.0
+        func at(_ word: String) -> Int? {
+            let bytes = Array(word.utf8)
+            return frame.indices.dropLast(bytes.count).first { frame[$0..<($0 + bytes.count)].elementsEqual(bytes) }
+        }
+        guard let info = at("Xing") ?? at("Info"), info + 8 <= frame.count else { return decoder / rate }
+        let flags = frame[info + 7]
+        let encoder = info + 8 + (flags & 1 != 0 ? 4 : 0) + (flags & 2 != 0 ? 4 : 0) + (flags & 4 != 0 ? 100 : 0) + (flags & 8 != 0 ? 4 : 0)
+        guard encoder + 24 <= frame.count else { return decoder / rate }
+        let delay = Int(frame[encoder + 21]) << 4 | Int(frame[encoder + 22]) >> 4
+        // Files that LAME itself wrote also keep the frame that holds this header.
+        let extra = frame[encoder..<(encoder + 4)].elementsEqual(Array("LAME".utf8)) ? 1152 : 0
+        return (decoder + Double(delay + extra)) / rate
     }
 }

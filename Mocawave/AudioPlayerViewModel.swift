@@ -2043,8 +2043,9 @@ final class AudioPlayerViewModel: ObservableObject {
             guard let self, !Task.isCancelled, self.currentURL == url, let detected else { return }
             // Keep cues the user placed while detection ran (or before it ever ran).
             let manual = (self.cueAnalysis?.cues ?? []) + (stored?.cues ?? [])
-            let result = detected.merging(manual: manual)
-            let edited = result.cues.contains(where: \.isManual)
+            let kept = self.cueAnalysis?.grid?.isMarked == true ? self.cueAnalysis?.grid : stored?.grid
+            let result = detected.keeping(CueAnalysis(grid: kept, cues: manual))
+            let edited = result.cues.contains(where: \.isManual) || result.grid?.isMarked == true
             self.cuesJustDetected = true
             self.cueAnalysis = result
             self.addDebugLog(String(format: "Cues: %d in %.2fs (grid %.2f BPM)", result.cues.count,
@@ -2059,6 +2060,15 @@ final class AudioPlayerViewModel: ObservableObject {
         cuesJustDetected = false
         cueAnalysis = analysis
         Task { await CueStore.shared.store(analysis, edited: true, for: url) }
+    }
+
+    /// The beat under the playhead is a "1": the bars count from there.
+    func markOne() {
+        guard let url = currentURL, let analysis = cueAnalysis, analysis.grid != nil else { return }
+        let marked = analysis.marking(one: currentTime)
+        cuesJustDetected = false
+        cueAnalysis = marked
+        Task { await CueStore.shared.store(marked, edited: true, for: url) }
     }
 
     /// Snaps to the nearest downbeat when a grid exists (hold ⌥ to place freely).

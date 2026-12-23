@@ -80,6 +80,26 @@ struct BeatGrid: Codable, Equatable, Sendable {
     /// Real bar lines in seconds, ascending, the first one being bar 1 (first downbeat at or after 0 s).
     /// nil = constant tempo. Optional so older caches decode unchanged.
     var downbeats: [Double]? = nil
+    /// 0–1, how sure the detector is of the beat and of the "1". nil = never measured, or a tempo map.
+    var confidence: Double? = nil
+
+    /// The artist said where the "1" is. No later reading moves it.
+    var isMarked: Bool? = nil
+
+    /// Above this, a mix can lean on the grid. Among tracks it had not seen, the "1" was right in 97 of 100.
+    static let sureConfidence = 0.8
+    var isSure: Bool { isMarked == true || downbeats?.isEmpty == false || (confidence ?? 0) >= Self.sureConfidence }
+
+    /// This grid counted from the beat nearest to `time`.
+    func marking(one time: Double) -> BeatGrid {
+        guard downbeats?.isEmpty != false, bpm > 0, time.isFinite else { return self }
+        var grid = self
+        grid.downbeat += ((time - downbeat) / beatPeriod).rounded() * beatPeriod
+        // Kept near the start of the file, where the first bar is.
+        grid.downbeat -= (grid.downbeat / barPeriod).rounded(.down) * barPeriod
+        grid.isMarked = true
+        return grid
+    }
 
     var beatPeriod: Double { 60 / bpm }
     var barPeriod: Double { beatPeriod * Double(beatsPerBar) }
@@ -134,6 +154,27 @@ struct CueAnalysis: Codable, Equatable, Sendable {
     /// Why the detector withheld its cues (short track, non-dance tempo, no clear sections); nil = shown.
     var skippedReason: String? = nil
 
+    /// The artist's "1". Sections found on the old bar lines move along; hand-made cues stay.
+    func marking(one time: Double) -> CueAnalysis {
+        guard let old = grid else { return self }
+        let new = old.marking(one: time)
+        var moved = self
+        moved.grid = new
+        moved.cues = cues.map { cue in
+            guard !cue.isManual, cue.kind != .cue else { return cue }
+            var cue = cue
+            cue.time = max(0, new.nearestBarTime(to: cue.time))
+            return cue
+        }
+        return moved
+    }
+
+    /// A fresh reading that keeps what the artist decided in the one before: their "1" and their cues.
+    func keeping(_ old: CueAnalysis?) -> CueAnalysis {
+        let marked = old?.grid?.isMarked == true ? old?.grid.map { marking(one: $0.downbeat) } : nil
+        return (marked ?? self).merging(manual: old?.cues ?? [])
+    }
+
     /// Detector result plus the user's manual cues. A manual cue wins over a detected one within half a bar.
     func merging(manual: [Cue]) -> CueAnalysis {
         let keep = manual.filter(\.isManual)
@@ -149,7 +190,7 @@ struct CueAnalysis: Codable, Equatable, Sendable {
 /// entries the user edited are kept.
 actor CueStore {
     static let shared = CueStore()
-    static let detectorVersion = 11  // v11: breaks shorter than a phrase are fills
+    static let detectorVersion = 12  // v12: beats sit on the kick, and the grid says how sure it is of the "1"
 
     private struct Entry: Codable {
         var analysis: CueAnalysis
@@ -185,6 +226,7 @@ actor CueStore {
         if let data = try? JSONEncoder().encode(entries) {
             try? data.write(to: fileURL, options: .atomic)
         }
+        NotificationCenter.default.post(name: .cuesStored, object: url)
     }
 
     private static func identity(of url: URL) -> (String, UInt64, Date)? {
@@ -193,4 +235,9 @@ actor CueStore {
         let digest = SHA256.hash(data: Data(url.path.utf8))
         return (digest.map { String(format: "%02x", $0) }.joined(), size, date)
     }
+}
+
+nonisolated extension Notification.Name {
+    /// A track's cues or grid were stored. The object is its URL.
+    static let cuesStored = Notification.Name("mocawave.cuesStored")
 }

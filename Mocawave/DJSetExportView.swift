@@ -90,12 +90,13 @@ struct DJSetExportView: View {
             open[url] = .init(duration: tab.viewModel.duration, cues: tab.viewModel.cues)
         }
         let tracks = Set(sets.flatMap(\.order)).filter { open[$0] == nil }
+        // The cues for each mix belong on the beat, also in sets that were not opened today. Measured first, so the
+        // sections of tracks last read by an older detector go along too.
+        let bars = await session.signals.bars(for: Array(Set(sets.flatMap(\.order)))) { url in session.queue.results[url]?.bpm }
         let closed = await DJClosedAnalysis.lookupForExport(Array(tracks), metadataDirectory: session.queue.cacheDirectory)
         let sources = open.merging(closed) { first, _ in first }
         let metadata = session.queue.results
         let durations = metadata.compactMapValues(\.duration).merging(sources.compactMapValues(\.duration)) { first, _ in first }
-        // The cues for each mix belong on the beat, also in sets that were not opened today.
-        let bars = await session.signals.bars(for: Array(Set(sets.flatMap(\.order)))) { metadata[$0]?.bpm }
         let jobs = sets.map { set -> Job in
             let schedule = DJSetSchedule(set, durations: durations, bars: bars)
             return Job(name: set.name, entries: schedule.entries, anchor: set.anchor, impact: schedule.landing ?? 0)

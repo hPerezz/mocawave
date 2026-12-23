@@ -88,6 +88,20 @@ final class DJSignalQueue: ObservableObject {
         if let saved = try? JSONDecoder().decode([String: DJFileQuality].self, from: Data(contentsOf: qualityFile)) {
             files = Dictionary(uniqueKeysWithValues: saved.map { (URL(fileURLWithPath: $0.key), $0.value) })
         }
+        // The artist can move the "1" or a cue in the player: the set follows at once.
+        stored = NotificationCenter.default.publisher(for: .cuesStored).compactMap { $0.object as? URL }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] url in Task { @MainActor in await self?.reread(url) } }
+    }
+
+    private var stored: AnyCancellable?
+
+    private func reread(_ url: URL) async {
+        let url = url.standardizedFileURL
+        guard bars[url] != nil || shapes[url] != nil, let now = await CueStore.shared.analysis(for: url), now.isCurrent else { return }
+        let next = DJBars(now.analysis), shape = Self.shape(now.analysis)
+        if bars[url] != next { bars[url] = next }
+        if shapes[url] != shape { shapes[url] = shape }
     }
 
     func energy(_ url: URL, _ metadata: DJTrackMetadata?) -> DJEnergy? { DJEnergy(measured: labels[url]?.energy, metadata) }
@@ -430,7 +444,7 @@ final class DJSignalQueue: ObservableObject {
                 return try? CueDetector.analyze(url: url, bpmHint: bpm.map(Double.init))
             }.value
             if let found {
-                let merged = found.merging(manual: stored?.analysis.cues ?? [])
+                let merged = found.keeping(stored?.analysis)
                 await CueStore.shared.store(merged, edited: false, for: url)
                 analysis = merged
             }
@@ -454,6 +468,6 @@ extension DJBars {
         let most = votes.indices.max { votes[$0] < votes[$1] } ?? 0
         let start = first + (Double(votes[0]) * 1.5 >= Double(votes[most]) ? 0 : most)
         let map = grid.downbeats.map { Array($0.dropFirst(start)) } ?? []
-        self.init(lines: map.isEmpty ? [grid.time(ofBar: start)] : map, period: grid.barPeriod)
+        self.init(lines: map.isEmpty ? [grid.time(ofBar: start)] : map, period: grid.barPeriod, sure: grid.isSure)
     }
 }

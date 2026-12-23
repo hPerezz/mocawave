@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum DJTimedSet {
-    struct Entry { let url: URL; let start: Double; let duration: Double; let overlap: Double; var cueIn = 0.0; var cueOut: Double? = nil }
+    struct Entry { let url: URL; let start: Double; let duration: Double; let overlap: Double; var cueIn = 0.0; var cueOut: Double? = nil; var bars: Int? = nil; var sureIn = true; var sureOut = true }
 }
 nonisolated struct DJTrackMetadata {
     let title: String?
@@ -58,6 +58,10 @@ struct Fixture {
                     .init(url: second, start: 80, duration: 60, overlap: 0, cueIn: 1.5)]
         let onBeat = try DJTimedSetExport.prepare(entries: beat, metadata: metadata, cues: [:], anchor: nil, impact: 0).tracks
         precondition(onBeat[0].cues.first { $0.label == "MIX" }?.time == 81.5 && onBeat[1].cues.first { $0.label == "IN" }?.time == 1.5)
+        let doubtful = [DJTimedSet.Entry(url: first, start: 0, duration: 100, overlap: 20, cueOut: 81.5, bars: 16, sureOut: false),
+                        .init(url: second, start: 80, duration: 60, overlap: 0, cueIn: 1.5, sureIn: false)]
+        let named = try DJTimedSetExport.prepare(entries: doubtful, metadata: metadata, cues: [:], anchor: nil, impact: 0).tracks.flatMap(\.cues).compactMap(\.label)
+        precondition(named == ["IN", "MIX 16 bars ?", "IN ?"])
         let secondFolder = try DJTimedSetExport.save(name: "../Test", entries: entries, metadata: metadata,
                                                       cues: cues, anchor: second, impact: 110, musicRoot: root)
         precondition(folder != secondFolder)

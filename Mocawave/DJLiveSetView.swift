@@ -641,7 +641,7 @@ struct DJLiveSetView: View {
             url: url, title: name.title, artist: name.artist, style: style, styleDetail: signals.reasons(url, info),
             newStyle: before.flatMap { a in style.map { DJTag.family(a) != DJTag.family($0) } } ?? false, vm: store.selected.viewModel, energy: signals.energy(url, info), bpm: info?.bpm, key: info?.key, duration: info?.duration,
             starts: slot.map { DJSetClock.text($0.start, start: set.startsAt) },
-            mix: previous == nil ? nil : slot?.overlap, mixText: slot?.mixText,
+            mix: previous == nil ? nil : slot?.overlap, mixText: slot?.mixText, spot: slot?.mix,
             transition: previous.map { DJSetTransition(session.queue.results[$0], info) },
             fit: previous.map { DJDropFit(side(url), after: side($0), before: nil) },
             color: slot.map { MocaTheme.energy(set.moments?[$0.moment].energy ?? 3) } ?? .secondary.opacity(0.5),
@@ -703,6 +703,9 @@ struct DJLiveSetView: View {
     private func menu(_ url: URL, inSet: Bool, set: DJLiveSet) -> some View {
         Button("Play") { play(url, nil) }
         Button("Open in Analyze") { analyze(url) }
+        if let position = playhead(url), store.selected.viewModel.beatGrid?.downbeats?.isEmpty != false, store.selected.viewModel.beatGrid != nil {
+            Button("The “1” Is Here (\(DJSetClock.length(position)))") { store.selected.viewModel.markOne() }
+        }
         DJTagMenu(signals: signals, url: url, metadata: session.queue.results[url])
         Divider()
         Menu(inSet ? "Move to" : "Add to") {
@@ -971,6 +974,8 @@ private struct DJSetTrackRow: View {
     let starts: String?
     let mix: Double?
     let mixText: String?
+    /// Where the two meet, once both beats are known.
+    let spot: DJMix?
     let transition: DJSetTransition?
     let fit: DJDropFit?
     let color: Color
@@ -997,7 +1002,13 @@ private struct DJSetTrackRow: View {
         }
         let short = mix < DJSetSchedule.shortestMix ? " · Short mix, rehearse it" : ""
         let why = fit.light == .maybe || fit.light == .no ? "\n" + fit.reason : ""
-        return "\(advice)\(short)\(why)\n\(transition.text)\nThe two overlap for \(mixText ?? DJSetClock.length(mix))" + (newStyle ? "\nStyle changes to \(style ?? "")" : "")
+        var place = ""
+        if let spot {
+            place = "\n" + String(localized: "Comes in at \(DJSetClock.length(spot.into)), when the track before is at \(DJSetClock.length(spot.out))")
+            if !spot.sureIn { place += "\n" + String(localized: "This track's “1” is not certain. Listen first, or play it, stop on a “1” and choose The “1” Is Here.") }
+            if !spot.sureOut { place += "\n" + String(localized: "The “1” of the track before is not certain. Listen first, or play it, stop on a “1” and choose The “1” Is Here.") }
+        }
+        return "\(advice)\(short)\(why)\(place)\n\(transition.text)\nThe two overlap for \(mixText ?? DJSetClock.length(mix))" + (newStyle ? "\nStyle changes to \(style ?? "")" : "")
     }
 
     /// Says before the click whether the track has a good place in the set.
@@ -1062,7 +1073,16 @@ private struct DJSetTrackRow: View {
             if let place { addButton(place).frame(width: 76, alignment: .leading) } else { HStack(spacing: 6) {
                 if mix != nil, transition != nil {
                     Image(systemName: fit?.icon ?? "circle.dotted").font(.system(size: 9)).foregroundStyle(fit?.color ?? .secondary).frame(width: 12)
-                    Text(LocalizedStringKey(fit.map { $0.light == .unknown ? "—" : $0.light.word } ?? "—")).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(LocalizedStringKey(fit.map { $0.light == .unknown ? "—" : $0.light.word } ?? "—")).foregroundStyle(.secondary)
+                        if let spot {
+                            HStack(spacing: 3) {
+                                Text("\(spot.bars) bars").monospacedDigit().foregroundStyle(.secondary)
+                                if !spot.sure { Text("1?").fontWeight(.semibold).foregroundStyle(.orange) }
+                            }
+                            .font(.system(size: 10)).lineLimit(1).fixedSize()
+                        }
+                    }
                 }
             }
             .frame(width: 76, alignment: .leading)

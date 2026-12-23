@@ -10,6 +10,10 @@ nonisolated enum DJTimedSet {
         /// Where to start the track, and where the next one comes in, in its own seconds.
         var cueIn = 0.0
         var cueOut: Double? = nil
+        /// Bars of the mix that starts at `cueOut`, and whether each side's "1" can be trusted.
+        var bars: Int? = nil
+        var sureIn = true
+        var sureOut = true
     }
 
     static func displayedOverlap(_ seconds: Double) -> String {

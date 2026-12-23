@@ -128,9 +128,11 @@ nonisolated enum DJTimedSetExport {
                 }
             }
 
-            add(entry.cueIn, "IN")
+            // "?" means the "1" was not certain: count it by ear before trusting it.
+            add(entry.cueIn, entry.sureIn ? "IN" : "IN ?")
             if index + 1 < entries.count {
-                add(entry.cueOut ?? entries[index + 1].start - entry.start, "MIX")
+                add(entry.cueOut ?? entries[index + 1].start - entry.start,
+                    "MIX" + (entry.bars.map { " \($0) bars" } ?? "") + (entry.sureOut ? "" : " ?"))
             }
             if isAnchor {
                 add(relativeImpact, "IMPACT")

@@ -22,6 +22,8 @@ enum CueDetector {
         var high: [Float]
         var onset: [Float]    // low-band onset strength, local mean removed
         var duration: Double
+        /// The same decode at 1 ms, for the exact place of the beat.
+        var fine = GridRefiner.Fine()
     }
 
     struct BarProfile: Sendable {
@@ -165,6 +167,7 @@ enum CueDetector {
         let chunk: AVAudioFrameCount = 1 << 16
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { throw DetectorError.unreadable }
         let channels = Int(format.channelCount)
+        var splitter = GridRefiner.Splitter(rate: sourceRate)
         var carry: Float = 0
         var carryCount = 0
         while file.framePosition < file.length {
@@ -175,9 +178,11 @@ enum CueDetector {
             }
             let n = Int(buffer.frameLength)
             guard n > 0, let data = buffer.floatChannelData else { break }
+            var block = [Float](repeating: 0, count: n)
             for i in 0..<n {
                 var s: Float = 0
                 for c in 0..<channels { s += data[c][i] }
+                block[i] = s / Float(channels)
                 carry += s / Float(channels)
                 carryCount += 1
                 if carryCount == decimation {
@@ -186,6 +191,7 @@ enum CueDetector {
                     carryCount = 0
                 }
             }
+            splitter.add(block)
         }
         guard mono.count > fftSize * 8 else { throw DetectorError.tooShort }
 
@@ -254,7 +260,7 @@ enum CueDetector {
             cleaned[f] = max(0, onset[f] - Float((prefix[b] - prefix[a]) / Double(b - a)))
         }
         return Features(fps: fps, low: low, mid: mid, high: high, onset: cleaned,
-                        duration: Double(file.length) / sourceRate)
+                        duration: Double(file.length) / sourceRate, fine: splitter.fine)
     }
 
     // MARK: - 2. Grid
@@ -324,7 +330,9 @@ enum CueDetector {
         }
         guard chosen.score > 0 else { return nil }
 
-        // Downbeat: which of the 4 beat phases carries the energy changes.
+        if let refined = GridRefiner.grid(features.fine, bpm: chosen.bpm, phase: chosen.phase / fps) { return refined }
+
+        // Too short to refine. Downbeat: which of the 4 beat phases carries the energy changes.
         let beatFrames = fps * 60 / chosen.bpm
         let lowLog = features.low.map { log10($0 + 1e-9) }
         let midLog = features.mid.map { log10($0 + 1e-9) }

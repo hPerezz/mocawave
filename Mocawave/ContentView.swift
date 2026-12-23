@@ -1282,6 +1282,10 @@ struct ContentView: View {
                 .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
             if let grid = viewModel.beatGrid {
                 Text("Bar \(grid.displayBar(at: viewModel.currentTime))")
+                if grid.downbeats?.isEmpty != false {
+                    Button("The “1” Is Here") { viewModel.markOne() }
+                        .help(grid.isSure ? "Counts the bars from the beat under the playhead" : "Mocawave is not sure of this track's “1”. Stop on it and choose this.")
+                }
             }
         }
     }
