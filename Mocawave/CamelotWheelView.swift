@@ -129,22 +129,22 @@ struct CamelotWheelView: View {
             SliceShape(geometry: geometry)
                 .fill(lit ? MocaTheme.color(for: tier) : MocaTheme.color(for: .avoid))
             SliceShape(geometry: geometry)
-                .fill(Color.white.opacity(isHovered ? 0.12 : 0))
+                .fill(Color.ink.opacity(isHovered ? 0.12 : 0))
             SliceShape(geometry: geometry)
-                .stroke(Color.black.opacity(0.45), lineWidth: 1)
+                .stroke(Color.paper.opacity(0.45), lineWidth: 1)
             if isCandidate {
                 SliceShape(geometry: geometry)
                     .inset(by: 1.5)
-                    .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                    .stroke(Color.ink.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
             } else if isTrackKey {
                 SliceShape(geometry: geometry)
                     .inset(by: 1.5)
-                    .stroke(Color.white, lineWidth: 2.5)
+                    .stroke(Color.ink, lineWidth: 2.5)
             }
             if isSelected && !isTrackKey {
                 SliceShape(geometry: geometry)
                     .inset(by: 1.5)
-                    .stroke(Color.white.opacity(0.75), lineWidth: 1.5)
+                    .stroke(Color.ink.opacity(0.75), lineWidth: 1.5)
             }
             sliceLabel(key: key, geometry: geometry, lit: lit, tier: tier, emphasized: isTrackKey || isSelected, hovered: isHovered)
         }
@@ -194,7 +194,7 @@ struct CamelotWheelView: View {
         VStack(spacing: 1) {
             Text(selection?.code ?? "--")
                 .font(.system(size: 18, weight: .heavy, design: .monospaced))
-                .foregroundColor(.white.opacity(0.95))
+                .foregroundColor(.ink.opacity(0.95))
             Text(centerCaption)
                 .font(.system(size: 7, weight: .semibold, design: .monospaced))
                 .foregroundColor(.secondary)
@@ -236,10 +236,10 @@ struct CamelotWheelView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(focus?.code ?? "--")
                     .font(.system(size: 22, weight: .heavy, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.95))
+                    .foregroundColor(.ink.opacity(0.95))
                 Text(focus.map { "\($0.shortName) · \($0.musicalName)" } ?? "no key detected")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.8))
+                    .foregroundColor(.ink.opacity(0.8))
             }
             Text(focusRelationText(focus))
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -262,7 +262,7 @@ struct CamelotWheelView: View {
         HStack(spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(tier == .avoid ? Color.white.opacity(0.1) : MocaTheme.color(for: tier))
+                    .fill(tier == .avoid ? Color.ink.opacity(0.1) : MocaTheme.color(for: tier))
                 Text(tier.glyph)
                     .font(.system(size: 7, weight: .bold))
                     .foregroundColor(.black.opacity(0.8))
@@ -270,7 +270,7 @@ struct CamelotWheelView: View {
             .frame(width: 16, height: 12)
             Text(tier.title.uppercased())
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.88))
+                .foregroundColor(.ink.opacity(0.88))
                 .frame(width: 58, alignment: .leading)
             Text(tier.detail)
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -286,7 +286,7 @@ struct CamelotWheelView: View {
                 .foregroundColor(MocaTheme.color(for: .energy))
             Text(uncertaintyText)
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
-                .foregroundColor(.white.opacity(0.8))
+                .foregroundColor(.ink.opacity(0.8))
                 .lineLimit(2)
         }
         .accessibilityElement(children: .combine)

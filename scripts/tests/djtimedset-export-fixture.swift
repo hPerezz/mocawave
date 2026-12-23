@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum DJTimedSet {
-    struct Entry { let url: URL; let start: Double; let duration: Double; let overlap: Double }
+    struct Entry { let url: URL; let start: Double; let duration: Double; let overlap: Double; var cueIn = 0.0; var cueOut: Double? = nil }
 }
 nonisolated struct DJTrackMetadata {
     let title: String?
@@ -47,6 +47,17 @@ struct Fixture {
         precondition(xml.components(separatedBy: "Name=\"IN\"").count == 3)
         let csv = try String(contentsOf: folder.appendingPathComponent("Schedule.csv"), encoding: .utf8)
         precondition(csv.contains("\"One, \"\"Two\"\"\""))
+        // Ten memory cues at most: timing and hand-made ones stay, then drops before builds.
+        let many = [first: (1...9).map { Cue(kind: .build, time: Double($0), confidence: 0.9) }
+                         + (11...14).map { Cue(kind: .drop, time: Double($0), confidence: 0.9) }
+                         + [Cue(kind: .cue, time: 50, confidence: 1, isManual: true, label: "Mine")]]
+        let kept = try DJTimedSetExport.prepare(entries: entries, metadata: metadata, cues: many, anchor: nil, impact: 0).tracks[0].cues
+        precondition(kept.count == 10 && kept.filter { $0.kind == .drop }.count == 4 && kept.filter { $0.kind == .build }.count == 3)
+        precondition(Set(kept.compactMap(\.label)) == ["IN", "MIX", "Mine"])
+        let beat = [DJTimedSet.Entry(url: first, start: 0, duration: 100, overlap: 20, cueOut: 81.5),
+                    .init(url: second, start: 80, duration: 60, overlap: 0, cueIn: 1.5)]
+        let onBeat = try DJTimedSetExport.prepare(entries: beat, metadata: metadata, cues: [:], anchor: nil, impact: 0).tracks
+        precondition(onBeat[0].cues.first { $0.label == "MIX" }?.time == 81.5 && onBeat[1].cues.first { $0.label == "IN" }?.time == 1.5)
         let secondFolder = try DJTimedSetExport.save(name: "../Test", entries: entries, metadata: metadata,
                                                       cues: cues, anchor: second, impact: 110, musicRoot: root)
         precondition(folder != secondFolder)

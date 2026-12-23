@@ -50,6 +50,8 @@ final class PlayerTab: ObservableObject, Identifiable {
     nonisolated deinit {}
 
     var isEmpty: Bool { viewModel.loadedURL == nil }
+    /// Separating stems or reading MIDI: replacing the song would throw that work away.
+    var isWorking: Bool { viewModel.stemsState.isWorking || viewModel.midiState.isWorking }
 }
 
 enum PlayerTabSelection {
@@ -78,16 +80,29 @@ final class TabStore: ObservableObject {
 
     @Published private(set) var tabs: [PlayerTab]
     @Published var selectedID: UUID
-    @Published var showingDJBrowser = false
+    /// The app opens on the library, like a DJ's crate. A song opened from the Finder goes to the player instead.
+    @Published var showingDJBrowser = true
+    /// The page of Settings on screen, or nil when they are closed.
+    @Published var settings: DJSettings.Page?
+
+    /// Settings open over the library: the Analyze window is too short for them.
+    func openSettings(_ page: DJSettings.Page = .general) {
+        showingDJBrowser = true
+        settings = page
+    }
+    /// Folders and playlists opened from the Finder or the Dock, until the library takes them in.
+    @Published var incoming: [URL] = []
     #if MOCA_LIVE_DEV
     @Published var showingAlbumDNA = false
     #endif
     private var watchers: [UUID: AnyCancellable] = [:]
+    let usesTabs: Bool
 
     static let supportedContentTypes = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
         .compactMap { UTType(filenameExtension: $0) }
 
-    init(initialTabs: [PlayerTab] = []) {
+    init(initialTabs: [PlayerTab] = [], usesTabs: Bool = FeatureFlags.tabs) {
+        self.usesTabs = usesTabs
         let first = initialTabs.first ?? PlayerTab()
         tabs = initialTabs.isEmpty ? [first] : initialTabs
         selectedID = first.id
@@ -99,8 +114,14 @@ final class TabStore: ObservableObject {
 
     // MARK: Opening
 
-    /// Opens every file in its own tab; the last one is selected (and plays).
+    /// Opens every file in its own tab; the last one is selected (and plays). Without tabs, one file plays
+    /// and several go to the library.
     func open(urls: [URL]) {
+        if !usesTabs, urls.count > 1 {
+            incoming += urls
+            showingDJBrowser = true
+            return
+        }
         if !urls.isEmpty { showingDJBrowser = false }
         for (i, url) in urls.enumerated() { open(url, select: i == urls.count - 1) }
     }
@@ -109,8 +130,10 @@ final class TabStore: ObservableObject {
     func open(_ url: URL, select: Bool = true, autoplay: Bool = true) -> PlayerTab {
         if let existing = tabs.first(where: { $0.viewModel.loadedURL?.standardizedFileURL == url.standardizedFileURL }) {
             if select { selectedID = existing.id }
+            if !usesTabs { dropIdleTabs() }
             return existing
         }
+        if !usesTabs { return replace(with: url, autoplay: autoplay) }
         let target: PlayerTab
         if selected.isEmpty {
             target = selected
@@ -125,6 +148,27 @@ final class TabStore: ObservableObject {
         target.viewModel.open(url: url, autoplay: autoplay)
         if !select { target.viewModel.pause() }
         return target
+    }
+
+    /// One song at a time: the new one takes the place of the current one. A song still being worked on
+    /// finishes out of sight, and leaves the next time something opens.
+    private func replace(with url: URL, autoplay: Bool) -> PlayerTab {
+        if selected.isWorking {
+            selected.viewModel.pause()
+            let fresh = PlayerTab()
+            tabs.append(fresh)
+            watch(fresh)
+            selectedID = fresh.id
+        }
+        let target = selected
+        dropIdleTabs()
+        objectWillChange.send()   // same tab, another song: the library marks and measures what is loaded
+        target.viewModel.open(url: url, autoplay: autoplay)
+        return target
+    }
+
+    private func dropIdleTabs() {
+        for tab in tabs where tab.id != selectedID && !tab.isWorking { close(tab.id) }
     }
 
     /// File > Open… (⌘O): several files at once → several tabs.
@@ -252,10 +296,19 @@ struct MocawaveRootView: View {
             if store.showingDJBrowser {
                 VStack(spacing: 0) {
                     DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
+                        .accessibilityHidden(store.settings != nil)
+                        .disabled(store.settings != nil)
+                        .environment(\.fileQualities, browserSession.signals.files)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .overlay {
+                    if store.settings != nil {
+                        DJSettings(signals: browserSession.signals, page: $store.settings).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: store.settings == nil)
                 .background(MocaTheme.canvas)
-                .preferredColorScheme(.dark)
+                .mocaLook()
                 .ignoresSafeArea()
                 .configureWindow { window in
                     guard store.showingDJBrowser else { return }
@@ -264,6 +317,9 @@ struct MocawaveRootView: View {
             } else {
                 ContentView(tab: store.selected)
                     .id(store.selectedID)
+                    .environment(\.heardTracks, browserSession.signals.heard)
+                    .environment(\.measuredTracks, browserSession.signals.sounds)
+                    .environment(\.fileQualities, browserSession.signals.files)
             }
         }
         .configureWindow { window in
@@ -327,7 +383,7 @@ struct TabStrip: View {
                             max(TabStripMetrics.minTabWidth, available / CGFloat(max(store.tabs.count, 1))))
             HStack(alignment: .bottom, spacing: 0) {
                 if showsBrowserToggle {
-                    DJBrowserToggle(store: store)
+                    DJBrowserToggle(store: store, compact: true)
                         .frame(width: 28, height: TabStripMetrics.tabHeight)
                 }
                 ForEach(Array(store.tabs.enumerated()), id: \.element.id) { index, tab in
@@ -391,19 +447,28 @@ struct TabStrip: View {
 
 struct DJBrowserToggle: View {
     @ObservedObject var store: TabStore
+    /// Among the tabs there is only room for the icon.
+    var compact = false
 
     var body: some View {
         Button {
             store.showingDJBrowser.toggle()
         } label: {
-            Image(systemName: store.showingDJBrowser ? "waveform" : "folder")
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 26, height: 26)
-                .contentShape(Rectangle())
+            if compact || store.showingDJBrowser {
+                Image(systemName: store.showingDJBrowser ? "waveform" : "arrow.left").font(.system(size: 13, weight: .medium)).frame(width: 26, height: 26).contentShape(Rectangle())
+            } else {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.left").font(.system(size: 11, weight: .semibold))
+                    Text("Plan").font(.system(size: 12, weight: .semibold))
+                }
+                .padding(.horizontal, 11).frame(height: 28)
+                .background(Color.primary.opacity(0.09), in: Capsule())
+                .contentShape(Capsule())
+            }
         }
-        .buttonStyle(.borderless)
-        .help(store.showingDJBrowser ? "Show Analysis" : "Browse Tracks")
-        .accessibilityLabel(store.showingDJBrowser ? "Show Analysis" : "Browse Tracks")
+        .buttonStyle(.plain).fixedSize()
+        .help(store.showingDJBrowser ? "Show Analysis" : "Back to your library and sets")
+        .accessibilityLabel(store.showingDJBrowser ? "Show Analysis" : "Plan, back to your library and sets")
     }
 }
 
@@ -434,7 +499,7 @@ private struct TabItem: View {
                 }
             }
             .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-            .foregroundColor(.white.opacity(isSelected ? 0.95 : (hovered ? 0.8 : 0.58)))
+            .foregroundColor(.ink.opacity(isSelected ? 0.95 : (hovered ? 0.8 : 0.58)))
             .frame(maxWidth: .infinity, alignment: .leading)
             CloseTabButton(action: onClose)
                 .opacity(isSelected || hovered ? 1 : 0)
@@ -445,7 +510,7 @@ private struct TabItem: View {
         .background(background)
         .overlay(alignment: .trailing) {
             if showsDivider && !hovered {
-                Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 14)
+                Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 14)
             }
         }
         .contentShape(Rectangle())
@@ -481,11 +546,11 @@ private struct TabItem: View {
         } else if viewModel.loadedURL == nil {
             Image(systemName: "plus.circle")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.white.opacity(0.45))
+                .foregroundColor(.ink.opacity(0.45))
         } else {
             Image(systemName: "waveform")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.white.opacity(isSelected ? 0.75 : 0.45))
+                .foregroundColor(.ink.opacity(isSelected ? 0.75 : 0.45))
         }
     }
 
@@ -497,7 +562,7 @@ private struct TabItem: View {
                 .fill(MocaTheme.tabSelected)
                 .padding(.horizontal, -TabStripMetrics.radius)   // the flares reach under the neighbours
         } else if hovered {
-            RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.07)).padding(.vertical, 2)
+            RoundedRectangle(cornerRadius: 6).fill(Color.ink.opacity(0.07)).padding(.vertical, 2)
         }
     }
 }
@@ -533,7 +598,7 @@ private struct ProgressRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.18), lineWidth: 1.5)
+            Circle().stroke(Color.ink.opacity(0.18), lineWidth: 1.5)
             Circle().trim(from: 0, to: progress)
                 .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
@@ -551,9 +616,9 @@ private struct CloseTabButton: View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 7.5, weight: .bold))
-                .foregroundColor(.white.opacity(hovered ? 0.95 : 0.6))
+                .foregroundColor(.ink.opacity(hovered ? 0.95 : 0.6))
                 .frame(width: 16, height: 16)
-                .background(Circle().fill(Color.white.opacity(hovered ? 0.14 : 0)))
+                .background(Circle().fill(Color.ink.opacity(hovered ? 0.14 : 0)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -571,9 +636,9 @@ private struct AddTabButton: View {
         Button(action: action) {
             Image(systemName: "plus")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.white.opacity(hovered ? 0.95 : 0.6))
+                .foregroundColor(.ink.opacity(hovered ? 0.95 : 0.6))
                 .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(hovered ? 0.1 : 0)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.ink.opacity(hovered ? 0.1 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -614,32 +679,42 @@ struct TabCommands: Commands {
     let store: TabStore
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { store.openSettings() }.keyboardShortcut(",")
+        }
         CommandGroup(replacing: .newItem) {
-            Button("New Tab") { store.newTab() }
-                .keyboardShortcut("t")
+            if store.usesTabs {
+                Button("New Tab") { store.newTab() }
+                    .keyboardShortcut("t")
+            }
             Button("Open…") { store.presentOpenPanel() }
                 .keyboardShortcut("o")
-            Divider()
-            // Listed before the system "Close" so ⌘W closes the tab, not the window.
-            Button("Close Tab") { store.closeSelectedOrWindow() }
-                .keyboardShortcut("w")
-        }
-        CommandMenu("Tab") {
-            Button("Show Next Tab") { store.selectNext(1) }
-                .keyboardShortcut(.tab, modifiers: .control)
-            Button("Show Previous Tab") { store.selectNext(-1) }
-                .keyboardShortcut(.tab, modifiers: [.control, .shift])
-            Button("Next Tab") { store.selectNext(1) }
-                .keyboardShortcut("]", modifiers: [.command, .shift])
-            Button("Previous Tab") { store.selectNext(-1) }
-                .keyboardShortcut("[", modifiers: [.command, .shift])
-            Divider()
-            ForEach(1..<9) { n in
-                Button("Tab \(n)") { store.select(index: n - 1) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+            if store.usesTabs {
+                Divider()
+                // Listed before the system "Close" so ⌘W closes the tab, not the window.
+                Button("Close Tab") { store.closeSelectedOrWindow() }
+                    .keyboardShortcut("w")
             }
-            Button("Last Tab") { store.select(index: store.tabs.count - 1) }
-                .keyboardShortcut("9", modifiers: .command)
+        }
+        // In the Window menu: a whole menu cannot be left out before macOS 13, its items can.
+        CommandGroup(before: .windowList) {
+            if store.usesTabs {
+                Button("Show Next Tab") { store.selectNext(1) }
+                    .keyboardShortcut(.tab, modifiers: .control)
+                Button("Show Previous Tab") { store.selectNext(-1) }
+                    .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                Button("Next Tab") { store.selectNext(1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("Previous Tab") { store.selectNext(-1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                Divider()
+                ForEach(1..<9) { n in
+                    Button("Tab \(n)") { store.select(index: n - 1) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                }
+                Button("Last Tab") { store.select(index: store.tabs.count - 1) }
+                    .keyboardShortcut("9", modifiers: .command)
+            }
         }
     }
 }

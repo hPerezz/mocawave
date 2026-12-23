@@ -35,7 +35,7 @@ enum CueKind: String, Codable, CaseIterable, Sendable {
         case .build: return MocaTheme.Cue.build
         case .drop: return MocaTheme.Cue.drop
         case .breakdown: return MocaTheme.Cue.breakdown
-        case .cue: return Color.white.opacity(0.85)
+        case .cue: return Color.primary.opacity(0.85)
         }
     }
 

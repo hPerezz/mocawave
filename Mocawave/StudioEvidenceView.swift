@@ -113,7 +113,7 @@ struct StudioEvidenceContent: View {
                                 Label(timestamp(row.seconds, milliseconds: true), systemImage: "location.magnifyingglass")
                                     .font(.caption.monospacedDigit().weight(.medium))
                                     .padding(.horizontal, 8).padding(.vertical, 5)
-                                    .background(Color.white.opacity(0.09), in: Capsule())
+                                    .background(Color.ink.opacity(0.09), in: Capsule())
                             }
                             .buttonStyle(.plain)
                             .help("Select up to 4 bars without seeking")
@@ -122,7 +122,7 @@ struct StudioEvidenceContent: View {
                                 Image(systemName: "repeat")
                                     .font(.caption.weight(.medium))
                                     .padding(6)
-                                    .background(Color.white.opacity(0.09), in: Circle())
+                                    .background(Color.ink.opacity(0.09), in: Circle())
                             }
                             .buttonStyle(.plain)
                             .help("Set loop and seek to start (up to 4 bars)")
@@ -132,7 +132,7 @@ struct StudioEvidenceContent: View {
                         if row.id != evidence.rows.last?.id { Divider().padding(.horizontal, 10) }
                     }
                 }
-                .background(.black.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                .background(.paper.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(MocaTheme.panelStroke) }
             }
             if !evidence.uncertainty.isEmpty {

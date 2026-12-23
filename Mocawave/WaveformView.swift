@@ -237,7 +237,7 @@ struct WaveformView: View {
                                 let barHeight = max(1, sample * size.height)
                                 let y = (size.height - barHeight) / 2
                                 let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(Color.white.opacity(0.15)))
+                                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(Color.ink.opacity(0.15)))
                             }
                         } else if hoverIndex < progressIndex {
                             for index in hoverIndex...progressIndex {
@@ -246,7 +246,7 @@ struct WaveformView: View {
                                 let barHeight = max(1, sample * size.height)
                                 let y = (size.height - barHeight) / 2
                                 let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(Color.black.opacity(0.3)))
+                                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(Color.paper.opacity(0.3)))
                             }
                         }
 
@@ -254,7 +254,7 @@ struct WaveformView: View {
                         let lineHeight = max(1, hoverSample * size.height)
                         let lineY = (size.height - lineHeight) / 2
                         let lineRect = CGRect(x: hx - 0.5, y: lineY, width: 1, height: lineHeight)
-                        context.fill(Path(lineRect), with: .color(Color.white.opacity(0.25)))
+                        context.fill(Path(lineRect), with: .color(Color.ink.opacity(0.25)))
                     }
                 }
 
@@ -337,7 +337,7 @@ struct ColoredWaveformView: View {
                                 let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                                 context.fill(
                                     Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                    with: .color(Color.white.opacity(0.15))
+                                    with: .color(Color.ink.opacity(0.15))
                                 )
                             }
                         } else if hoverIndex < progressIndex {
@@ -349,7 +349,7 @@ struct ColoredWaveformView: View {
                                 let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                                 context.fill(
                                     Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                    with: .color(Color.black.opacity(0.3))
+                                    with: .color(Color.paper.opacity(0.3))
                                 )
                             }
                         }
@@ -358,7 +358,7 @@ struct ColoredWaveformView: View {
                         let lineHeight = max(1, hoverSample * size.height)
                         let lineY = (size.height - lineHeight) / 2
                         let lineRect = CGRect(x: hx - 0.5, y: lineY, width: 1, height: lineHeight)
-                        context.fill(Path(lineRect), with: .color(Color.white.opacity(0.25)))
+                        context.fill(Path(lineRect), with: .color(Color.ink.opacity(0.25)))
                     }
                 }
 
@@ -446,7 +446,7 @@ struct PendingWaveformView: View {
                                     let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                                     context.fill(
                                         Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                        with: .color(Color.white.opacity(0.15))
+                                        with: .color(Color.ink.opacity(0.15))
                                     )
                                 }
                             } else if hoverIndex < progressIndex {
@@ -462,7 +462,7 @@ struct PendingWaveformView: View {
                                     let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                                     context.fill(
                                         Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                        with: .color(Color.black.opacity(0.3))
+                                        with: .color(Color.paper.opacity(0.3))
                                     )
                                 }
                             }
@@ -475,7 +475,7 @@ struct PendingWaveformView: View {
                             let lineHeight = max(1, hoverSample * size.height)
                             let lineY = (size.height - lineHeight) / 2
                             let lineRect = CGRect(x: hx - 0.5, y: lineY, width: 1, height: lineHeight)
-                            context.fill(Path(lineRect), with: .color(Color.white.opacity(0.25)))
+                            context.fill(Path(lineRect), with: .color(Color.ink.opacity(0.25)))
                         }
                     }
 
@@ -568,7 +568,7 @@ struct PendingColoredWaveformView: View {
                                     let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                                     context.fill(
                                         Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                        with: .color(Color.white.opacity(0.15))
+                                        with: .color(Color.ink.opacity(0.15))
                                     )
                                 }
                             } else if hoverIndex < progressIndex {
@@ -580,7 +580,7 @@ struct PendingColoredWaveformView: View {
                                     let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                                     context.fill(
                                         Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                        with: .color(Color.black.opacity(0.3))
+                                        with: .color(Color.paper.opacity(0.3))
                                     )
                                 }
                             }
@@ -589,7 +589,7 @@ struct PendingColoredWaveformView: View {
                             let lineHeight = max(1, hoverSample * size.height)
                             let lineY = (size.height - lineHeight) / 2
                             let lineRect = CGRect(x: hx - 0.5, y: lineY, width: 1, height: lineHeight)
-                            context.fill(Path(lineRect), with: .color(Color.white.opacity(0.25)))
+                            context.fill(Path(lineRect), with: .color(Color.ink.opacity(0.25)))
                         }
                     }
 

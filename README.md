@@ -4,6 +4,8 @@ Mocawave is a macOS audio player and analyzer built with SwiftUI, AppKit, AVFoun
 
 Supported audio document types are configured in `App-Info.plist`: MP3, WAV, AAC, and M4A.
 
+Planning a DJ set with 1.6: [install and use guide](docs/mocawave-1.6.md) (Portuguese).
+
 ## Project Overview
 
 - Platform: macOS 12.0+

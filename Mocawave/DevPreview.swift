@@ -33,7 +33,7 @@ enum DevPreview {
            let data = try? Data(contentsOf: state),
            let tabs = try? JSONDecoder().decode([Snapshot].self, from: data) {
             var selected: UUID?
-            for item in tabs where FileManager.default.isReadableFile(atPath: item.url.path) {
+            for item in tabs where (item.selected || store.usesTabs) && FileManager.default.isReadableFile(atPath: item.url.path) {
                 if !store.selected.isEmpty { store.newTab() }
                 let tab = store.selected
                 guard tab.viewModel.open(url: item.url, autoplay: false) else { continue }

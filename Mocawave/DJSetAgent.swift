@@ -1,0 +1,274 @@
+import Foundation
+
+/// The line to Moca, the AI agent on this Mac, and the rules that turn its plans into valid sets. Only
+/// text about the tracks is sent: titles, styles, tempo, key, energy and lengths. Only `listen` names files, and only
+/// when the artist saved an OpenAI key does the helper send their sound out.
+nonisolated enum DJSetAgent {
+    struct Plan: Codable, Equatable, Sendable {
+        struct Moment: Codable, Equatable, Sendable { var name: String; var minutes: Int; var energy: Int; var tracks: [String] }
+        struct Anchor: Codable, Equatable, Sendable { var track: String; var atMinute: Int; var impactSeconds: Double? }
+        var name: String
+        var minutes: Int
+        var startsAt: Int?
+        var moments: [Moment]
+        var anchor: Anchor?
+        var spares: [String]
+    }
+
+    struct Problem: Error, Equatable, Sendable {
+        let code: String
+        let message: String
+    }
+
+    /// One step of an answer as it happens.
+    enum Event: @unchecked Sendable {
+        case tool(call: String, name: String, input: [String: Any])
+        /// A new paragraph starts.
+        case block
+        case text(String)
+    }
+
+    // MARK: Talking to the helper
+
+    /// The helper speaks English. What it says is in the app's own list of phrases.
+    private static func local(_ message: Any?) -> String? { (message as? String).map { String(localized: String.LocalizationValue($0)) } }
+
+    static let base = URL(string: "http://127.0.0.1:47324")!
+
+    private static func request(_ path: String, _ body: [String: Any], timeout: TimeInterval) throws -> URLRequest {
+        var call = URLRequest(url: base.appendingPathComponent(path))
+        call.httpMethod = "POST"
+        call.timeoutInterval = timeout
+        call.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        call.setValue("1", forHTTPHeaderField: "X-Mocawave")
+        call.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return call
+    }
+
+    /// Sends a message and hands over each step in order. Returns when the answer is complete.
+    static func chat(_ message: String, conversation: [[String: String]], context: String, step: (Event) async throws -> Void) async throws {
+        do {
+            let call = try request("chat", ["message": message, "conversation": conversation, "context": context], timeout: 600)
+            let (bytes, response) = try await URLSession.shared.bytes(for: call)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw Problem(code: "failed", message: String(localized: "Moca could not answer. Try again."))
+            }
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                guard let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+                switch event["type"] as? String {
+                case "tool":
+                    if let id = event["call"] as? String, let name = event["name"] as? String {
+                        try await step(.tool(call: id, name: name, input: event["input"] as? [String: Any] ?? [:]))
+                    }
+                case "block": try await step(.block)
+                case "text": try await step(.text(event["text"] as? String ?? ""))
+                case "done": return
+                case "error":
+                    throw Problem(code: event["error"] as? String ?? "failed", message: local(event["message"]) ?? String(localized: "Moca could not answer. Try again."))
+                default: break
+                }
+            }
+            throw Problem(code: "failed", message: String(localized: "Moca stopped before finishing. Try again."))
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .timedOut {
+            throw Problem(code: "timeout", message: String(localized: "Moca took too long. Try again."))
+        } catch is URLError {
+            throw Problem(code: "offline", message: String(localized: "Moca is not running on this Mac. Run zsh scripts/mocawave-1.6.zsh in Terminal, keep it open and try again."))
+        }
+    }
+
+    /// A request with one answer, for work without a conversation.
+    private static func ask<Answer: Decodable>(_ path: String, _ body: [String: Any]) async throws -> Answer {
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request(path, body, timeout: 600))
+            if (response as? HTTPURLResponse)?.statusCode == 200 { return try JSONDecoder().decode(Answer.self, from: data) }
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw Problem(code: answer?["error"] as? String ?? "failed", message: local(answer?["message"]) ?? String(localized: "Moca could not answer. Try again."))
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch is URLError {
+            throw Problem(code: "offline", message: String(localized: "Moca is not running on this Mac. Run zsh scripts/mocawave-1.6.zsh in Terminal, keep it open and try again."))
+        }
+    }
+
+    private static var vocabulary: [String: [String]] {
+        ["genres": DJTag.genres, "moods": DJTag.moods, "moments": DJTag.moments, "sounds": DJTag.sounds]
+    }
+
+    static func tag(_ tracks: [[String: Any]]) async throws -> [String: DJTagSet] {
+        struct Answer: Decodable {
+            struct Row: Decodable { let id: String; let genres, moods, moments, sounds: [String] }
+            let tracks: [Row]
+        }
+        let answer: Answer = try await ask("tags", ["tracks": tracks, "vocabulary": vocabulary])
+        return Dictionary(answer.tracks.map { ($0.id, DJTagSet(genres: $0.genres, moods: $0.moods, moments: $0.moments, sounds: $0.sounds)) },
+                          uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Tracks listened to from start to end. This one names the files, for the helper on this Mac to open.
+    static func listen(_ tracks: [[String: Any]]) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound]) {
+        struct Answer: Decodable {
+            struct Row: Decodable { let id, about, vocals, by: String; let traits, genres, moods, moments, sounds: [String] }
+            let tracks: [Row]
+            let sounds: [String: DJSound]?
+        }
+        let answer: Answer = try await ask("listen", ["tracks": tracks, "vocabulary": vocabulary])
+        let notes = Dictionary(answer.tracks.map { row in
+            var seen = Set<String>()
+            let traits = row.traits.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32)) }
+                .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            let tags = DJTagSet(genres: row.genres, moods: row.moods, moments: row.moments, sounds: row.sounds).cleaned()
+            return (row.id, DJHeard(traits: Array(traits.prefix(6)), about: String(row.about.prefix(300)), vocals: row.vocals, tags: tags, by: row.by))
+        }, uniquingKeysWith: { first, _ in first })
+        return (notes, answer.sounds ?? [:])
+    }
+
+    /// Only the measurements, made on this Mac. Nothing is sent anywhere, so nothing is paid.
+    static func measure(_ tracks: [[String: Any]]) async throws -> [String: DJSound] {
+        struct Answer: Decodable { let sounds: [String: DJSound] }
+        let answer: Answer = try await ask("measure", ["tracks": tracks])
+        return answer.sounds
+    }
+
+    /// What the helper has at hand. The key itself is never told, only that there is one.
+    struct State: Decodable, Equatable, Sendable {
+        /// astra, opus, sonnet or haiku.
+        var listener: String
+        var key, astra, claude, ears, ffmpeg: Bool
+    }
+
+    /// nil when the helper is not running.
+    static func state() async -> State? {
+        var call = URLRequest(url: base)
+        call.timeoutInterval = 5
+        call.setValue("1", forHTTPHeaderField: "X-Mocawave")
+        guard let (data, _) = try? await URLSession.shared.data(for: call) else { return nil }
+        return try? JSONDecoder().decode(State.self, from: data)
+    }
+
+    /// An empty key forgets the one saved.
+    static func change(listener: String? = nil, key: String? = nil) async throws -> State {
+        var body: [String: Any] = [:]
+        body["listener"] = listener
+        body["key"] = key
+        return try await ask("settings", body)
+    }
+
+    struct Folder: Decodable, Sendable { let name, why: String; let tracks: [String] }
+
+    static func folders(_ tracks: [[String: Any]]) async throws -> [Folder] {
+        struct Answer: Decodable { let folders: [Folder] }
+        let answer: Answer = try await ask("folders", ["tracks": tracks])
+        return answer.folders
+    }
+
+    /// Three things the artist could ask for next.
+    static func ideas(_ about: [String: Any]) async throws -> [String] {
+        struct Answer: Decodable { let ideas: [String] }
+        let answer: Answer = try await ask("ideas", about)
+        return answer.ideas.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140)) }.filter { !$0.isEmpty }.prefix(3).map { $0 }
+    }
+
+    static func finish(_ call: String, text: String, failed: Bool) async throws {
+        _ = try await URLSession.shared.data(for: request("result/" + call, ["text": text, "error": failed], timeout: 20))
+    }
+
+    // MARK: Between plans and sets
+
+    static func plan(_ set: DJLiveSet, ids: [URL: String]) -> Plan? {
+        guard let moments = set.moments, !set.order.isEmpty else { return nil }
+        let anchor = set.anchor.flatMap { ids[$0] }.map { id in
+            Plan.Anchor(track: id, atMinute: set.at, impactSeconds: set.impact > 0 ? set.impact : nil)
+        }
+        return Plan(name: set.name, minutes: set.minutes, startsAt: set.startsAt,
+                    moments: moments.map { .init(name: $0.name, minutes: $0.minutes, energy: $0.energy, tracks: $0.tracks.compactMap { ids[$0] }) },
+                    anchor: anchor, spares: (set.bench ?? []).compactMap { ids[$0] })
+    }
+
+    /// The set the plan describes. Unknown and repeated ids are dropped, and whatever leaves the set waits
+    /// on the bench. nil when the plan has no usable track.
+    static func apply(_ plan: Plan, to set: DJLiveSet, tracks: [String: URL]) -> DJLiveSet? {
+        var used = Set<URL>()
+        var old = set.moments ?? []
+        let moments = plan.moments.map { moment -> DJSetMoment in
+            let name = moment.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var next = DJSetMoment(name: name.isEmpty ? "Moment" : String(name.prefix(40)), minutes: min(480, max(1, moment.minutes)),
+                                   energy: min(5, max(1, moment.energy)),
+                                   tracks: moment.tracks.compactMap { tracks[$0] }.filter { used.insert($0).inserted })
+            // A moment that keeps its name is the same moment, so it stays folded or open.
+            if let index = old.firstIndex(where: { $0.name == next.name }) { next.id = old.remove(at: index).id }
+            return next
+        }
+        guard !used.isEmpty else { return nil }
+        var result = set
+        result.moments = moments
+        result.minutes = min(480, max(15, plan.minutes))
+        result.startsAt = plan.startsAt.map { (($0 % 1440) + 1440) % 1440 }
+        let anchor = plan.anchor.flatMap { tracks[$0.track] }.flatMap { used.contains($0) ? $0 : nil }
+        result.anchor = anchor
+        if let anchor, let wanted = plan.anchor {
+            result.at = min(result.minutes, max(1, wanted.atMinute))
+            if let seconds = wanted.impactSeconds, seconds > 0 { result.offset = DJLiveSet.offsetText(seconds) }
+            else if anchor != set.anchor { result.offset = "0:00.0" }
+        } else { result.at = min(result.minutes, max(1, set.at)) }
+        var waiting = Set<URL>()
+        result.bench = (set.order + plan.spares.compactMap { tracks[$0] } + (set.bench ?? []))
+            .filter { !used.contains($0) && waiting.insert($0).inserted }
+        return result
+    }
+
+    /// What is off in the timing, in words. nil when the set lands and ends on time.
+    static func complaint(_ schedule: DJSetSchedule) -> String? {
+        var parts: [String] = []
+        if schedule.anchorDrift != 0 {
+            parts.append("the anchor lands \(Int(abs(schedule.anchorDrift).rounded())) seconds \(schedule.anchorDrift > 0 ? "late: there is too much music before it" : "early: there is too little music before it")")
+        }
+        if schedule.endDrift != 0 {
+            parts.append("the set ends \(Int(abs(schedule.endDrift).rounded())) seconds \(schedule.endDrift > 0 ? "over: there is too much music" : "short: there is too little music")" + (schedule.landing == nil ? "" : " after the anchor"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "; ")
+    }
+
+    /// Up to two small changes, only with tracks left as spares, when they put everything on time.
+    static func tighten(_ set: DJLiveSet, from old: DJLiveSet, spares: [URL], durations: [URL: Double],
+                        metadata: [URL: DJTrackMetadata], bars: [URL: DJBars] = [:]) async -> DJLiveSet {
+        guard complaint(DJSetSchedule(set, durations: durations, bars: bars)) != nil else { return set }
+        let playing = Set(set.order), dropped = Set(old.order).subtracting(playing)
+        return await Task.detached(priority: .userInitiated) {
+            var next = set
+            next.bench = spares.filter { !dropped.contains($0) && !playing.contains($0) }
+            for _ in 0..<2 {
+                guard let fix = DJSetComposer.fixes(next, durations: durations, metadata: metadata, bars: bars, limit: 1).first else { break }
+                next = fix.result
+            }
+            guard complaint(DJSetSchedule(next, durations: durations, bars: bars)) == nil else { return set }
+            let used = Set(next.order)
+            var waiting = Set<URL>()
+            next.bench = ((next.bench ?? []) + (set.bench ?? [])).filter { !used.contains($0) && waiting.insert($0).inserted }
+            return next
+        }.value
+    }
+
+    struct Change: Equatable, Sendable {
+        let added: [URL], removed: [URL], moved: [URL]
+        var isEmpty: Bool { added.isEmpty && removed.isEmpty && moved.isEmpty }
+    }
+
+    /// The fewest tracks that explain the new order.
+    static func change(from old: [URL], to new: [URL]) -> Change {
+        let before = Set(old), after = Set(new)
+        let kept = new.filter(before.contains)
+        let place = Dictionary(old.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        // Longest run that still climbs: everything outside it moved.
+        var best: [[URL]] = []
+        for (index, url) in kept.enumerated() {
+            let run = best[..<index].filter { place[$0.last!]! < place[url]! }.max { $0.count < $1.count } ?? []
+            best.append(run + [url])
+        }
+        let still = Set(best.max { $0.count < $1.count } ?? [])
+        return Change(added: new.filter { !before.contains($0) }, removed: old.filter { !after.contains($0) },
+                      moved: kept.filter { !still.contains($0) })
+    }
+}

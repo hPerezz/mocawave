@@ -56,8 +56,8 @@ enum StemLaneMetrics {
 }
 
 private enum LanePalette {
-    static let rail = Color.white.opacity(0.22)
-    static let divider = Color.white.opacity(0.09)
+    static let rail = Color.ink.opacity(0.22)
+    static let divider = Color.ink.opacity(0.09)
 }
 
 extension StemsState {
@@ -363,7 +363,7 @@ struct StemsHeaderAccessory: View {
     private var working: some View {
         Text(studioPhase ?? state.stageLabel)
             .font(.system(size: 10, weight: .medium))
-            .foregroundColor(.white.opacity(0.72))
+            .foregroundColor(.ink.opacity(0.72))
             .lineLimit(1)
             .fixedSize()
         StemProgressBar(progress: studioPhase == nil ? state.displayProgress : nil)
@@ -371,14 +371,14 @@ struct StemsHeaderAccessory: View {
         if studioPhase == nil, let p = state.displayProgress {
             Text("\(Int((p * 100).rounded(.down)))%")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.ink.opacity(0.92))
                 .monospacedDigit()
                 .fixedSize()
         }
         if studioPhase == nil, let eta = state.etaText {
             Text(eta)
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
-                .foregroundColor(.white.opacity(0.5))
+                .foregroundColor(.ink.opacity(0.5))
                 .fixedSize()
         }
         QuietButton(title: "Cancel", icon: "stop.fill", action: onCancel)
@@ -392,7 +392,7 @@ struct StemsHeaderAccessory: View {
                 Circle().fill(Color.accentColor).frame(width: 5, height: 5)
                 Text(monitorLabel)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.white.opacity(0.72))
+                    .foregroundColor(.ink.opacity(0.72))
             }
             .lineLimit(1)
         }
@@ -471,7 +471,7 @@ private struct StemPrompt: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(copy.title).font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.94)).lineLimit(1)
+                        .foregroundColor(.ink.opacity(0.94)).lineLimit(1)
                     Text(copy.detail).font(.system(size: 12))
                         .foregroundColor(MocaTheme.secondaryText).lineLimit(2)
                         .truncationMode(.middle).help(copy.detail)
@@ -480,7 +480,7 @@ private struct StemPrompt: View {
                 if action == .generate && space.size.width >= 730 {
                     Label("BS-RoFormer · On this Mac", systemImage: "desktopcomputer")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.58)).fixedSize()
+                        .foregroundColor(.ink.opacity(0.58)).fixedSize()
                 }
                 if let action { button(action) }
             }
@@ -508,9 +508,9 @@ private struct StemPrompt: View {
                 Text(action.rawValue)
             }
             .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(Color(white: 0.09))
+            .foregroundColor(Color.tone(0.09))
             .padding(.horizontal, 16).frame(height: 34)
-            .background(Capsule().fill(Color.white.opacity(hovered ? 1 : 0.91)))
+            .background(Capsule().fill(Color.ink.opacity(hovered ? 1 : 0.91)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain).fixedSize()
@@ -555,10 +555,10 @@ struct QuietButton: View {
                 Image(systemName: icon).font(.system(size: 7, weight: .bold))
                 if !iconOnly { Text(title).font(.system(size: 9, weight: .medium)) }
             }
-            .foregroundColor(.white.opacity(hovered ? 0.95 : 0.66))
+            .foregroundColor(.ink.opacity(hovered ? 0.95 : 0.66))
             .padding(.horizontal, 7)
             .frame(height: 16)
-            .background(Capsule().fill(Color.white.opacity(hovered ? 0.12 : 0.06)))
+            .background(Capsule().fill(Color.ink.opacity(hovered ? 0.12 : 0.06)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -576,7 +576,7 @@ struct StemProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(Color.ink.opacity(0.1))
                 if let progress {
                     Capsule()
                         .fill(Color.accentColor)
@@ -618,13 +618,13 @@ struct StemSkeletonRow: View {
                     .foregroundColor(kind.color.opacity(0.55))
                     .frame(width: 10)
                 Text(kind.title).font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.32))
+                    .foregroundColor(.ink.opacity(0.32))
             }
             .frame(width: columns.leading, alignment: .leading)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.035))
+                    RoundedRectangle(cornerRadius: 4).fill(Color.ink.opacity(0.035))
                     if let progress {
                         // Done part tinted, with a bright write head where the separator is.
                         ZStack(alignment: .trailing) {
@@ -636,7 +636,7 @@ struct StemSkeletonRow: View {
                         .animation(.linear(duration: 1), value: progress)
                     }
                     if !MocaMotion.reduceMotion {
-                        LinearGradient(colors: [.clear, Color.white.opacity(0.07), .clear],
+                        LinearGradient(colors: [.clear, Color.ink.opacity(0.07), .clear],
                                        startPoint: .leading, endPoint: .trailing)
                             .frame(width: 90)
                             .offset(x: shimmer ? geo.size.width : -90)
@@ -647,7 +647,7 @@ struct StemSkeletonRow: View {
 
             HStack(spacing: 0) {
                 Spacer(minLength: 8)
-                Capsule().fill(Color.white.opacity(0.08)).frame(height: 3)
+                Capsule().fill(Color.ink.opacity(0.08)).frame(height: 3)
             }
             .frame(width: columns.trailing)
         }
@@ -703,7 +703,7 @@ struct StemLaneRow: View {
         }
         .frame(height: height)
         .background(Rectangle()
-            .fill(isSelected ? lane.kind.color.opacity(0.20) : Color.white.opacity(hovered ? 0.035 : 0)))
+            .fill(isSelected ? lane.kind.color.opacity(0.20) : Color.ink.opacity(hovered ? 0.035 : 0)))
         .overlay(alignment: .bottom) {
             LanePalette.divider.frame(height: 1).allowsHitTesting(false)
         }
@@ -735,7 +735,7 @@ struct StemLaneRow: View {
                         Text("PITCH").font(.system(size: 8, weight: .bold, design: .monospaced))
                             .foregroundColor(.black).frame(width: 42, height: 16)
                             .background(Capsule().fill(tint))
-                            .overlay(Capsule().stroke(isViewingMidi ? Color.white : .clear))
+                            .overlay(Capsule().stroke(isViewingMidi ? Color.ink : .clear))
                     }.buttonStyle(.plain).help("Vocal pitch (P) · Drag to export vocal MIDI")
                     .onDrag {
                         guard let file = midi.set?.midiURL(for: "vocals") else { return NSItemProvider() }
@@ -763,7 +763,7 @@ struct StemLaneRow: View {
                     fader
                     Text(StemLane.dbText(lane.volume) + " dB")
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundColor(lane.volume == 1 ? MocaTheme.secondaryText : .white)
+                        .foregroundColor(lane.volume == 1 ? MocaTheme.secondaryText : .ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .frame(width: 57, alignment: .trailing)
@@ -847,7 +847,7 @@ struct MixToggle: View {
         } label: {
             Text(letter)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(isOn ? .black.opacity(0.88) : hovered ? .white : MocaTheme.secondaryText)
+                .foregroundColor(isOn ? .black.opacity(0.88) : hovered ? .ink : MocaTheme.secondaryText)
                 .frame(width: 25, height: 22)
                 .background(Capsule().fill(isOn ? color : LanePalette.rail.opacity(hovered ? 0.95 : 0.38)))
                 .contentShape(Rectangle())
@@ -880,13 +880,13 @@ struct StemFader: View {
             let unityX = CGFloat(1 / StemLaneMetrics.maxVolume) * (w - thumbW) + thumbW / 2
             ZStack(alignment: .leading) {
                 Capsule().fill(LanePalette.rail).frame(height: 3)
-                Capsule().fill((isAudible ? color : Color.white).opacity(isAudible ? 1 : 0.25))
+                Capsule().fill((isAudible ? color : Color.ink).opacity(isAudible ? 1 : 0.25))
                     .frame(width: max(x + thumbW / 2, 0), height: 3)
-                Rectangle().fill(Color.white.opacity(0.35))
+                Rectangle().fill(Color.ink.opacity(0.35))
                     .frame(width: 1, height: 8)
                     .offset(x: unityX - 0.5)
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color.white.opacity(hovered || dragStart != nil ? 1 : 0.86))
+                    .fill(Color.ink.opacity(hovered || dragStart != nil ? 1 : 0.86))
                     .frame(width: thumbW, height: 14)
                     .shadow(color: .black.opacity(0.4), radius: 1, y: 0.5)
                     .offset(x: x)
@@ -1081,9 +1081,9 @@ private struct PlayheadLayer: View {
                             .frame(width: (end - start) * w).offset(x: start * w)
                     }
                     if let hoverX {
-                        Rectangle().fill(Color.white.opacity(0.22)).frame(width: 1).offset(x: hoverX)
+                        Rectangle().fill(Color.ink.opacity(0.22)).frame(width: 1).offset(x: hoverX)
                     }
-                    Rectangle().fill(Color.white.opacity(0.9)).frame(width: 1)
+                    Rectangle().fill(Color.ink.opacity(0.9)).frame(width: 1)
                         .shadow(color: .black.opacity(0.5), radius: 1)
                         .offset(x: w * viewport.local(progress) - 0.5)
                     MouseTrackingView(onMove: { hoverX = min(max($0, 0), w) }, onExit: { hoverX = nil })
@@ -1143,7 +1143,7 @@ struct SectionBackdrop: View, Equatable {
                     let x = position * size.width
                     context.fill(Path(CGRect(x: x, y: StemLaneMetrics.globalRowHeight, width: 0.7,
                                              height: size.height - StemLaneMetrics.globalRowHeight)),
-                                 with: .color(.white.opacity(0.13)))
+                                 with: .color(.ink.opacity(0.13)))
                 }
             }
             .timeline(viewport)
@@ -1286,7 +1286,7 @@ private struct SectionRuler: View {
                     } label: {
                         Text(width >= 46 ? title : label)
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.white.opacity(current ? 1 : 0.93))
+                            .foregroundColor(.ink.opacity(current ? 1 : 0.93))
                             .lineLimit(1)
                             .padding(.horizontal, width >= 46 ? 6 : 2)
                             .frame(width: width, height: 20, alignment: .leading)
@@ -1361,7 +1361,7 @@ struct StemGridZoom: View {
         }
         .background {
             RoundedRectangle(cornerRadius: 5)
-                .fill(Color(white: 0.12).opacity(hovered ? 0.9 : 0.55))
+                .fill(Color.tone(0.12).opacity(hovered ? 0.9 : 0.55))
                 .allowsHitTesting(false)
         }
         .onHover { hovered = $0 }
@@ -1373,7 +1373,7 @@ struct StemGridZoom: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.white.opacity(disabled ? 0.24 : (hovered ? 0.95 : 0.55)))
+                .foregroundColor(.ink.opacity(disabled ? 0.24 : (hovered ? 0.95 : 0.55)))
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }

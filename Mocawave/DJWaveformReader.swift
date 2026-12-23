@@ -35,7 +35,11 @@ nonisolated enum DJWaveformReader {
             var position: Int64 = 0
             while position < total {
                 guard !Task.isCancelled else { return nil }
-                try file.read(into: buffer, frameCount: AVAudioFrameCount(min(total - position, Int64(buffer.frameCapacity))))
+                do {
+                    try file.read(into: buffer, frameCount: AVAudioFrameCount(min(total - position, Int64(buffer.frameCapacity))))
+                } catch where position > total / 100 * 98 { break }
+                // Some MP3s end a little before the length they declare: keep what was read.
+                if buffer.frameLength == 0, position > total / 100 * 98 { break }
                 guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { return nil }
 
                 let frames = Int(buffer.frameLength)

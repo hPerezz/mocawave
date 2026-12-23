@@ -8,6 +8,12 @@ nonisolated enum DJRekordboxXML {
         let artist: String
         let duration: Double?
         let cues: [Cue]
+        var bytes: Int? = nil
+    }
+
+    struct Playlist {
+        let name: String
+        let tracks: [Track]
     }
 
     enum EncodingError: Error {
@@ -29,60 +35,80 @@ nonisolated enum DJRekordboxXML {
     }
 
     static func encodeReporting(name: String, tracks: [Track]) throws -> Report {
-        let playlistName = try attribute(name)
+        try encode(playlists: [Playlist(name: name, tracks: tracks)], folder: nil)
+    }
+
+    /// One document with every playlist, optionally grouped in a folder. A track shared by several
+    /// playlists is listed once, with the cues of the first playlist that uses it.
+    static func encode(playlists: [Playlist], folder: String?) throws -> Report {
         var identifiers: [String: Int] = [:]
         var collection: [String] = []
-        var references: [String] = []
+        var nodes: [String] = []
         var markCount = 0
+        var entryCount = 0
         var withoutCues: [URL] = []
         var skippedCues = 0
 
-        for track in tracks {
-            try Task.checkCancellation()
-            let location = try localLocation(track.url)
-            let title = try attribute(track.title)
-            let artist = try attribute(track.artist)
-            if let identifier = identifiers[location] {
-                references.append("      <TRACK Key=\"\(identifier)\"/>")
-                continue
-            }
-
-            let identifier = identifiers.count + 1
-            identifiers[location] = identifier
-            references.append("      <TRACK Key=\"\(identifier)\"/>")
-
-            var attributes = "TrackID=\"\(identifier)\" Name=\"\(title)\" Artist=\"\(artist)\" Location=\"\(try attribute(location))\""
-            var marks: [String] = []
-            if let duration = track.duration, duration.isFinite, duration > 0 {
-                attributes += " TotalTime=\"\(String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), duration.rounded(.down)))\""
-
-                let eligible = try track.cues.filter { cue in
-                    try Task.checkCancellation()
-                    return (0...1).contains(cue.confidence)
-                        && (cue.isManual || cue.confidence > 0.5)
-                        && cue.time.isFinite && cue.time >= 0 && cue.time < duration
-                }.sorted { $0.time < $1.time }
-
-                for cue in eligible {
-                    try Task.checkCancellation()
-                    let milliseconds = (cue.time * 1000).rounded(.down)
-                    guard milliseconds.isFinite else { continue }
-                    let seconds = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), milliseconds / 1000)
-                    let manualLabel = cue.isManual ? cue.label : nil
-                    let label = manualLabel.flatMap { $0.isEmpty ? nil : $0 } ?? kindLabel(cue.kind)
-                    marks.append("    <POSITION_MARK Name=\"\(try attribute(label))\" Type=\"0\" Start=\"\(seconds)\" Num=\"-1\"/>")
+        for playlist in playlists {
+            let playlistName = try attribute(playlist.name)
+            var references: [String] = []
+            for track in playlist.tracks {
+                try Task.checkCancellation()
+                let location = try localLocation(track.url)
+                let title = try attribute(track.title)
+                let artist = try attribute(track.artist)
+                if let identifier = identifiers[location] {
+                    references.append("      <TRACK Key=\"\(identifier)\"/>")
+                    continue
                 }
+
+                let identifier = identifiers.count + 1
+                identifiers[location] = identifier
+                references.append("      <TRACK Key=\"\(identifier)\"/>")
+
+                var attributes = "TrackID=\"\(identifier)\" Name=\"\(title)\" Artist=\"\(artist)\" Location=\"\(try attribute(location))\""
+                if let kind = fileKind(track.url) { attributes += " Kind=\"\(kind)\"" }
+                if let bytes = track.bytes, bytes > 0 { attributes += " Size=\"\(bytes)\"" }
+                var marks: [String] = []
+                if let duration = track.duration, duration.isFinite, duration > 0 {
+                    attributes += " TotalTime=\"\(String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), duration.rounded(.down)))\""
+
+                    let eligible = try track.cues.filter { cue in
+                        try Task.checkCancellation()
+                        return (0...1).contains(cue.confidence)
+                            && (cue.isManual || cue.confidence > 0.5)
+                            && cue.time.isFinite && cue.time >= 0 && cue.time < duration
+                    }.sorted { $0.time < $1.time }
+
+                    for cue in eligible {
+                        try Task.checkCancellation()
+                        let milliseconds = (cue.time * 1000).rounded(.down)
+                        guard milliseconds.isFinite else { continue }
+                        let seconds = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), milliseconds / 1000)
+                        let manualLabel = cue.isManual ? cue.label : nil
+                        let label = manualLabel.flatMap { $0.isEmpty ? nil : $0 } ?? kindLabel(cue.kind)
+                        marks.append("    <POSITION_MARK Name=\"\(try attribute(label))\" Type=\"0\" Start=\"\(seconds)\" Num=\"-1\"/>")
+                    }
+                }
+                markCount += marks.count
+                skippedCues += track.cues.count - marks.count
+                if marks.isEmpty {
+                    withoutCues.append(track.url.standardizedFileURL)
+                }
+                collection.append("  <TRACK \(attributes)>")
+                collection.append(contentsOf: marks)
+                collection.append("  </TRACK>")
             }
-            markCount += marks.count
-            skippedCues += track.cues.count - marks.count
-            if marks.isEmpty {
-                withoutCues.append(track.url.standardizedFileURL)
-            }
-            collection.append("  <TRACK \(attributes)>")
-            collection.append(contentsOf: marks)
-            collection.append("  </TRACK>")
+            entryCount += references.count
+            nodes.append("    <NODE Type=\"1\" Name=\"\(playlistName)\" KeyType=\"0\" Entries=\"\(references.count)\">")
+            nodes += references
+            nodes.append("    </NODE>")
         }
 
+        if let folder {
+            nodes = ["    <NODE Type=\"0\" Name=\"\(try attribute(folder))\" Count=\"\(playlists.count)\">"]
+                + nodes + ["    </NODE>"]
+        }
         let lines = [
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
             "<DJ_PLAYLISTS Version=\"1.0.0\">",
@@ -91,10 +117,8 @@ nonisolated enum DJRekordboxXML {
         ] + collection + [
             "</COLLECTION>",
             "<PLAYLISTS>",
-            "  <NODE Type=\"0\" Name=\"ROOT\" Count=\"1\">",
-            "    <NODE Type=\"1\" Name=\"\(playlistName)\" KeyType=\"0\" Entries=\"\(references.count)\">"
-        ] + references + [
-            "    </NODE>",
+            "  <NODE Type=\"0\" Name=\"ROOT\" Count=\"\(folder == nil ? playlists.count : 1)\">"
+        ] + nodes + [
             "  </NODE>",
             "</PLAYLISTS>",
             "</DJ_PLAYLISTS>",
@@ -103,8 +127,19 @@ nonisolated enum DJRekordboxXML {
 
         try Task.checkCancellation()
         return Report(data: Data(lines.joined(separator: "\n").utf8),
-                      entries: references.count, uniqueTracks: identifiers.count,
+                      entries: entryCount, uniqueTracks: identifiers.count,
                       marks: markCount, withoutCues: withoutCues, skippedCues: skippedCues)
+    }
+
+    private static func fileKind(_ url: URL) -> String? {
+        switch url.pathExtension.lowercased() {
+        case "mp3": return "MP3 File"
+        case "wav": return "WAV File"
+        case "flac": return "FLAC File"
+        case "m4a", "aac": return "M4A File"
+        case "aif", "aiff": return "AIFF File"
+        default: return nil
+        }
     }
 
     private static func kindLabel(_ kind: CueKind) -> String {

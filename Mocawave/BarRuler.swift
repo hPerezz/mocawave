@@ -26,12 +26,12 @@ struct BarRulerOverlay: View {
                 var tick = Path()
                 tick.move(to: CGPoint(x: x, y: bottom))
                 tick.addLine(to: CGPoint(x: x, y: bottom - height))
-                context.stroke(tick, with: .color(.white.opacity(labelled ? 0.55 : 0.28)), lineWidth: 1)
+                context.stroke(tick, with: .color(.ink.opacity(labelled ? 0.55 : 0.28)), lineWidth: 1)
                 if labelled {
                     context.draw(
                         Text("\(bar.number)")
                             .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.62)),
+                            .foregroundColor(.ink.opacity(0.62)),
                         at: CGPoint(x: x + 2, y: bottom - 1),
                         anchor: .bottomLeading
                     )

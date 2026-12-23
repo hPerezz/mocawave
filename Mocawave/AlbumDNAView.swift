@@ -98,7 +98,7 @@ struct AlbumDNAView: View {
                     .help(track.title)
                 }
                 VStack(spacing: 8) {
-                    metric("Tempo", track.bpm, " BPM", .white, index.tracks.map(\.bpm).max() ?? 1)
+                    metric("Tempo", track.bpm, " BPM", .ink, index.tracks.map(\.bpm).max() ?? 1)
                     metric("Bass length", track.bass_ms, " ms", MocaTheme.Stem.bass,
                            index.tracks.map(\.bass_ms).max() ?? 1)
                         .help("Median duration of a bass note")

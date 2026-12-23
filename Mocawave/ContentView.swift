@@ -165,6 +165,8 @@ struct VolumeFaceView: View {
     let isAngry: Bool
     /// Drop moment: the whole mascot turns the drop red.
     var isDropping: Bool = false
+    /// Without them only the glass is left, which sits better in a round frame.
+    var showsArms: Bool = true
 
     static func normalizedActivity(for expression: Double) -> Double {
         let clampedExpression = min(max(expression, -1), 1)
@@ -199,12 +201,12 @@ struct VolumeFaceView: View {
 
     private var strokeColor: Color {
         if isDropping { return MocaTheme.Cue.drop }
-        return Color.white.opacity(isDisabled ? 0.26 : 0.72)
+        return Color.ink.opacity(isDisabled ? 0.26 : 0.72)
     }
 
     private var accentColor: Color {
         if isDropping { return MocaTheme.Cue.drop }
-        return Color.white.opacity(isDisabled ? 0.20 : 0.88)
+        return Color.ink.opacity(isDisabled ? 0.20 : 0.88)
     }
 
     var body: some View {
@@ -268,9 +270,10 @@ struct VolumeFaceView: View {
                     )
                     path.addLine(to: CGPoint(x: mugRect.minX + mugWallInset, y: rimY))
                 }
-                .fill(isDropping ? MocaTheme.Cue.drop.opacity(0.35) : Color.white.opacity(isDisabled ? 0.05 : 0.08))
+                .fill(isDropping ? MocaTheme.Cue.drop.opacity(0.35) : Color.ink.opacity(isDisabled ? 0.05 : 0.08))
 
                 Path { path in
+                    guard showsArms else { return }
                     path.move(to: leftShoulder)
                     path.addLine(to: leftHand)
                     path.move(to: rightShoulder)
@@ -410,6 +413,7 @@ struct VolumeFaceView: View {
                 }
                 .stroke(accentColor, style: StrokeStyle(lineWidth: smileLineWidth, lineCap: .round))
 
+                if showsArms { Group {
                 Circle()
                     .fill(accentColor)
                     .frame(width: handSize, height: handSize)
@@ -419,6 +423,7 @@ struct VolumeFaceView: View {
                     .fill(accentColor)
                     .frame(width: handSize, height: handSize)
                     .position(rightHand)
+                } }
             }
         }
         .aspectRatio(Self.preferredWidth / Self.preferredHeight, contentMode: .fit)
@@ -628,20 +633,20 @@ struct CoffeeMessageArrowView: View {
                     .overlay(
                         CoffeeMessageArrowShape()
                             .stroke(
-                                Color.black.opacity(0.96),
+                                Color.paper.opacity(0.96),
                                 style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round)
                             )
                     )
             }
 
             Capsule()
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.ink.opacity(0.08))
                 .frame(width: 108, height: 10)
                 .offset(x: 20, y: -11)
 
             Text("FEED ME WITH MUSIC,\nYOU MONSTER!!")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.ink.opacity(0.92))
                 .multilineTextAlignment(.center)
                 .lineSpacing(1)
                 .frame(width: 164)
@@ -669,7 +674,7 @@ struct PlayPauseButton: View {
                 .frame(width: Self.size, height: Self.size)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(isHovered ? 0.05: 0))
+                        .fill(Color.ink.opacity(isHovered ? 0.05: 0))
                 )
                 .contentShape(Rectangle())
         }
@@ -684,7 +689,7 @@ struct PlayPauseButton: View {
 struct TopBarDividerView: View {
     var body: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.08))
+            .fill(Color.ink.opacity(0.08))
             .frame(width: 1)
             .padding(.vertical, 4)
     }
@@ -703,7 +708,7 @@ struct TopBarValueCell: View {
 
             Text(value)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.ink.opacity(0.92))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -722,7 +727,7 @@ private struct OutputMeter<Cup: View>: View {
 
     private func tint(_ peak: Float) -> Color {
         switch PlayerLevel.band(peak) {
-        case .quiet: return Color(white: 0.67)
+        case .quiet: return Color.tone(0.67)
         case .normal: return Color(red: 0.51, green: 0.78, blue: 0.65)
         case .nearLimit: return Color(red: 0.92, green: 0.71, blue: 0.41)
         case .clip: return MocaTheme.Cue.drop
@@ -742,11 +747,11 @@ private struct OutputMeter<Cup: View>: View {
         HStack(spacing: 0) {
             cup()
             ZStack(alignment: .bottom) {
-                Capsule().fill(Color.black.opacity(0.38)).frame(width: 7)
+                Capsule().fill(Color.paper.opacity(0.38)).frame(width: 7)
                 Capsule().fill(tint(peak))
                     .frame(width: 7, height: 52 * level)
                     .animation(MocaMotion.reduceMotion || peak >= 0 ? nil : .easeOut(duration: 0.12), value: level)
-                Capsule().fill(Color.white).frame(width: 15, height: 3)
+                Capsule().fill(Color.ink).frame(width: 15, height: 3)
                     .shadow(radius: 1).offset(y: -49 * volume.position)
             }
             .frame(width: 26, height: 52)
@@ -802,14 +807,14 @@ struct TopBarWaveformToggleCell: View {
 
                 Text("RGB WAVE")
                     .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.86))
+                    .foregroundColor(.ink.opacity(0.86))
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(
                 Rectangle()
-                    .fill(Color.white.opacity(isHovered ? 0.05 : 0))
+                    .fill(Color.ink.opacity(isHovered ? 0.05 : 0))
             )
             .contentShape(Rectangle())
         }
@@ -821,7 +826,7 @@ struct TopBarWaveformToggleCell: View {
     }
 
     private var iconColor: Color {
-        isOn ? Color.accentColor : Color.white.opacity(0.72)
+        isOn ? Color.accentColor : Color.ink.opacity(0.72)
     }
 }
 
@@ -847,7 +852,7 @@ struct ContentView: View {
     @State private var showDebugWindow = false
     @State private var openDrawers: Set<InspectorDrawer> = []
     @ObservedObject private var tabStore: TabStore
-    private var showTabs: Bool { tabStore.tabs.count > 1 }
+    private var showTabs: Bool { tabStore.usesTabs && tabStore.tabs.count > 1 }
     private enum Adjustment { case key, tempo, speed }
     @State private var adjustment: Adjustment?
     /// Applied stems panel height: follows the content (state, collapsed lanes) a beat later, together with
@@ -1002,7 +1007,7 @@ struct ContentView: View {
                             LoadingWaveformView()
                             Text("Preparing audio · first open only")
                                 .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.6))
+                                .foregroundColor(.ink.opacity(0.6))
                                 .offset(y: 22)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1093,10 +1098,10 @@ struct ContentView: View {
             windowRef = window
             applyWindowStyle(window)
         }
-        .preferredColorScheme(.dark)
+        .mocaLook()
         .ignoresSafeArea()
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
-            TabStore.shared.handleDrop(providers)   // into this tab if it's empty, else new tabs
+            TabStore.shared.handleDrop(providers)   // see TabStore.open(urls:)
         }
         .onAppear {
             installKeyMonitor()
@@ -1284,10 +1289,10 @@ struct ContentView: View {
     private var playbackButton: some View {
         Button { viewModel.togglePlay() } label: {
             ZStack {
-                Circle().fill(Color.white)
+                Circle().fill(Color.ink)
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.black)
+                    .foregroundColor(.paper)
                     .offset(x: viewModel.isPlaying ? 0 : 1)
                     .id(viewModel.isPlaying)
                     .transition(.opacity)
@@ -1308,7 +1313,7 @@ struct ContentView: View {
         } label: {
             Text(name)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(selected ? .white : MocaTheme.secondaryText)
+                .foregroundColor(selected ? .ink : MocaTheme.secondaryText)
                 .frame(maxWidth: .infinity, minHeight: 34)
                 .contentShape(Capsule())
         }
@@ -1368,7 +1373,7 @@ struct ContentView: View {
     private var playerFooter: some View {
         if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
             HStack(spacing: 14) {
-                TrackInfoFooter(state: viewModel.trackInfo, quality: qualityDisplayText(viewModel: viewModel),
+                TrackInfoFooter(state: viewModel.trackInfo, url: viewModel.loadedURL?.standardizedFileURL, quality: qualityDisplayText(viewModel: viewModel),
                             onRetry: { viewModel.retryTrackInfo() },
                             engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
                     .id(viewModel.loadedURL)
@@ -1381,16 +1386,17 @@ struct ContentView: View {
     private var transportHeader: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
-            let tight = width < 1040
-            let leading: CGFloat = showTabs ? 24 : 10
+            // With the way back to the library in front, the roomy spacing needs a wider window.
+            let tight = width < (showTabs ? 1040 : 1180)
+            let leading: CGFloat = showTabs ? 24 : 16
             HStack(spacing: 0) {
                 if !showTabs {
                     DJBrowserToggle(store: tabStore)
-                        .frame(width: 74, alignment: .leading)
+                        .padding(.trailing, 12).frame(minWidth: 84, alignment: .leading)   // the play button stays clear of the traffic lights
                 }
                 playbackButton
                 trackButton
-                    .frame(width: max(116, width * 0.34 - (showTabs ? 104 : 164)))
+                    .frame(width: max(116, width * 0.34 - (showTabs ? 104 : 192)))
                     .padding(.leading, tight ? 14 : 20)
                 if viewModel.loadedURL == nil && !viewModel.isPreparingAudio {
                     Spacer(minLength: 6)
@@ -1406,7 +1412,7 @@ struct ContentView: View {
                     .fixedSize()
                     .padding(.leading, tight ? 12 : 17)
                     .frame(minWidth: tight ? 70 : 103, alignment: .leading)
-                    Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 36)
+                    Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 36)
                     transportValues(tight: tight).padding(.leading, tight ? 12 : 24)
                     Spacer(minLength: 6)
                     if viewModel.stemsState != .unavailable {
@@ -1443,7 +1449,6 @@ struct ContentView: View {
         window.isOpaque = false
         window.backgroundColor = .clear
         GlassBackdrop.install(in: window)   // frosted, blurs what is behind the window
-        window.appearance = NSAppearance(named: .darkAqua)
 
         let contentHeight = currentContentHeight
         let currentContentWidth = window.contentRect(forFrameRect: window.frame).width

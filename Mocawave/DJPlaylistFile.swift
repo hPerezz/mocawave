@@ -40,7 +40,10 @@ nonisolated enum DJPlaylistFile {
         try readReport(url, authorized: AuthorizedTracks(allowed))
     }
 
-    static func readReport(_ url: URL, authorized: AuthorizedTracks) throws -> Report {
+    /// `reachable` accepts entries outside the library that the app may open anyway, such as files in
+    /// the Music folder. Without it a playlist would hide tracks whose folder was never added.
+    static func readReport(_ url: URL, authorized: AuthorizedTracks,
+                           reachable: (URL) -> Bool = { _ in false }) throws -> Report {
         guard url.isFileURL else { throw ReadError.unsupportedURL }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -63,6 +66,8 @@ nonisolated enum DJPlaylistFile {
             let path = track.standardizedFileURL.path
             if let known = authorized.byPath[path] {
                 if seen.insert(path).inserted { result.append(known) }
+            } else if audioExtensions.contains(track.pathExtension.lowercased()), reachable(track.standardizedFileURL) {
+                if seen.insert(path).inserted { result.append(track.standardizedFileURL) }
             } else {
                 unresolvedCount += 1
             }

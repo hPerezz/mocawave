@@ -1,0 +1,4 @@
+# Keys never leave the Mac.
+.env
+.DS_Store
+__pycache__/

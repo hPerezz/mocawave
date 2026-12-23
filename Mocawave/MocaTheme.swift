@@ -4,22 +4,24 @@ import SwiftUI
 /// Single source for colours and motion so every feature (drawers, Camelot, cues, stems) shares one rhythm.
 enum MocaTheme {
     // A neutral tint lets the native behind-window material show through.
-    static let canvas = Color(white: 0.075).opacity(0.73)
-    static let secondaryText = Color(white: 0.78)
-    static let segmentSelected = Color.white.opacity(0.19)
-    static let segmentWell = Color.black.opacity(0.25)
-    static let wavePlayed = Color(white: 0.94)
-    static let waveRemaining = Color(white: 0.56)
+    static let canvas = Color.tone(0.06).opacity(0.56)
+    /// Whatever Moca proposes on her own, and only that.
+    static let suggested = Color.look(dark: Color(red: 0.70, green: 0.60, blue: 1.0), light: Color(red: 0.42, green: 0.28, blue: 0.84))
+    static let secondaryText = Color.tone(0.78)
+    static let segmentSelected = Color.ink.opacity(0.19)
+    static let segmentWell = Color.paper.opacity(0.25)
+    static let wavePlayed = Color.tone(0.94)
+    static let waveRemaining = Color.tone(0.56)
     static let transportGradient = LinearGradient(
-        colors: [Color(white: 0.21), Color(white: 0.14)], startPoint: .top, endPoint: .bottom)
+        colors: [Color.tone(0.21), Color.tone(0.14)], startPoint: .top, endPoint: .bottom)
 
     // MARK: Compatibility tiers (Camelot)
     static func color(for tier: CamelotTier) -> Color {
         switch tier {
-        case .perfect: return Color(red: 0.13, green: 0.77, blue: 0.37)   // #22C55E
-        case .good: return Color(red: 0.08, green: 0.72, blue: 0.65)      // #14B8A6
-        case .energy: return Color(red: 0.96, green: 0.62, blue: 0.04)    // #F59E0B
-        case .avoid: return Color.white.opacity(0.06)
+        case .perfect: return Color.look(dark: Color(red: 0.13, green: 0.77, blue: 0.37), light: Color(red: 0.05, green: 0.50, blue: 0.22))   // #22C55E
+        case .good: return Color.look(dark: Color(red: 0.08, green: 0.72, blue: 0.65), light: Color(red: 0.0, green: 0.46, blue: 0.42))      // #14B8A6
+        case .energy: return Color.look(dark: Color(red: 0.96, green: 0.62, blue: 0.04), light: Color(red: 0.70, green: 0.40, blue: 0.0))    // #F59E0B
+        case .avoid: return Color.ink.opacity(0.06)
         }
     }
 
@@ -49,15 +51,36 @@ enum MocaTheme {
         static let breakdown = Color(red: 0.62, green: 0.38, blue: 0.98)
     }
 
+    /// Energy from calm to peak. Always shown with a level (a cup's fill, a label), never on its own,
+    /// because it runs through green and red.
+    static func energy(_ level: Int) -> Color {
+        switch level {
+        case ...1: return Color(red: 0.20, green: 0.68, blue: 0.40)
+        case 2: return Color(red: 0.55, green: 0.70, blue: 0.24)
+        case 3: return Color(red: 0.90, green: 0.70, blue: 0.14)
+        case 4: return Color(red: 0.93, green: 0.49, blue: 0.18)
+        default: return Color(red: 0.90, green: 0.27, blue: 0.27)
+        }
+    }
+
+    /// The same colours for E1–E10, blended so one step already shows.
+    static func energy(tenths: Int) -> Color {
+        let stops: [(Double, Double, Double)] = [(0.20, 0.68, 0.40), (0.55, 0.70, 0.24), (0.90, 0.70, 0.14), (0.93, 0.49, 0.18), (0.90, 0.27, 0.27)]
+        let place = Double(min(max(tenths, 1), 10) - 1) / 9 * 4
+        let from = min(3, Int(place)), share = place - Double(from)
+        let a = stops[from], b = stops[from + 1]
+        return Color(red: a.0 + (b.0 - a.0) * share, green: a.1 + (b.1 - a.1) * share, blue: a.2 + (b.2 - a.2) * share)
+    }
+
     // MARK: Surfaces (glass)
     /// Wells (waveform box, drawers) sit on the blurred window as slightly darker translucent panes.
-    static let panelBackground = Color.black.opacity(0.20)
-    static let panelStroke = Color.white.opacity(0.115)
+    static let panelBackground = Color.paper.opacity(0.20)
+    static let panelStroke = Color.ink.opacity(0.115)
     static let panelRadius: CGFloat = 12
-    static let barBackground = Color.white.opacity(0.06)
+    static let barBackground = Color.ink.opacity(0.06)
     /// Window chrome under the tabs (selected tab + top bar): one surface, so the tab flows into the bar.
-    static let chrome = Color.white.opacity(0.07)
-    static let chromeHairline = Color.white.opacity(0.10)
+    static let chrome = Color.ink.opacity(0.07)
+    static let chromeHairline = Color.ink.opacity(0.10)
     static let tabSelected = chrome
 }
 
@@ -113,4 +136,78 @@ final class GlassBackdrop: NSVisualEffectView {
         backdrop.autoresizingMask = [.width, .height]
         frame.addSubview(backdrop, positioned: .below, relativeTo: content)
     }
+}
+
+/// Dark, the one it was drawn for, and light, its opposite.
+enum MocaLook: String, CaseIterable {
+    case dark, light
+    static let key = "MocaLook"
+    var appearance: NSAppearance? { NSAppearance(named: self == .light ? .aqua : .darkAqua) }
+}
+
+private struct MocaLooked: ViewModifier {
+    @AppStorage(MocaLook.key) private var look = MocaLook.dark
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(look == .light ? .light : .dark)
+            // Panels and menus are windows of their own.
+            .onAppear { NSApp.appearance = look.appearance }
+            .onChange(of: look) { NSApp.appearance = $0.appearance }
+    }
+}
+
+/// Every colour that is not a meaning is one of these, so light is dark turned around.
+extension Color {
+    /// White in the dark, black in the light.
+    static let ink = tone(1)
+    /// Black in the dark, white in the light.
+    static let paper = tone(0)
+    static func tone(_ white: Double) -> Color { look(dark: Color(white: white), light: Color(white: 1 - white)) }
+    static func look(dark: Color, light: Color) -> Color {
+        let dark = NSColor(dark), light = NSColor(light)
+        return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? light : dark })
+    }
+}
+
+extension ShapeStyle where Self == Color {
+    static var ink: Color { Color.ink }
+    static var paper: Color { Color.paper }
+}
+
+/// A sheet of glass that floats over the window: Liquid Glass on macOS 26, and before it a blur with light on its rim.
+private struct MocaGlass: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.background { Color.clear.glassEffect(.regular.tint(Color.paper.opacity(0.35)), in: shape) }.clipShape(shape)
+        } else {
+            content
+                .background {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Color.look(dark: .black.opacity(0.34), light: .white.opacity(0.62)))
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center))
+                    }
+                }
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.50), location: 0), .init(color: .white.opacity(0.08), location: 0.35),
+                                                              .init(color: .white.opacity(0.06), location: 0.7), .init(color: .white.opacity(0.28), location: 1)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+extension View {
+    func mocaGlass(radius: CGFloat) -> some View { modifier(MocaGlass(radius: radius)) }
+
+    /// Dark or light, as chosen in Settings.
+    func mocaLook() -> some View { modifier(MocaLooked()) }
+
+    /// Panels with colored text need a darker glass: over the plain one the green loses its contrast.
+    /// The extra size reaches the arrow, which the panel draws outside its content.
+    func solidPopover() -> some View { background(Color.tone(0.04).opacity(0.55).padding(-60)) }
 }

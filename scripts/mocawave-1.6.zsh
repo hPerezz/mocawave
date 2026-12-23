@@ -1,0 +1,36 @@
+#!/bin/zsh
+# Everything for a day with Mocawave 1.6: builds it when the code changed, installs it in ~/Applications, opens it and
+# keeps Moca, its AI, running in this window. Close the window or press Control-C to stop Moca; the app stays open.
+set -euo pipefail
+cd "${0:A:h:h}"
+name="Mocawave 1.6"; app="$HOME/Applications/$name.app"; built="$HOME/Library/Caches/MocawaveDev16/DerivedData/Build/Products/Debug/$name.app"
+say() { print -P "%B$1%b ${2:-}"; }
+
+# What is missing, before anything slow.
+xcodebuild -version >/dev/null 2>&1 || { say "Xcode is missing." "Install it, open it once, then run: sudo xcode-select -s /Applications/Xcode.app"; exit 1; }
+[[ $(uname -m) == arm64 ]] || { say "This build needs an Apple silicon Mac."; exit 1; }
+claude=$(for c in ${CLAUDE_BIN:-} ~/.claude/local/claude ${commands[claude]:-} ~/.local/bin/claude /opt/homebrew/bin/claude /usr/local/bin/claude; do [[ -x $c ]] && { echo $c; break; }; done)
+[[ -n $claude ]] || say "Moca will not talk yet:" "install Claude Code (claude.com/claude-code), run claude and sign in."
+if grep -qE '^(export )?OPENAI_API_KEY=.*[^[:space:]"'"'"']' .env 2>/dev/null; then
+    [[ -n ${commands[ffmpeg]:-} || -x /opt/homebrew/bin/ffmpeg || -x /usr/local/bin/ffmpeg ]] || say "Astra cannot hear yet:" "brew install ffmpeg"
+else
+    say "No OpenAI key:" "tracks get no description by ear. To add one: Mocawave › Settings › Analysis."
+fi
+
+# Build and install only when something changed.
+code=$({ git ls-files -s Mocawave Config App-Info.plist Mocawave.xcodeproj scripts/build-local-dev.zsh; git diff HEAD -- Mocawave Config App-Info.plist Mocawave.xcodeproj; git ls-files -o --exclude-standard Mocawave | xargs -I{} shasum "{}"; } | shasum | cut -d' ' -f1)
+mark="$HOME/Library/Caches/MocawaveDev16/installed"
+if [[ ! -d $app || $(cat "$mark" 2>/dev/null) != $code ]]; then
+    if pgrep -f "$app/Contents/MacOS" >/dev/null; then say "Quit $name first," "then run this again. There is a new version to install."; exit 1; fi
+    say "Building…" "the first time takes a few minutes."
+    zsh scripts/build-local-dev.zsh >/dev/null
+    mkdir -p ~/Applications
+    # The new copy is whole before the old one goes away. Sets and notes live outside the app.
+    rm -rf "$app.new"; ditto "$built" "$app.new"; rm -rf "$app"; mv "$app.new" "$app"
+    echo $code > "$mark"
+fi
+open "$app"
+
+if curl -s -m 3 -H "X-Mocawave: 1" http://127.0.0.1:47324/ | grep -q '"ok"'; then say "Mocawave is open." "Moca was already running."; exit 0; fi
+say "Mocawave is open." "Keep this window open while you talk to Moca."
+exec python3 -B scripts/set-agent.py

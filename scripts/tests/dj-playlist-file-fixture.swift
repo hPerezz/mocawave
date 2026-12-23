@@ -18,6 +18,8 @@ import Foundation
         precondition(report.tracks == result && report.unresolvedCount == 4)
         let rescanned = try DJPlaylistFile.readReport(playlist, allowed: [b, a, outside, c, root.appendingPathComponent("missing.mp3")])
         precondition(rescanned.tracks.count == 4 && rescanned.unresolvedCount == 3)
+        let open = try DJPlaylistFile.readReport(playlist, authorized: .init([a]), reachable: { $0 == b })
+        precondition(open.tracks == [a, b] && open.unresolvedCount == 5, "Unexpected report: \(open)")
         try Data("#EXTM3U\n#Comment\n".utf8).write(to: playlist)
         let empty = try DJPlaylistFile.readReport(playlist, allowed: [a])
         precondition(empty.tracks.isEmpty && empty.unresolvedCount == 0)

@@ -47,7 +47,11 @@ final class PlayerTab {
     let id = UUID()
     let viewModel = StubPlayer()
     var isEmpty: Bool { viewModel.loadedURL == nil }
+    var isWorking = false
 }
+
+enum FeatureFlags { static let tabs = false }
+enum DJSettings { enum Page { case general } }
 SWIFT
     awk '
         /^final class TabStore: ObservableObject/ {
@@ -67,11 +71,16 @@ SWIFT
 struct NavigationSmoke {
     @MainActor
     static func main() {
-        let store = TabStore()
+        oneSongAtATime()
+        let store = TabStore(usesTabs: true)
         let firstURL = URL(fileURLWithPath: "/fixture/first.wav")
         let secondURL = URL(fileURLWithPath: "/fixture/second.wav")
         let first = store.open(firstURL, autoplay: false)
         let second = store.open(secondURL)
+        // The app opens on the library; a song opened from the Finder goes to the player.
+        precondition(TabStore().showingDJBrowser && store.showingDJBrowser)
+        store.open(urls: [secondURL])
+        precondition(!store.showingDJBrowser && store.selected === second)
         let player = second.viewModel
         player.position = 42.5
 
@@ -102,7 +111,35 @@ struct NavigationSmoke {
         precondition(player.isPlaying && player.position == 42.5)
         precondition(store.tabs.count == 2)
 
+        print("PASS: one song at a time without tabs")
         print("PASS: browse toggles, selected tab identity, playback continuity, reopening loaded tracks")
+
+        /// Listening through a library never piles songs up, and never throws running work away.
+        @MainActor
+        func oneSongAtATime() {
+            let store = TabStore()
+            let songs = (1...4).map { URL(fileURLWithPath: "/fixture/\($0).wav") }
+            let player = store.selected
+            var changes = 0
+            let watching = store.objectWillChange.sink { changes += 1 }
+            defer { watching.cancel() }
+            for song in songs {
+                changes = 0
+                defer { precondition(changes > 0) }
+                precondition(store.open(song) === player)
+                precondition(store.tabs.count == 1 && player.viewModel.loadedURL == song && player.viewModel.isPlaying)
+            }
+            player.isWorking = true
+            let other = store.open(songs[0])
+            precondition(other !== player && store.selected === other && store.tabs.count == 2)
+            precondition(!player.viewModel.isPlaying && player.viewModel.loadedURL == songs[3])
+            precondition(store.open(songs[1]) === other && store.tabs.count == 2)
+            player.isWorking = false
+            precondition(store.open(songs[2]) === other && store.tabs.count == 1)
+            store.open(urls: Array(songs[0...1]))
+            precondition(store.incoming == Array(songs[0...1]) && store.showingDJBrowser)
+            precondition(store.tabs.count == 1 && other.viewModel.loadedURL == songs[2])
+        }
 
         @MainActor
         func assertCurrent() {

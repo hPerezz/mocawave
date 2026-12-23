@@ -84,16 +84,7 @@ struct MocawaveApp: App {
             .commands {
                 TabCommands(store: TabStore.shared)
                 CommandGroup(replacing: .appInfo) {
-                    Button("About Mocawave") {
-                        let credit = NSAttributedString(string: "@PEREZDJJ", attributes: [
-                            .link: URL(string: "https://instagram.com/perezdjj")!
-                        ])
-                        var version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-                        #if MOCA_LIVE_DEV
-                        version += " DEV"
-                        #endif
-                        NSApp.orderFrontStandardAboutPanel(options: [.credits: credit, .applicationVersion: version])
-                    }
+                    Button("About Mocawave") { TabStore.shared.openSettings(.about) }
                 }
             }
     }

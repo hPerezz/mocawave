@@ -599,7 +599,7 @@ struct MidiChip: View {
         case .queued, .working, .downloading:
             HStack(spacing: 3) {
                 ZStack {                                  // ring like the tabs' (drawn, not an AppKit spinner)
-                    Circle().stroke(Color.white.opacity(0.2), lineWidth: 1.5)
+                    Circle().stroke(Color.ink.opacity(0.2), lineWidth: 1.5)
                     Circle().trim(from: 0, to: max(0.05, state.displayProgress ?? 0.05))
                         .stroke(kind.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
@@ -608,7 +608,7 @@ struct MidiChip: View {
                 Text(state.displayProgress.map { "\(Int(($0 * 100).rounded(.down)))%" } ?? "MIDI")
                     .monospacedDigit()
             }
-            .foregroundColor(.white.opacity(0.85))
+            .foregroundColor(.ink.opacity(0.85))
         case .ready:
             HStack(spacing: 2) {
                 Image(systemName: "pianokeys").font(.system(size: 7, weight: .bold))
@@ -622,21 +622,21 @@ struct MidiChip: View {
             }
             .foregroundColor(.orange.opacity(0.9))
         default:
-            Text("MIDI").foregroundColor(.white.opacity(hovered ? 0.95 : 0.6))
+            Text("MIDI").foregroundColor(.ink.opacity(hovered ? 0.95 : 0.6))
         }
     }
 
     private var background: Color {
         switch state {
         case .ready: return kind.color.opacity(hovered ? 1 : 0.85)
-        case .queued, .working, .downloading: return Color.white.opacity(0.1)
-        default: return Color.white.opacity(hovered ? 0.1 : 0.04)
+        case .queued, .working, .downloading: return Color.ink.opacity(0.1)
+        default: return Color.ink.opacity(hovered ? 0.1 : 0.04)
         }
     }
 
     private var stroke: Color {
-        if case .ready = state { return isViewing ? .white.opacity(0.9) : .clear }
-        return Color.white.opacity(hovered ? 0.35 : 0.18)
+        if case .ready = state { return isViewing ? .ink.opacity(0.9) : .clear }
+        return Color.ink.opacity(hovered ? 0.35 : 0.18)
     }
 
     private var help: String {

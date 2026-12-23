@@ -19,7 +19,7 @@ struct StemToolMenuLabel: View {
 }
 
 private struct StemToolGroup: ViewModifier {
-    var tint: Color = .white
+    var tint: Color = .ink
 
     func body(content: Content) -> some View {
         content
@@ -57,7 +57,7 @@ private struct StemToolButton: View {
             .foregroundColor(selected ? .cyan : .primary)
             .opacity(enabled ? 1 : 0.3)
             .background(RoundedRectangle(cornerRadius: 5)
-                .fill(selected ? Color.blue.opacity(0.22) : Color.white.opacity(hovered && enabled ? 0.10 : 0)))
+                .fill(selected ? Color.blue.opacity(0.22) : Color.ink.opacity(hovered && enabled ? 0.10 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

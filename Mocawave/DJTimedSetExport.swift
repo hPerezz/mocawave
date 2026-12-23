@@ -14,79 +14,38 @@ nonisolated enum DJTimedSetExport {
         }
     }
 
+    /// Which cues go to rekordbox.
+    enum Cues: String, CaseIterable, Sendable {
+        case all, mix, none
+        static let key = "DJExport.cues"
+        static var chosen: Cues { UserDefaults.standard.string(forKey: key).flatMap(Cues.init) ?? .all }
+    }
+
+    /// The one file rekordbox is pointed at. Every export refreshes it, so the setup is done once.
+    static func libraryFile(musicRoot: URL) -> URL {
+        musicRoot.appendingPathComponent("Mocawave/rekordbox.xml")
+    }
+
+    static func playlistFile(in folder: URL) -> URL? {
+        try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "m3u8" }
+    }
+
+    /// Rewrites the shared library with every exported set, the current one first.
+    static func saveLibrary(_ playlists: [DJRekordboxXML.Playlist], musicRoot: URL) throws -> URL {
+        let file = libraryFile(musicRoot: musicRoot)
+        let data = try DJRekordboxXML.encode(playlists: playlists, folder: "Mocawave").data
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
+        return file
+    }
+
     static func save(name: String, entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata],
-                     cues: [URL: [Cue]], anchor: URL?, impact: Double, musicRoot: URL) throws -> URL {
-        guard musicRoot.isFileURL, !entries.isEmpty, impact.isFinite else {
-            throw ExportError.invalidSet
-        }
-
+                     cues: [URL: [Cue]], anchor: URL?, impact: Double, musicRoot: URL, include: Cues = .all) throws -> URL {
+        guard musicRoot.isFileURL else { throw ExportError.invalidSet }
         let manager = FileManager.default
-        var tracks: [DJRekordboxXML.Track] = []
-        var paths = ["#EXTM3U"]
-        var schedule = ["Order,Track,Artist,Start (s),End (s),Duration (s),Incoming overlap (s),Impact (s)"]
-
-        for (index, entry) in entries.enumerated() {
-            try Task.checkCancellation()
-            let url = entry.url.standardizedFileURL
-            guard entry.url.isFileURL, url.path.hasPrefix("/"),
-                  !url.path.contains(where: \.isNewline),
-                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-                  manager.isReadableFile(atPath: url.path) else {
-                throw ExportError.invalidTrack(entry.url)
-            }
-            guard entry.start.isFinite, entry.start >= 0, entry.duration.isFinite, entry.duration > 0,
-                  entry.overlap.isFinite, entry.overlap >= 0, entry.overlap <= entry.duration,
-                  (entry.start + entry.duration).isFinite else {
-                throw ExportError.invalidSet
-            }
-
-            let info = metadata[entry.url] ?? metadata[url]
-            let title = info?.title ?? url.deletingPathExtension().lastPathComponent
-            let artist = info?.artist ?? ""
-            let duration = entry.duration
-            let isAnchor = anchor?.standardizedFileURL == url
-            let relativeImpact = ((impact - entry.start) * 1000).rounded() / 1000
-            guard !isAnchor || (relativeImpact >= 0 && relativeImpact < duration) else {
-                throw ExportError.invalidSet
-            }
-
-            var marks: [Cue] = []
-            func add(_ time: Double, _ label: String) {
-                guard time.isFinite, time >= 0, time < duration else { return }
-                let milliseconds = (time * 1000).rounded(.down)
-                if let existing = marks.firstIndex(where: { ($0.time * 1000).rounded(.down) == milliseconds }) {
-                    let labels = (marks[existing].label ?? "").components(separatedBy: " / ")
-                    if !labels.contains(label) {
-                        marks[existing].label = (labels + [label]).joined(separator: " / ")
-                    }
-                } else {
-                    marks.append(Cue(kind: .cue, time: time, confidence: 1, isManual: true, label: label))
-                }
-            }
-
-            add(0, "IN")
-            if index + 1 < entries.count {
-                add(entries[index + 1].start - entry.start, "MIX")
-            }
-            if isAnchor {
-                add(relativeImpact, "IMPACT")
-                add(relativeImpact - 10, "10s TO IMPACT")
-            }
-            for cue in cues[entry.url] ?? cues[url] ?? [] {
-                guard (0...1).contains(cue.confidence), cue.isManual || cue.confidence > 0.5,
-                      cue.time.isFinite, cue.time >= 0, cue.time < duration else { continue }
-                let milliseconds = (cue.time * 1000).rounded(.down)
-                guard !marks.contains(where: { ($0.time * 1000).rounded(.down) == milliseconds }) else { continue }
-                marks.append(cue)
-            }
-
-            paths.append(url.path)
-            tracks.append(.init(url: url, title: title, artist: artist, duration: duration, cues: marks))
-            schedule.append([String(index + 1), csv(title), csv(artist), seconds(entry.start),
-                             seconds(entry.start + duration), seconds(duration), seconds(entry.overlap),
-                             isAnchor ? seconds(impact) : ""].joined(separator: ","))
-        }
-
+        let (tracks, paths, schedule) = try prepare(entries: entries, metadata: metadata, cues: cues,
+                                                    anchor: anchor, impact: impact, include: include)
         let xml = try DJRekordboxXML.encode(name: name, tracks: tracks)
         let playlist = Data((paths.joined(separator: "\n") + "\n").utf8)
         let csv = Data((schedule.joined(separator: "\r\n") + "\r\n").utf8)
@@ -117,6 +76,104 @@ nonisolated enum DJTimedSetExport {
             throw error
         }
         return folder
+    }
+
+    /// The tracks of a set with their timing cues, for the package and the shared library.
+    static func prepare(entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata], cues: [URL: [Cue]],
+                        anchor: URL?, impact: Double, include: Cues = .all) throws
+        -> (tracks: [DJRekordboxXML.Track], playlist: [String], schedule: [String]) {
+        guard !entries.isEmpty, impact.isFinite else { throw ExportError.invalidSet }
+        let manager = FileManager.default
+        var tracks: [DJRekordboxXML.Track] = []
+        var paths = ["#EXTM3U"]
+        var schedule = ["Order,Track,Artist,Start (s),End (s),Duration (s),Incoming overlap (s),Impact (s)"]
+
+        for (index, entry) in entries.enumerated() {
+            try Task.checkCancellation()
+            let url = entry.url.standardizedFileURL
+            guard entry.url.isFileURL, url.path.hasPrefix("/"),
+                  !url.path.contains(where: \.isNewline),
+                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                  manager.isReadableFile(atPath: url.path) else {
+                throw ExportError.invalidTrack(entry.url)
+            }
+            guard entry.start.isFinite, entry.start >= 0, entry.duration.isFinite, entry.duration > 0,
+                  entry.overlap.isFinite, entry.overlap >= 0, entry.overlap <= entry.duration,
+                  (entry.start + entry.duration).isFinite else {
+                throw ExportError.invalidSet
+            }
+
+            let info = metadata[entry.url] ?? metadata[url]
+            let name = DJTrackName(url, title: info?.title, artist: info?.artist)
+            let title = name.title
+            let artist = name.artist ?? ""
+            let duration = entry.duration
+            let isAnchor = anchor?.standardizedFileURL == url
+            let relativeImpact = ((impact - entry.start) * 1000).rounded() / 1000
+            guard !isAnchor || (relativeImpact >= 0 && relativeImpact < duration) else {
+                throw ExportError.invalidSet
+            }
+
+            var marks: [Cue] = []
+            func add(_ time: Double, _ label: String) {
+                guard time.isFinite, time >= 0, time < duration else { return }
+                let milliseconds = (time * 1000).rounded(.down)
+                if let existing = marks.firstIndex(where: { ($0.time * 1000).rounded(.down) == milliseconds }) {
+                    let labels = (marks[existing].label ?? "").components(separatedBy: " / ")
+                    if !labels.contains(label) {
+                        marks[existing].label = (labels + [label]).joined(separator: " / ")
+                    }
+                } else {
+                    marks.append(Cue(kind: .cue, time: time, confidence: 1, isManual: true, label: label))
+                }
+            }
+
+            add(entry.cueIn, "IN")
+            if index + 1 < entries.count {
+                add(entry.cueOut ?? entries[index + 1].start - entry.start, "MIX")
+            }
+            if isAnchor {
+                add(relativeImpact, "IMPACT")
+                add(relativeImpact - 10, "10s TO IMPACT")
+            }
+            for cue in include == .all ? cues[entry.url] ?? cues[url] ?? [] : [] {
+                guard (0...1).contains(cue.confidence), cue.isManual || cue.confidence > 0.5,
+                      cue.time.isFinite, cue.time >= 0, cue.time < duration else { continue }
+                let milliseconds = (cue.time * 1000).rounded(.down)
+                guard !marks.contains(where: { ($0.time * 1000).rounded(.down) == milliseconds }) else { continue }
+                marks.append(cue)
+            }
+            marks = include == .none ? [] : fitting(marks)
+
+            let caption = (artist.isEmpty ? title : "\(artist) - \(title)").components(separatedBy: .newlines).joined(separator: " ")
+            paths.append("#EXTINF:\(Int(duration.rounded())),\(caption)")
+            paths.append(url.path)
+            tracks.append(.init(url: url, title: title, artist: artist, duration: duration, cues: marks,
+                                bytes: try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize))
+            schedule.append([String(index + 1), csv(title), csv(artist), seconds(entry.start),
+                             seconds(entry.start + duration), seconds(duration), seconds(entry.overlap),
+                             isAnchor ? seconds(impact) : ""].joined(separator: ","))
+        }
+        return (tracks, paths, schedule)
+    }
+
+    /// rekordbox and the players hold ten memory cues per track. The timing and hand-made cues stay;
+    /// the found sections that say least about the mix go first.
+    static let cueLimit = 10
+    private static func fitting(_ marks: [Cue]) -> [Cue] {
+        guard marks.count > cueLimit else { return marks }
+        func rank(_ cue: Cue) -> Int {
+            if cue.isManual { return 0 }
+            switch cue.kind {
+            case .drop: return 1
+            case .breakdown: return 2
+            case .outro: return 3
+            case .build: return 4
+            case .intro, .cue: return 5
+            }
+        }
+        return Array(marks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .prefix(cueLimit).map(\.element))
     }
 
     private static func safeName(_ name: String) -> String {

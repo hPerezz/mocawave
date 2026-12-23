@@ -1,7 +1,7 @@
 import Foundation
 
 /// A position on the Camelot wheel: 1–12 plus ring (A = minor, inner; B = major, outer).
-struct CamelotKey: Hashable, Sendable {
+nonisolated struct CamelotKey: Hashable, Sendable {
     let number: Int
     let isMajor: Bool
 
@@ -63,7 +63,7 @@ struct CamelotKey: Hashable, Sendable {
 }
 
 /// How a target key mixes from a source key, strongest first.
-enum CamelotRelation: Int, CaseIterable, Comparable, Sendable {
+nonisolated enum CamelotRelation: Int, CaseIterable, Comparable, Sendable {
     case same
     case adjacent      // ±1 on the same ring
     case relative      // same number, other ring (8A ↔ 8B)

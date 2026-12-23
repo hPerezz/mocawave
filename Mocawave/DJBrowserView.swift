@@ -10,6 +10,9 @@ final class DJBrowserSession: ObservableObject {
         case opened
         case pending
         case folder(URL)
+        case liveSet(UUID)
+        case smart(UUID)
+        case tag(String)
     }
 
     let folderStore = DJFolderStore()
@@ -24,7 +27,19 @@ final class DJBrowserSession: ObservableObject {
     let playlistOrder = DJPlaylistOrder()
     let queue = DJAnalysisQueue()
     let waveformQueue = DJWaveformQueue()
+    let grooves = DJGrooveQueue()
+    let signals = DJSignalQueue()
+    let chat = DJSetChat()
+    /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
+    @Published var holdsPlayer = false
+    /// The set whose chat covers the window.
+    @Published var openChat: UUID?
+    /// What was on screen when each new set was made, to start from it instead.
+    var briefTracks: [UUID: [URL]] = [:]
+    /// Moments folded in the set list, kept while the app is open.
+    @Published var foldedMoments: Set<UUID> = []
     private var queueObservation: AnyCancellable?
+    private var signalObservation: AnyCancellable?
     private var restored = false
     @Published var bookmarkError = false
 
@@ -32,7 +47,19 @@ final class DJBrowserSession: ObservableObject {
         queueObservation = queue.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        signalObservation = signals.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
+
+    /// Asks for the tags of everything in the library, a track at a time in the background.
+    func tagLibrary() {
+        let read = allTracks.filter { queue.results[$0] != nil }
+        signals.request(read, shapes: false) { queue.results[$0]?.bpm }
+        signals.hearLibrary(allTracks, metadata: queue.results)
+    }
+
+    func tracks(tagged tag: String) -> [URL] { allTracks.filter { signals.tags($0, queue.results[$0]).all.contains(tag) } }
 
     func restoreFolders() -> [URL] {
         guard !restored else { return [] }
@@ -53,7 +80,7 @@ final class DJBrowserSession: ObservableObject {
         let url = original.standardizedFileURL
         try fileStore.remember(original)
         let inserted = importedURLs.insert(url).inserted
-        return inserted && !allTracks.contains(url)
+        return inserted && !collectionURLs.contains(url)
     }
 
     func finishFileBatch() {
@@ -87,7 +114,7 @@ final class DJBrowserSession: ObservableObject {
                 if !(folders[selected] ?? []).contains(selection) { self.selection = nil }
             case .all:
                 if !allTracks.contains(selection) { self.selection = nil }
-            case .opened, .pending: break
+            case .opened, .pending, .liveSet, .smart, .tag: break
             }
         }
     }
@@ -111,20 +138,27 @@ final class DJBrowserSession: ObservableObject {
         playlistURLs = current
         rebuildCollection(from: updatedFolders)
         let authorized = DJPlaylistFile.AuthorizedTracks(current.isEmpty ? [] : collectionURLs)
+        // The app may read the whole Music folder, so a playlist works before its folder is added.
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+            .map { $0.resolvingSymlinksInPath().path + "/" }
+        let reachable: (URL) -> Bool = { url in
+            music.map(url.path.hasPrefix) == true && FileManager.default.isReadableFile(atPath: url.path)
+        }
         var status: [URL: String] = [:]
         for playlist in current {
             do {
-                let report = try DJPlaylistFile.readReport(playlist, authorized: authorized)
+                let report = try DJPlaylistFile.readReport(playlist, authorized: authorized, reachable: reachable)
+                queue.enqueue(report.tracks.filter { !collectionURLs.contains($0) && queue.results[$0] == nil })
                 updatedFolders[playlist] = playlistOrder.restore(playlist: playlist, scanned: report.tracks)
                 if report.unresolvedCount > 0 {
                     let entries = report.unresolvedCount == 1 ? "entry" : "entries"
                     status[playlist] = "\(report.unresolvedCount) unavailable \(entries)"
                 } else if report.tracks.isEmpty {
-                    status[playlist] = "Empty playlist"
+                    status[playlist] = String(localized: "Empty playlist")
                 }
             } catch {
                 updatedFolders[playlist] = []
-                status[playlist] = "Could not read playlist"
+                status[playlist] = String(localized: "Could not read playlist")
             }
         }
         publishFolders(updatedFolders)
@@ -146,7 +180,22 @@ final class DJBrowserSession: ObservableObject {
         return true
     }
 
+    /// The library, each song once. A folder still lists every file in it.
     @Published private(set) var allTracks: [URL] = []
+    /// Files that are the same as one already in the library, and which one.
+    private(set) var copies: [URL: URL] = [:]
+    /// Every file by its path, as the track the library shows for it.
+    private var songs: [String: URL] = [:]
+    private var comparing: Task<Void, Never>?
+
+    /// The track the library shows for this file.
+    func shown(_ url: URL) -> URL { copies[url] ?? url }
+
+    /// The tracks a smart folder holds, whichever copy it was made with.
+    func tracks(at paths: [String]) -> [URL] {
+        var seen = Set<URL>()
+        return paths.compactMap { songs[$0] }.filter { seen.insert($0).inserted }
+    }
 
     func updateOpenTracks(_ urls: [URL]) {
         let changed = openURLs != Set(urls)
@@ -163,7 +212,26 @@ final class DJBrowserSession: ObservableObject {
         let tracks = openURLs.union(importedURLs).union(snapshot.filter { !playlistURLs.contains($0.key) }.values.flatMap { $0 })
         guard tracks != collectionURLs else { return }
         collectionURLs = tracks
-        allTracks = tracks.sorted {
+        // What was already known holds until the new files are compared, unless the one shown is gone.
+        listTracks(copies: copies.filter { tracks.contains($0.key) && tracks.contains($0.value) })
+        comparing?.cancel()
+        comparing = Task { [weak self] in
+            let search = Task.detached(priority: .userInitiated) { DJCopies.find(in: tracks) }
+            let found = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
+            guard !Task.isCancelled, let self, found != self.copies else { return }
+            self.listTracks(copies: found)
+            switch self.source {
+            case .all, .smart, .tag: self.selection = self.selection.map(self.shown)
+            default: break
+            }
+        }
+    }
+
+    private func listTracks(copies: [URL: URL]) {
+        self.copies = copies
+        signals.copies = copies
+        songs = Dictionary(collectionURLs.map { ($0.path, copies[$0] ?? $0) }, uniquingKeysWith: { first, _ in first })
+        allTracks = collectionURLs.filter { copies[$0] == nil }.sorted {
             let comparison = $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent)
             if comparison == .orderedSame { return $0.absoluteString < $1.absoluteString }
             return comparison == .orderedAscending
@@ -194,18 +262,23 @@ struct DJBrowserView: View {
     @ObservedObject var session: DJBrowserSession
     let onAnalyze: () -> Void
     @StateObject private var liveSets = DJLiveSetStore()
-    private struct PlannerRequest: Identifiable {
-        let id = UUID()
-        let draft: DJLiveSet?
-    }
-    @State private var planner: PlannerRequest?
+    @State private var setToDelete: DJLiveSet?
+    @State private var setTab: UUID?
+    @State private var jumpCount = 0
+    /// A jump that will play once its track is ready: skipping again before then must not leave it paused.
+    @State private var playsWhenReady = false
+    @State private var setName = ""
+    @FocusState private var renamingSet: Bool
     @State private var soundOrder: [URL]?
     @State private var soundLabels = [URL: String]()
     @State private var transitionsByURL = [URL: String]()
     @State private var arranging: Task<Void, Never>?
     @State private var soundNotice: String?
     @State private var dropTargeted = false
+    @AppStorage("DJSidebar.folders") private var showsFolders = true
+    @AppStorage("DJSidebar.sets") private var showsSets = true
     @State private var keyMonitor: Any?
+    @State private var clickMonitor: Any?
     @State private var windowRef: NSWindow?
     @FocusState private var searchFocused: Bool
     @State private var draggedTrack: URL?
@@ -217,11 +290,49 @@ struct DJBrowserView: View {
         return folder
     }
 
+    private var liveSetID: UUID? {
+        if case .liveSet(let id) = session.source { return id }
+        return nil
+    }
+
+    /// Sets and playlists are played in order, so their mixes are worth marking.
+    private var showsMixes: Bool {
+        switch session.source {
+        case .liveSet: return true
+        case .folder(let url): return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
+        default: return false
+        }
+    }
+
+    /// The neighbours of the loaded track in what is on screen, and where they meet it.
+    private var around: DJMixPoints {
+        guard let url = store.selected.viewModel.loadedURL?.standardizedFileURL else { return DJMixPoints(URL(fileURLWithPath: "/"), order: []) }
+        func duration(_ url: URL) -> Double? {
+            session.queue.results[url]?.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        }
+        if let id = liveSetID, let set = liveSets.sets.first(where: { $0.id == id }) {
+            let known = Dictionary(set.order.compactMap { url in duration(url).map { (url, $0) } }, uniquingKeysWith: { first, _ in first })
+            return DJMixPoints(url, schedule: DJSetSchedule(set, durations: known, bars: session.signals.bars))
+        }
+        return showsMixes ? DJMixPoints(url, playlist: tracks, durations: duration, bars: session.signals.bars)
+            // Playing from another folder, it is still this song in the library.
+            : DJMixPoints(tracks.contains(url) ? url : session.shown(url), order: tracks)
+    }
+
+    /// Back and forward keep playing if it was playing, and stay paused if it was not.
+    private func go(_ url: URL) {
+        session.selection = url
+        jump(to: url, at: 0, playing: store.selected.viewModel.isPlaying || playsWhenReady)
+    }
+
     private var libraryTitle: String {
         switch session.source {
-        case .all: return "Library"
-        case .opened: return "Open tracks"
-        case .pending: return "Metadata queue"
+        case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.name ?? "Set"
+        case .all: return String(localized: "Library")
+        case .opened: return String(localized: "Open tracks")
+        case .pending: return String(localized: "Metadata queue")
+        case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
+        case .tag(let tag): return tag
         case .folder(let url):
             return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
                 ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
@@ -249,7 +360,7 @@ struct DJBrowserView: View {
         let info = session.queue.results
         let seed = session.selection
         guard list.lazy.filter({ info[$0]?.traits != nil }).prefix(2).count >= 2 else {
-            soundNotice = "Two measured tracks needed. Wait for the scan or rescan the folder."
+            soundNotice = String(localized: "Two measured tracks needed. Wait for the scan or rescan the folder.")
             return
         }
         soundNotice = nil
@@ -284,6 +395,10 @@ struct DJBrowserView: View {
         case .opened: urls = Set(openTracks)
         case .pending: return session.queue.pending
         case .folder(let url): return session.folders[url] ?? []
+        case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.order ?? []
+        case .tag(let tag): return session.tracks(tagged: tag)
+        case .smart(let id):
+            return session.tracks(at: session.signals.book.folders.first { $0.id == id }?.paths ?? [])
         }
         return urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
@@ -294,7 +409,6 @@ struct DJBrowserView: View {
                 sidebar
                     .padding(.top, 26)
                     .frame(width: 224)
-                    .background(.regularMaterial)
                 Divider()
             }
             VStack(spacing: 0) {
@@ -307,7 +421,16 @@ struct DJBrowserView: View {
                     }
                     .buttonStyle(.plain)
                     .help(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
-                    Text(libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    .accessibilityLabel(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+                    if liveSetID != nil {
+                        TextField("Set name", text: $setName).textFieldStyle(.plain)
+                            .font(.system(size: 17, weight: .semibold)).focused($renamingSet)
+                            .onSubmit { renamingSet = false }
+                            .onChange(of: renamingSet) { focused in if !focused { renameSet() } }
+                            .help("Click to rename this set")
+                    } else {
+                        Text(libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    }
                     if !session.sidebarVisible {
                         if session.importsInProgress > 0 {
                             ProgressView().controlSize(.small)
@@ -316,26 +439,22 @@ struct DJBrowserView: View {
                         }
                     }
                     Spacer()
-                    Button(action: toggleSoundOrder) {
-                        Label(arranging != nil ? "Cancel" : soundOrder == nil ? "By sound" : "Original order",
-                              systemImage: soundOrder == nil ? "waveform.path" : "arrow.uturn.backward")
-                    }
-                    .disabled(sourceTracks.count < 2 || session.source == .pending || !session.query.isEmpty)
-                    .help("Preview a sequence by sound, tempo and key, starting from the selected track. Original order is preserved.")
-                    Button {
-                        searchFocused = false
-                        planner = PlannerRequest(draft: nil)
-                    } label: {
-                        Label("New Set", systemImage: "clock.badge.checkmark")
-                    }
-                    .disabled(tracks.isEmpty || !session.query.isEmpty || session.source == .pending)
-                    .help("Clear search to plan a set. Plan a timed set from the visible tracks in order")
-                    .sheet(item: $planner) { request in
-                        DJSetPlannerView(session: session, store: store, urls: tracks, title: libraryTitle, library: liveSets, draft: request.draft)
+                    if liveSetID == nil {
+                        Button(action: toggleSoundOrder) {
+                            Label(arranging != nil ? "Cancel" : soundOrder == nil ? "By sound" : "Original order",
+                                  systemImage: soundOrder == nil ? "waveform.path" : "arrow.uturn.backward")
+                        }
+                        .disabled(sourceTracks.count < 2 || session.source == .pending || !session.query.isEmpty)
+                        .help("Preview a sequence by sound, tempo and key, starting from the selected track. Original order is preserved.")
+                        Button { newSet(from: tracks) } label: {
+                            Label("New Set", systemImage: "clock.badge.checkmark")
+                        }
+                        .disabled(session.source == .pending)
+                        .help("Describe a night and let Moca build it, or start by hand")
                     }
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                        TextField("Search tracks", text: $session.query).textFieldStyle(.plain)
+                        TextField(liveSetID == nil ? "Search tracks" : "Find tracks to add", text: $session.query).textFieldStyle(.plain)
                             .focused($searchFocused)
                         if !session.query.isEmpty {
                             Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -343,7 +462,7 @@ struct DJBrowserView: View {
                         }
                     }
                     .padding(.horizontal, 10).frame(maxWidth: 264, minHeight: 28)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+                    .background(Color.ink.opacity(0.09), in: Capsule()).overlay(Capsule().strokeBorder(Color.ink.opacity(0.08)))
                 }
                 .padding(.leading, session.sidebarVisible ? 16 : 86)
                 .padding(.trailing, 18).padding(.vertical, 9)
@@ -351,31 +470,90 @@ struct DJBrowserView: View {
                 Divider()
                 if soundOrder != nil || soundNotice != nil {
                     HStack {
-                        Text(soundNotice ?? "Sound order · Relative to this selection · Hover over a track for the transition")
+                        Text(soundNotice ?? String(localized: "Sound order · Relative to this selection · Hover over a track for the transition"))
                         Spacer()
                         Button("×") { resetSoundOrder() }.buttonStyle(.plain)
                     }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 4)
                 }
-                DJBrowserPlayer(vm: store.selected.viewModel, onAnalyze: onAnalyze)
+                DJBrowserPlayer(vm: store.selected.viewModel, held: session.holdsPlayer, around: around, showsMixes: showsMixes, name: { url in
+                    let info = session.queue.results[url]
+                    return DJTrackName(url, title: info?.title, artist: info?.artist).title
+                }, go: go, onAnalyze: onAnalyze)
+                .task(id: [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next]) {
+                    // A set reads the beats of all its tracks; a playlist only of the ones about to meet.
+                    guard showsMixes, liveSetID == nil else { return }
+                    let near = [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next].compactMap { $0 }
+                    session.signals.request(near) { session.queue.results[$0]?.bpm }
+                }
                 Divider()
-                trackList
+                if let id = liveSetID {
+                    DJLiveSetView(session: session, store: store, library: liveSets, signals: session.signals, id: id,
+                                  play: { url, seconds in searchFocused = false; playTrack(url, at: seconds) },
+                                  seek: { url, seconds in jump(to: url, at: seconds, playing: store.selected.viewModel.isPlaying) },
+                                  analyze: open)
+                        .id(id)
+                } else {
+                    trackList
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(.thinMaterial)
+        // The conversation covers everything, so what is behind it must not answer to the keyboard or VoiceOver.
+        .accessibilityHidden(session.openChat != nil)
+        .disabled(session.openChat != nil)
+        .overlay {
+            if let id = session.openChat {
+                DJSetChatView(session: session, store: store, library: liveSets, signals: session.signals, chat: session.chat, id: id,
+                              play: { url, seconds in playTrack(url, at: seconds) },
+                              seek: { url, seconds in jump(to: url, at: seconds, playing: store.selected.viewModel.isPlaying) },
+                              close: { closeChat(id, byHand: $0) })
+                    .id(id)
+                    .transition(.opacity)
+            }
+        }
         .configureWindow { window in windowRef = window }
+        // Closing a panel hands the keyboard back to the first field, which is the set's name: nobody asked to rename.
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in
+            guard NSApp.currentEvent?.type != .leftMouseDown else { return }
+            DispatchQueue.main.async {
+                if (windowRef?.firstResponder as? NSTextView)?.isFieldEditor == true { windowRef?.makeFirstResponder(nil) }
+            }
+        }
         .onAppear {
             installKeyMonitor()
+            setName = libraryTitle
+            // AppKit hands the first field the keyboard when the browser opens: nobody asked to rename.
+            DispatchQueue.main.async {
+                if (windowRef?.firstResponder as? NSTextView)?.isFieldEditor == true { windowRef?.makeFirstResponder(nil) }
+            }
             addFolders(session.restoreFolders(), remember: false)
             session.updateOpenTracks(openTracks)
+            takeIncoming()
+            session.signals.checkEars()
+            session.tagLibrary()
         }
         .onDisappear {
             if let keyMonitor {
                 NSEvent.removeMonitor(keyMonitor)
                 self.keyMonitor = nil
             }
+            if let clickMonitor {
+                NSEvent.removeMonitor(clickMonitor)
+                self.clickMonitor = nil
+            }
         }
-        .onChange(of: session.source) { _ in resetSoundOrder() }
+        .onChange(of: session.source) { _ in resetSoundOrder(); setName = libraryTitle }
+        .onChange(of: libraryTitle) { setName = $0 }
+        .onChange(of: store.incoming) { _ in takeIncoming() }
+        .onChange(of: session.queue.pending.count) { _ in session.tagLibrary() }
+        .onChange(of: session.allTracks.count) { _ in session.tagLibrary() }
+        .confirmationDialog("Delete “\(setToDelete?.name ?? "")”?", isPresented: Binding(
+            get: { setToDelete != nil }, set: { if !$0 { setToDelete = nil } }), presenting: setToDelete) { item in
+            Button("Delete Set", role: .destructive) {
+                if liveSetID == item.id { session.source = .all }
+                liveSets.delete(item.id)
+            }
+        } message: { _ in Text("Only the set goes away. Your music files and exports stay where they are.") }
         .onChange(of: sourceTracks) { _ in resetSoundOrder() }
         .onChange(of: session.scanning) { _ in resetSoundOrder() }
         .onChange(of: openTracks) { urls in
@@ -400,9 +578,9 @@ struct DJBrowserView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 10)
-            sourceRow("All tracks", icon: "music.note.list", count: session.allTracks.count, source: .all)
-            sourceRow("Open tracks", icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened)
-            sourceRow("Analysis queue", icon: "list.bullet", count: session.queue.pending.count, source: .pending)
+            sourceRow(String(localized: "All tracks"), icon: "music.note.list", count: session.allTracks.count, source: .all)
+            if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
+            sourceRow(String(localized: "Analysis queue"), icon: "list.bullet", count: session.queue.pending.count, source: .pending)
             if !session.queue.failed.isEmpty {
                 Text("\(session.queue.failed.count) tracks could not be read")
                     .font(.caption)
@@ -420,27 +598,34 @@ struct DJBrowserView: View {
                     .padding(.horizontal, 10)
             }
             #endif
-            if !liveSets.sets.isEmpty {
-                Menu {
-                    ForEach(liveSets.sets) { item in
-                        Button(item.name + " · " + String(item.minutes) + " min") {
-                            planner = PlannerRequest(draft: item)
-                        }
-                    }
-                } label: { Label("Live Sets", systemImage: "music.note.list") }
-                .padding(.horizontal, 8)
+            HStack {
+                DJSectionTitle(title: "Sets", open: $showsSets)
+                Button { showsSets = true; newSet(from: []) } label: { Image(systemName: "plus") }
+                    .buttonStyle(.plain).help("New set").accessibilityLabel("New set")
+            }
+            .padding(.horizontal, 10).padding(.top, 16)
+            if !showsSets {
+                EmptyView()
+            } else if liveSets.sets.isEmpty {
+                Text("Build a night: moments, order and timing.")
+                    .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
+            } else if liveSets.sets.count > 5 {
+                ScrollView { setRows }.frame(maxHeight: 190)
+            } else { setRows }
+            ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+            DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
+                sourceRow(title, icon: icon, count: count, source: source)
             }
             HStack {
-                Text("Folders & playlists")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
-                Spacer()
+                DJSectionTitle(title: "Folders & playlists", open: $showsFolders)
                 Button(action: pickFilesAndFolders) { Image(systemName: "plus") }
                     .buttonStyle(.plain)
                     .help("Add audio files, folders or playlists")
             }
             .padding(.horizontal, 10)
             .padding(.top, 16)
+            if showsFolders {
             if session.folderStore.unavailableCount > 0 {
                 Text("Some saved folders are unavailable. Reconnect them or add them again.")
                     .font(.caption)
@@ -463,7 +648,6 @@ struct DJBrowserView: View {
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 10)
             }
-            ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(session.folders.keys.sorted { $0.path < $1.path }, id: \.self) { folder in
                         sourceRow(session.playlistURLs.contains(folder) ? folder.deletingPathExtension().lastPathComponent : folder.lastPathComponent,
@@ -491,6 +675,8 @@ struct DJBrowserView: View {
                     }
                 }
             }
+            }
+            }
             Spacer(minLength: 8)
             if session.importsInProgress > 0 {
                 ProgressView("Importing…").controlSize(.small)
@@ -503,17 +689,24 @@ struct DJBrowserView: View {
                     .accessibilityIdentifier("libraryImportFeedback")
             }
             Button(action: pickFilesAndFolders) {
-                VStack(spacing: 8) {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.title2)
-                    Text("Drop tracks, folders or playlists")
-                        .font(.callout.weight(.medium))
-                    Text("or browse for files and folders")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                Group {
+                    if session.allTracks.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.title2)
+                            Text("Drop tracks, folders or playlists")
+                                .font(.callout.weight(.medium))
+                            Text("or browse for files and folders")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.vertical, 18)
+                    } else {
+                        // With music in, the folders above need the room.
+                        Label("Drop or add music", systemImage: "folder.badge.plus").font(.system(size: 12)).padding(.vertical, 10)
+                    }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
                 .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.secondary.opacity(0.35),
                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -522,6 +715,51 @@ struct DJBrowserView: View {
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var setRows: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(liveSets.sets) { item in
+                sourceRow(item.name, icon: "moon.stars", count: item.order.count, source: .liveSet(item.id))
+                    .help("\(item.name) · \(item.minutes) min")
+                    .contextMenu {
+                        Button("Duplicate") {
+                            if let copy = liveSets.duplicate(item.id) { session.source = .liveSet(copy) }
+                        }
+                        Button("Delete…") { setToDelete = item }
+                    }
+            }
+        }
+    }
+
+    private func newSet(from tracks: [URL]) {
+        let taken = Set(liveSets.sets.map(\.name))
+        let base = "New set"
+        let name = ([base] + (2...99).map { "\(base) \($0)" }).first { !taken.contains($0) } ?? base
+        let set = DJLiveSet.make(name: name, tracks: [], durations: [:])
+        guard (try? liveSets.save(set)) != nil else { return }
+        searchFocused = false
+        session.query = ""
+        session.selection = nil
+        session.briefTracks[set.id] = tracks
+        session.source = .liveSet(set.id)
+        session.openChat = set.id
+    }
+
+    private func closeChat(_ id: UUID, byHand: Bool) {
+        session.openChat = nil
+        setName = libraryTitle
+        // A new set nobody filled or talked about leaves nothing behind.
+        guard !byHand, let set = liveSets.sets.first(where: { $0.id == id }), set.order.isEmpty, (set.bench ?? []).isEmpty,
+              (session.chat.items[id] ?? []).isEmpty else { return }
+        if liveSetID == id { session.source = .all }
+        liveSets.delete(id)
+    }
+
+    private func renameSet() {
+        guard let id = liveSetID else { return }
+        let name = setName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { setName = libraryTitle } else { liveSets.edit(id) { $0.name = name } }
     }
 
     private func sourceRow(_ title: String, icon: String, count: Int, source target: DJBrowserSession.Source) -> some View {
@@ -564,7 +802,7 @@ struct DJBrowserView: View {
                     Color.clear.frame(width: 16, height: 1)
                 }
                 HStack(spacing: 8) {
-                    Text("Track")
+                    Text("Track / Tags")
                     Spacer(minLength: 0)
                     if let folder = reorderFolder, !tracks.isEmpty {
                         DJRekordboxPreviewButton(folder: folder, urls: tracks,
@@ -578,7 +816,7 @@ struct DJBrowserView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(soundOrder == nil ? "Artist / Genre" : "Artist / Sound").frame(width: 140, alignment: .leading)
+                Text(soundOrder == nil ? "Artist" : "Artist / Sound").frame(width: 140, alignment: .leading)
                 if showWaveform {
                     Text("Waveform").frame(width: 124, alignment: .leading)
                 }
@@ -738,6 +976,7 @@ struct DJBrowserView: View {
         DJBrowserTrackRow(
             url: url,
             sound: soundLabels[url], reason: transitionsByURL[url],
+            tags: session.signals.words(url, session.queue.results[url]), tagHelp: session.signals.reasons(url, session.queue.results[url]),
             vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
             metadata: session.queue.results[url],
             waveformQueue: session.waveformQueue, showWaveform: showWaveform,
@@ -753,6 +992,22 @@ struct DJBrowserView: View {
             })
             .contextMenu {
                 Button("Open in Analyze") { open(url) }
+                DJTagMenu(signals: session.signals, url: url, metadata: session.queue.results[url])
+                if session.signals.astra, session.signals.heard[url]?.by != "astra" {
+                    Button("Listen with Astra") { session.signals.hear([url], again: true, metadata: session.queue.results) }
+                }
+                if !liveSets.sets.isEmpty {
+                    Menu("Add to Set") {
+                        ForEach(liveSets.sets) { item in
+                            Button(item.name) {
+                                liveSets.edit(item.id) {
+                                    $0.adoptMoments(durations: session.queue.results.compactMapValues(\.duration))
+                                    $0.add([url], moment: nil)
+                                }
+                            }
+                        }
+                    }
+                }
                 #if MOCA_LIVE_DEV
                 Button("Analyze DJ profile locally") { session.queue.analyzeProfileLocally(url) }
                     .disabled(session.queue.localProfileJob != nil)
@@ -781,12 +1036,50 @@ struct DJBrowserView: View {
             }
             return nil
         }
+        // A click anywhere outside the text being edited ends the edit.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { event in
+            if store.showingDJBrowser, let window = event.window, window === windowRef,
+               let editor = window.firstResponder as? NSTextView {
+                let box = (editor.isFieldEditor ? editor.superview?.superview : editor.enclosingScrollView) ?? editor
+                if !box.bounds.contains(box.convert(event.locationInWindow, from: nil)) { window.makeFirstResponder(nil) }
+            }
+            return event
+        }
     }
 
-    private func playTrack(_ url: URL) {
+    private func playTrack(_ url: URL, at seconds: Double? = nil) {
+        if let seconds { return jump(to: url, at: seconds, playing: true) }
         let tab = store.open(url)
         if tab.viewModel.duration > 0 && !tab.viewModel.isPlaying && !tab.viewModel.isPreparingAudio {
             tab.viewModel.togglePlay()
+        }
+    }
+
+    /// Goes to a second of a track. Moving through a set reuses one tab instead of opening one per track.
+    private func jump(to url: URL, at seconds: Double, playing: Bool) {
+        let isOpen = store.tabs.contains { $0.viewModel.loadedURL?.standardizedFileURL == url.standardizedFileURL }
+        let tab: PlayerTab
+        if store.usesTabs, !isOpen, store.selectedID == setTab {
+            tab = store.selected
+            tab.viewModel.open(url: url, autoplay: false)
+        } else {
+            if store.selected.viewModel.loadedURL?.standardizedFileURL != url.standardizedFileURL { store.selected.viewModel.pause() }
+            tab = store.open(url, autoplay: false)
+            if !isOpen { setTab = tab.id }
+        }
+        let vm = tab.viewModel
+        jumpCount += 1
+        let request = jumpCount
+        playsWhenReady = playing
+        Task {
+            defer { if request == jumpCount { playsWhenReady = false } }
+            // A track that is still being prepared goes to the asked point once it can.
+            for _ in 0..<200 where vm.isPreparingAudio || vm.duration <= 0 {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard request == jumpCount, vm.loadedURL?.standardizedFileURL == url.standardizedFileURL, vm.duration > 0 else { return }
+            vm.seek(to: seconds)
+            if playing, !vm.isPlaying { vm.play() }
         }
     }
 
@@ -800,6 +1093,15 @@ struct DJBrowserView: View {
         session.selection = url
         store.open(url)
         onAnalyze()
+    }
+
+    private func takeIncoming() {
+        guard !store.incoming.isEmpty else { return }
+        let items = store.incoming
+        store.incoming = []
+        importItems(items)
+        // One folder opened from the Finder is what the artist wants to see.
+        if items.count == 1, let folder = items.first?.standardizedFileURL, session.folders[folder] != nil { session.source = .folder(folder) }
     }
 
     private func pickFilesAndFolders() {
@@ -868,6 +1170,8 @@ struct DJBrowserView: View {
         }
         session.finishFileBatch()
         session.refreshPlaylists()
+        // What was just added must not land in a folded section.
+        if addedFolders + addedPlaylists > 0 { showsFolders = true }
         var feedback: [String] = []
         if addedFiles > 0 { feedback.append("\(addedFiles) tracks added") }
         if addedFolders > 0 { feedback.append("\(addedFolders) folders added") }
@@ -914,7 +1218,7 @@ struct DJBrowserView: View {
         return (try audioFiles(in: root), playlists)
     }
 
-    nonisolated private static func audioFiles(in root: URL) throws -> [URL] {
+    nonisolated static func audioFiles(in root: URL) throws -> [URL] {
         let supported = DJLibraryImport.audioExtensions
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
         var scanError: Error?
@@ -977,6 +1281,8 @@ private struct DJBrowserTrackRow: View {
     let url: URL
     let sound: String?
     let reason: String?
+    let tags: [String]
+    let tagHelp: String
     let vm: AudioPlayerViewModel?
     let metadata: DJTrackMetadata?
     let waveformQueue: DJWaveformQueue
@@ -987,10 +1293,10 @@ private struct DJBrowserTrackRow: View {
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, sound: sound, reason: reason, metadata: metadata, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+            DJBrowserLoadedRow(vm: vm, url: url, sound: sound, reason: reason, tags: tags, tagHelp: tagHelp, metadata: metadata, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
         } else {
-            DJBrowserTrackCells(url: url, sound: sound, reason: reason, title: metadata?.title ?? url.deletingPathExtension().lastPathComponent,
-                                artist: metadata?.artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+            DJBrowserTrackCells(url: url, sound: sound, reason: reason, tags: tags, tagHelp: tagHelp, title: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).title,
+                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
         }
     }
 }
@@ -1000,6 +1306,8 @@ private struct DJBrowserLoadedRow: View {
     let url: URL
     let sound: String?
     let reason: String?
+    let tags: [String]
+    let tagHelp: String
     let metadata: DJTrackMetadata?
     let waveformQueue: DJWaveformQueue
     let showWaveform: Bool
@@ -1008,7 +1316,7 @@ private struct DJBrowserLoadedRow: View {
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
-        DJBrowserTrackCells(url: url, sound: sound, reason: reason, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
+        DJBrowserTrackCells(url: url, sound: sound, reason: reason, tags: tags, tagHelp: tagHelp, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
                             key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
     }
@@ -1018,6 +1326,8 @@ private struct DJBrowserTrackCells: View {
     let url: URL
     let sound: String?
     let reason: String?
+    let tags: [String]
+    let tagHelp: String
     let title: String
     let artist: String?
     let duration: Double?
@@ -1039,11 +1349,10 @@ private struct DJBrowserTrackCells: View {
 
     private var style: (label: String?, source: String) { DJGenre.resolve(genre, url, profile: profile) }
     private var energy: String? { profile?.energy.map { "Energy \($0)" } }
-    private var tags: [String] { profile?.tags ?? [] }
-    private var humanTags: [String] { tags.map { $0.replacingOccurrences(of: "_", with: " ") } }
+    private var humanTags: [String] { (profile?.tags ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }
     private var fields: [String] {
         let basic = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", style.label ?? "", energy ?? ""]
-        return basic + tags + humanTags
+        return basic + tags + (profile?.tags ?? []) + humanTags
     }
     private var profileHelp: String {
         let joinedTags = humanTags.isEmpty ? nil : humanTags.joined(separator: " · ")
@@ -1069,12 +1378,17 @@ private struct DJBrowserTrackCells: View {
                 }
                 HStack(spacing: 9) {
                     DJAlbumCover(url: url, size: 28)
-                    Text(title).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) { Text(title).lineLimit(1); DJQualityMark(url: url) }
+                        if !tags.isEmpty {
+                            Text(tags.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(tagHelp)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(artist ?? "—").lineLimit(1)
-                    if let label = sound ?? style.label {
+                    if let label = sound ?? (tags.isEmpty ? style.label : nil) {
                         Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             .help(styleHelp)
                     }
@@ -1101,7 +1415,61 @@ private struct DJBrowserTrackCells: View {
 
 private struct DJBrowserPlayer: View {
     @ObservedObject var vm: AudioPlayerViewModel
+    let held: Bool
+    let around: DJMixPoints
+    let showsMixes: Bool
+    let name: (URL) -> String
+    let go: (URL) -> Void
     let onAnalyze: () -> Void
+
+    private func skip(_ icon: String, _ label: LocalizedStringKey, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold))
+                .frame(width: 28, height: 36).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled).opacity(enabled ? 0.85 : 0.3)
+        .help(label).accessibilityLabel(label)
+    }
+
+    /// Like every player: back starts the song over, and again goes to the one before.
+    private func back() {
+        if let previous = around.previous, vm.currentTime < 3 { go(previous) } else { vm.seek(to: 0) }
+    }
+
+    /// The stretches shared with the neighbours, with a dashed line where each one leaves or enters.
+    private var mixes: some View {
+        let duration = vm.duration
+        return Canvas { context, size in
+            func mark(_ seconds: Double?, from start: Bool) {
+                guard let seconds, duration > 0, seconds > 0, seconds < duration else { return }
+                let x = size.width * CGFloat(seconds / duration)
+                let zone = start ? CGRect(x: 0, y: 0, width: x, height: size.height) : CGRect(x: x, y: 0, width: size.width - x, height: size.height)
+                context.fill(Path(zone), with: .color(.primary.opacity(0.13)))
+                var line = Path()
+                line.move(to: CGPoint(x: x, y: 0))
+                line.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(line, with: .color(.primary.opacity(0.9)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            }
+            mark(around.leaves, from: true)
+            mark(around.enters, from: false)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private var mixLabels: some View {
+        HStack(spacing: 12) {
+            if let url = around.previous, let time = around.leaves {
+                Text("\(name(url)) leaves at \(DJSetClock.length(time))").lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let url = around.next, let time = around.enters {
+                Text("\(name(url)) enters at \(DJSetClock.length(time))").lineLimit(1)
+            }
+        }
+        .font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary)
+        .frame(height: 14)
+    }
 
     private var sections: [WaveformSection] {
         guard vm.duration > 0 else { return [] }
@@ -1111,18 +1479,22 @@ private struct DJBrowserPlayer: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if let url = vm.loadedURL {
+            if let url = vm.loadedURL, !held {
                 HStack(spacing: 12) {
                     DJAlbumCover(url: url, size: 46)
-                    Button(action: vm.togglePlay) {
-                        Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.black).frame(width: 36, height: 36)
-                            .background(Circle().fill(Color.white))
+                    HStack(spacing: 4) {
+                        skip("backward.fill", "Previous track", enabled: vm.duration > 0 || around.previous != nil, action: back)
+                        Button(action: vm.togglePlay) {
+                            Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(.paper).frame(width: 36, height: 36)
+                                .background(Circle().fill(Color.ink))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(vm.duration <= 0)
+                        .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
+                        skip("forward.fill", "Next track", enabled: around.next != nil) { around.next.map(go) }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(vm.duration <= 0)
-                    .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
                     VStack(alignment: .leading, spacing: 3) {
                         Text(vm.embeddedTitle ?? url.deletingPathExtension().lastPathComponent)
                             .font(.system(size: 17, weight: .semibold)).lineLimit(1)
@@ -1149,6 +1521,8 @@ private struct DJBrowserPlayer: View {
                 WaveformView(samples: vm.waveformSamples.isEmpty ? vm.waveformPreviewSamples : vm.waveformSamples,
                              progress: vm.progress, onSeek: { vm.seekToFraction($0) }, sections: sections)
                     .frame(maxWidth: .infinity).frame(height: 58)
+                    .overlay { if showsMixes { mixes } }
+                if showsMixes { mixLabels.padding(.top, -6) }
             } else {
                 HStack {
                     Text("Double-click a track to play").foregroundColor(.secondary)
@@ -1163,10 +1537,11 @@ private struct DJBrowserPlayer: View {
 }
 
 // Each on-screen thumbnail holds a demand reference independently of its row.
-private struct DJWaveformThumbnail: View {
+struct DJWaveformThumbnail: View {
     @ObservedObject var queue: DJWaveformQueue
     let url: URL
     var progress: Double? = nil
+    var playhead: Color = .primary.opacity(0.9)
 
     var body: some View {
         let samples = queue.results[url] ?? []
@@ -1192,8 +1567,8 @@ private struct DJWaveformThumbnail: View {
 
             if let playedWidth {
                 let x = min(max(playedWidth, 0.5), size.width - 0.5)
-                let playhead = CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)
-                context.fill(Path(playhead), with: .color(Color.primary.opacity(0.9)))
+                let line = CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)
+                context.fill(Path(line), with: .color(playhead))
             }
         }
         .accessibilityHidden(true)
@@ -1568,7 +1943,7 @@ private struct DJSetStrip: View {
 
     private var detail: String {
         guard let url = hoveredURL, let segment = timeline.segments.first(where: { $0.url == url }) else {
-            return "Hover for track details · Click to select"
+            return String(localized: "Hover for track details · Click to select")
         }
         let title = url.deletingPathExtension().lastPathComponent
         let genre = segment.genre ?? "Untagged"
@@ -1599,10 +1974,10 @@ private struct DJSetStrip: View {
             let x = CGFloat(segment.lower) * size.width
             let width = CGFloat(segment.upper - segment.lower) * size.width
             let boundary = CGRect(x: x, y: 0, width: 1, height: size.height)
-            context.fill(Path(boundary), with: .color(Color.black.opacity(0.4)))
+            context.fill(Path(boundary), with: .color(Color.paper.opacity(0.4)))
             if segment.url == selection || segment.url == hoveredURL {
                 let rect = CGRect(x: x, y: 0, width: width, height: size.height)
-                let outline = segment.url == selection ? Color.white : Color.white.opacity(0.55)
+                let outline = segment.url == selection ? Color.ink : Color.ink.opacity(0.55)
                 context.stroke(Path(rect.insetBy(dx: min(1, width / 2), dy: 1)),
                                with: .color(outline), lineWidth: 2)
             }

@@ -10,7 +10,7 @@ trap 'rm -rf -- "$scratch"' EXIT
     print 'import Foundation'
     print 'enum Scanner {'
     awk '
-        /nonisolated private static func audioFiles\(/ {
+        /nonisolated (private )?static func audioFiles\(/ {
             if (found) exit 1
             found = 1
             extracting = 1

@@ -7,6 +7,9 @@ nonisolated enum DJTimedSet {
         let duration: Double
         /// Seconds shared with the preceding track.
         let overlap: Double
+        /// Where to start the track, and where the next one comes in, in its own seconds.
+        var cueIn = 0.0
+        var cueOut: Double? = nil
     }
 
     static func displayedOverlap(_ seconds: Double) -> String {

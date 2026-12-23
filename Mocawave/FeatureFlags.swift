@@ -15,6 +15,10 @@ enum FeatureFlags {
         #endif
     }()
 
+    /// The tab strip in the title bar. Off for now: listening through a library piled up one tab per song.
+    /// Without it a song replaces the one before. `MOCA_TABS=1` brings the tabs back.
+    static let tabs: Bool = ProcessInfo.processInfo.environment["MOCA_TABS"] == "1"
+
     /// Bar numbers under the stem lanes. Off until the bar grid is calibrated for live / non-electronic
     /// tracks (a constant-tempo grid drifts across bar lines there). `MOCA_BAR_RULER=1` turns it on to test.
     static let barRuler: Bool = ProcessInfo.processInfo.environment["MOCA_BAR_RULER"] == "1"

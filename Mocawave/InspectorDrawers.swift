@@ -64,14 +64,14 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
                             accessory(geometry.size.width < 826)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 14)
+                        Rectangle().fill(Color.ink.opacity(0.12)).frame(width: 1, height: 14)
                     }
                     Button(action: onClose) {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.white.opacity(isCloseHovered ? 0.95 : 0.6))
+                            .foregroundColor(.ink.opacity(isCloseHovered ? 0.95 : 0.6))
                             .frame(width: 22, height: 22)
-                            .background(Circle().fill(Color.white.opacity(isCloseHovered ? 0.1 : 0)))
+                            .background(Circle().fill(Color.ink.opacity(isCloseHovered ? 0.1 : 0)))
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -129,13 +129,13 @@ struct TopBarAdjustmentCell: View {
                 .lineLimit(1)
                 Text(value)
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundColor(modified ? MocaTheme.Stem.guitar : .white)
+                    .foregroundColor(modified ? MocaTheme.Stem.guitar : .ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(isOpen ? 0.08 : (isHovered ? 0.05 : 0))))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(isOpen ? 0.08 : (isHovered ? 0.05 : 0))))
             .contentShape(Rectangle())
             .animation(MocaMotion.state, value: isOpen)
             .animation(MocaMotion.state, value: isHovered)
@@ -171,7 +171,7 @@ struct TopBarStemsCell: View {
                         .frame(height: 3)
                     Text(state.displayProgress.map { "\(Int(($0 * 100).rounded(.down)))%" } ?? "···")
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
+                        .foregroundColor(.ink.opacity(0.92))
                         .monospacedDigit()
                         .lineLimit(1)
                         .fixedSize()
@@ -189,13 +189,13 @@ struct TopBarStemsCell: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 7, weight: .bold))
-                        .foregroundColor(.white.opacity(isHovered || isOpen ? 0.85 : 0.45))
+                        .foregroundColor(.ink.opacity(isHovered || isOpen ? 0.85 : 0.45))
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(Rectangle().fill(Color.white.opacity(isOpen ? 0.07 : (isHovered ? 0.05 : 0))))
+            .background(Rectangle().fill(Color.ink.opacity(isOpen ? 0.07 : (isHovered ? 0.05 : 0))))
             .contentShape(Rectangle())
             .animation(MocaMotion.state, value: isOpen)
             .animation(MocaMotion.state, value: isHovered)
@@ -218,8 +218,8 @@ struct TopBarStemsCell: View {
     private var iconColor: Color {
         switch state {
         case .failed: return MocaTheme.Cue.drop
-        case .offline: return .white.opacity(0.5)
-        default: return isOpen || state.isWorking || state == .ready ? .accentColor : .white.opacity(0.72)
+        case .offline: return .ink.opacity(0.5)
+        default: return isOpen || state.isWorking || state == .ready ? .accentColor : .ink.opacity(0.72)
         }
     }
 
@@ -258,12 +258,12 @@ private struct InspectorGlass: View {
 
     @ViewBuilder var body: some View {
         if reduceTransparency {
-            Color(white: 0.115)
+            Color.tone(0.115)
         } else {
             if #available(macOS 26.0, *) {
-                Color.clear.glassEffect(.regular.tint(.black.opacity(0.18)), in: Rectangle())
+                Color.clear.glassEffect(.regular.tint(.paper.opacity(0.18)), in: Rectangle())
             } else {
-                Rectangle().fill(.thinMaterial).overlay(Color.black.opacity(0.22))
+                Rectangle().fill(.thinMaterial).overlay(Color.paper.opacity(0.22))
             }
         }
     }
@@ -284,7 +284,7 @@ struct FloatingInspector<Panel: View>: View {
         let height = InspectorSize.fit(dragging ?? (compact ? small : large), available: available)
         VStack(spacing: 0) {
             ZStack {
-                Capsule().fill(Color.white.opacity(0.36)).frame(width: 42, height: 4)
+                Capsule().fill(Color.ink.opacity(0.36)).frame(width: 42, height: 4)
                 Text(title).font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }

@@ -21,7 +21,7 @@ struct TransposeControl: View {
             Text(Self.label(semitones))
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
-                .foregroundColor(semitones == 0 ? .white.opacity(0.7) : .accentColor)
+                .foregroundColor(semitones == 0 ? .ink.opacity(0.7) : .accentColor)
                 .frame(minWidth: 40)
                 .accessibilityLabel(semitones == 0 ? "Original key" : "Transposed \(Self.label(semitones))")
             StepButton(symbol: "plus", help: "Up a semitone (=)",
@@ -40,9 +40,9 @@ struct TransposeControl: View {
             Button(action: action) {
                 Image(systemName: symbol)
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(.white.opacity(enabled ? (hovered ? 0.95 : 0.7) : 0.25))
+                    .foregroundColor(.ink.opacity(enabled ? (hovered ? 0.95 : 0.7) : 0.25))
                     .frame(width: 18, height: 18)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(hovered && enabled ? 0.12 : 0.06)))
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.ink.opacity(hovered && enabled ? 0.12 : 0.06)))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -85,8 +85,8 @@ struct KeyPopover: View {
                         Text(CamelotKey.pitchClasses[index])
                             .font(.system(size: 11, weight: .semibold))
                             .frame(maxWidth: .infinity, minHeight: 28)
-                            .foregroundColor(selected ? .black : .white)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.white : MocaTheme.chrome))
+                            .foregroundColor(selected ? .paper : .ink)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.ink : MocaTheme.chrome))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -100,7 +100,7 @@ struct KeyPopover: View {
         .padding(MocaSpace.l)
         .frame(width: 282)
         .background(MocaTheme.transportGradient.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .mocaLook()
     }
 }
 
@@ -172,7 +172,7 @@ struct TempoPopover: View {
         .padding(MocaSpace.l)
         .frame(width: 254)
         .background(MocaTheme.transportGradient.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .mocaLook()
         .onAppear { draft = tempo }
         .onChange(of: tempo) { draft = $0 }
     }

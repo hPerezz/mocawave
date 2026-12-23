@@ -12,10 +12,10 @@ trap 'rm -rf -- "$scratch"' EXIT
         /^@MainActor$/ { extracting = 1 }
         /^struct DJBrowserView: View/ { exit }
         extracting { print }
-    ' "$repo/Mocawave/DJBrowserView.swift" | sed -e 's/let folderStore = DJFolderStore()/let folderStore = DJFolderStore(defaults: FixtureStorage.defaults)/' -e 's/DJFolderStore(storageKey:/DJFolderStore(defaults: FixtureStorage.defaults, storageKey:/g' -e 's/let playlistOrder = DJPlaylistOrder()/let playlistOrder = DJPlaylistOrder(defaults: FixtureStorage.defaults)/' -e 's/let queue = DJAnalysisQueue()/let queue = DJAnalysisQueue(cacheDirectory: FixtureStorage.root, reader: { _ in nil })/' -e 's/let waveformQueue = DJWaveformQueue()/let waveformQueue = DJWaveformQueue(cacheDirectory: FixtureStorage.root)/'
+    ' "$repo/Mocawave/DJBrowserView.swift" | sed -e 's/let folderStore = DJFolderStore()/let folderStore = DJFolderStore(defaults: FixtureStorage.defaults)/' -e 's/DJFolderStore(storageKey:/DJFolderStore(defaults: FixtureStorage.defaults, storageKey:/g' -e 's/let playlistOrder = DJPlaylistOrder()/let playlistOrder = DJPlaylistOrder(defaults: FixtureStorage.defaults)/' -e 's/let queue = DJAnalysisQueue()/let queue = DJAnalysisQueue(cacheDirectory: FixtureStorage.root, reader: { _ in nil })/' -e 's/let waveformQueue = DJWaveformQueue()/let waveformQueue = DJWaveformQueue(cacheDirectory: FixtureStorage.root)/' -e 's/let grooves = DJGrooveQueue()/let grooves = DJGrooveQueue(directory: FixtureStorage.root)/'
     print 'enum Scanner {'
     awk '
-        /nonisolated private static func (scanFiles|audioFiles)\(/ {
+        /nonisolated (private )?static func (scanFiles|audioFiles)\(/ {
             extracting = 1
             found++
             sub(/private /, "")
@@ -25,6 +25,17 @@ trap 'rm -rf -- "$scratch"' EXIT
     ' "$repo/Mocawave/DJBrowserView.swift"
     print '}'
     cat <<'SWIFT'
+// The model only asks these for tags; the real ones talk to local agents.
+@MainActor final class DJSignalQueue: ObservableObject {
+    struct Tags { var all: [String] = [] }
+    var asked: [URL] = []
+    var copies: [URL: URL] = [:]
+    func request(_ tracks: [URL], shapes: Bool, bpm: (URL) -> Int?) { asked += tracks }
+    func tags(_ url: URL, _ metadata: DJTrackMetadata?) -> Tags { Tags() }
+    func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {}
+}
+@MainActor final class DJSetChat: ObservableObject {}
+
 @MainActor enum FixtureStorage {
     static let suite = "DJBrowserSessionSmoke." + UUID().uuidString
     static let defaults = UserDefaults(suiteName: suite)!
@@ -148,6 +159,35 @@ trap 'rm -rf -- "$scratch"' EXIT
         precondition(reopened.playlistStatus.isEmpty)
         precondition(Set(reopened.folders.keys) == [folder])
         precondition(reopened.allTracks == [a, b, missing])
+        // The same file in two folders is one song in the library, and still in both folders.
+        let first = root.appendingPathComponent("first"), second = root.appendingPathComponent("second")
+        for folder in [first, second] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        func write(_ folder: URL, _ name: String, _ bytes: [UInt8]) throws -> URL {
+            let url = folder.appendingPathComponent(name)
+            try Data(bytes).write(to: url)
+            return url
+        }
+        let song = [UInt8](repeating: 7, count: 300_000)
+        var ending = song; ending[299_999] = 8      // Same size and middle, another song.
+        let kept = try write(first, "Song.wav", song), copy = try write(second, "Song.wav", song)
+        let other = try write(second, "Other.wav", ending)
+        let library = DJBrowserSession()
+        func settle(_ count: Int) async throws {
+            for _ in 0..<200 where library.allTracks.count != count { try await Task.sleep(nanoseconds: 10_000_000) }
+        }
+        scan(second, into: library)
+        library.selection = copy
+        scan(first, into: library)
+        try await settle(2)
+        precondition(library.allTracks == [other, kept])
+        precondition(library.selection == kept && library.shown(copy) == kept)
+        precondition(library.folders[second] == [other, copy] && library.folders[first] == [kept])
+        precondition(library.tracks(at: [copy.path, kept.path, other.path]) == [kept, other])
+        precondition(library.signals.copies == [copy: kept])
+        // Without the one shown, the copy takes its place.
+        try fm.removeItem(at: kept)
+        scan(first, into: library)
+        precondition(library.allTracks == [other, copy])
         print("PASS: playlist discovery, sidebar counts and unresolved status, source order, manual order, missing track recovery, reopen, playlist removal, no leaked tracks")
     }
 }
@@ -156,5 +196,5 @@ SWIFT
 swiftc -module-cache-path "$scratch/module-cache" -swift-version 6 "$repo/Mocawave/DJFolderStore.swift" \
     "$repo/Mocawave/DJPlaylistOrder.swift" "$repo/Mocawave/DJPlaylistFile.swift" \
     "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJWaveformQueue.swift" \
-    "$repo/Mocawave/DJWaveformReader.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
+    "$repo/Mocawave/DJWaveformReader.swift" "$repo/Mocawave/DJGroove.swift" "$repo/Mocawave/DJCopies.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
 "$scratch/session-smoke" "$scratch" "$@"

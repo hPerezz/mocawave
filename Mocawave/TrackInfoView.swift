@@ -4,15 +4,27 @@ import SwiftUI
 /// The local quality estimate is independent of store availability.
 struct TrackInfoFooter: View {
     let state: TrackInfoState
+    var url: URL?
     let quality: String
     let onRetry: () -> Void
     var engine: EngineStartState = .idle
     var onStartEngine: () -> Void = {}
     @State private var analysisOpen = false
+    @Environment(\.heardTracks) private var heardTracks
+    private var heard: DJHeard? { url.flatMap { heardTracks[$0] } }
+    @Environment(\.measuredTracks) private var measuredTracks
+    private var sound: DJSound? { url.flatMap { measuredTracks[$0] } }
+    @Environment(\.fileQualities) private var files
+    private var file: DJFileQuality? { url.flatMap { files[$0] } }
+    /// Notes from listening stand on their own: the labels engine is optional.
+    private var alone: Bool {
+        if case .ready = state { return false }
+        return heard != nil
+    }
 
     var body: some View {
         HStack(spacing: MocaSpace.s) {
-            switch state {
+            if alone { notes(nil) } else { switch state {
             case .idle:
                 note("tag", "Genre and labels load once the track has played for a second")
             case .queued(let position):
@@ -23,7 +35,7 @@ struct TrackInfoFooter: View {
                     ProgressView().controlSize(.mini)
                     note(nil, "Starting the labels engine…")
                 } else {
-                    OfflinePill(text: engine == .notInstalled ? "Labels engine not installed" : "Start labels engine",
+                    OfflinePill(text: engine == .notInstalled ? String(localized: "Labels engine not installed") : String(localized: "Start labels engine"),
                                 icon: "power",
                                 help: engine == .notInstalled
                                     ? "One-time setup: run tools/install-mocawave-agent.sh. Everything else works without it."
@@ -35,16 +47,17 @@ struct TrackInfoFooter: View {
                 note("exclamationmark.triangle", "No labels: \(reason)")
                 retry
             case .ready(let info):
-                ready(info)
-            }
-            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 11).accessibilityHidden(true)
+                notes(info)
+            } }
+            Rectangle().fill(Color.ink.opacity(0.12)).frame(width: 1, height: 11).accessibilityHidden(true)
             HStack(spacing: 5) {
-                Text(quality).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(file?.label ?? quality).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                if let url { DJQualityMark(url: url) }
             }
-            .foregroundColor(Color(white: 0.79))
+            .foregroundColor(Color.tone(0.79))
             .fixedSize()
             .accessibilityElement(children: .combine)
-            .help("Estimated audio quality from the file spectrum")
+            .help(file.map { $0.warning ?? "\($0.format) with its full range of sound" } ?? "Estimated audio quality from the file spectrum")
             Spacer(minLength: MocaSpace.m)
             if case .ready(let info) = state { releaseCredit(info) }
         }
@@ -52,29 +65,28 @@ struct TrackInfoFooter: View {
         .animation(MocaMotion.state, value: state)
         .onChange(of: state) { newState in
             if case .ready = newState { return }
+            if heard != nil { return }
             analysisOpen = false
         }
     }
 
     @ViewBuilder
-    private func ready(_ info: TrackInfo) -> some View {
+    private func notes(_ info: TrackInfo?) -> some View {
         Button { analysisOpen.toggle() } label: {
             HStack(spacing: MocaSpace.m) {
-                item("tag", genre(info), help: "genre · \(info.labels.genre?.source ?? "consensus")", emphasis: true)
-                if let energy = info.labels.energy, case .number(let e) = energy.value {
+                item("tag", info.map(genre) ?? heard?.tags.genres.first ?? "Notes", help: "genre · \(info?.labels.genre?.source ?? (info == nil ? "Moca" : "consensus"))", emphasis: true)
+                if let energy = info?.labels.energy, case .number(let e) = energy.value {
                     EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(info.localSources.isEmpty)
-        .help("Open local analysis")
-        .accessibilityHint("Open local analysis")
+        .disabled(info?.localSources.isEmpty != false && heard == nil && sound == nil)
+        .help(heard?.about ?? String(localized: "Open local analysis"))
+        .accessibilityHint("Opens the tags and the analysis")
         .popover(isPresented: $analysisOpen, arrowEdge: .top) {
-            LocalAnalysisDetails(info: info)
-                .frame(width: 260)
-                .padding(8)
+            DJTrackNotes(info: info, heard: heard, sound: sound).frame(width: heard == nil ? 240 : 304).padding(16)
         }
     }
 
@@ -89,7 +101,7 @@ struct TrackInfoFooter: View {
                     .accessibilityLabel("Stores offline")
             }
             if let release = info.labels.releaseLine {
-                Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1, height: 12).accessibilityHidden(true)
+                Rectangle().fill(Color.ink.opacity(0.1)).frame(width: 1, height: 12).accessibilityHidden(true)
 
                 Text(release)
                     .font(.system(size: 10, weight: .medium))
@@ -115,7 +127,7 @@ struct TrackInfoFooter: View {
                 .accessibilityHidden(true)
             Text(value)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(emphasis ? 0.95 : 0.8))
+                .foregroundColor(.ink.opacity(emphasis ? 0.95 : 0.8))
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
@@ -137,27 +149,17 @@ struct TrackInfoFooter: View {
     }
 }
 
-/// Energy 1–10 as ten tiny segments plus the number (colour is never the only signal).
+/// Energy 1–10 as the mascot's cup plus the number (colour is never the only signal).
 private struct EnergyMeter: View {
     let level: Int
 
     var body: some View {
-        HStack(spacing: 3) {
-            Text("E\(level)").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.white.opacity(0.9))
-            HStack(spacing: 1.5) {
-                ForEach(1...10, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(i <= level ? color(i) : Color.white.opacity(0.1))
-                        .frame(width: 3, height: 8)
-                }
-            }
+        HStack(spacing: MocaSpace.xs) {
+            EnergyCup(tenths: level, height: 16)
+            Text("E\(level)").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundColor(.ink.opacity(0.9))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("energy \(level) of 10")
-    }
-
-    private func color(_ i: Int) -> Color {
-        i >= 8 ? MocaTheme.Cue.drop : (i >= 5 ? MocaTheme.Cue.build : MocaTheme.Cue.introOutro)
     }
 }
 
@@ -172,7 +174,7 @@ private struct SourceIcon: View {
         Group {
             switch source.name {
             case "Apple Music":
-                Image(systemName: "apple.logo").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.9))
+                Image(systemName: "apple.logo").font(.system(size: 10, weight: .semibold)).foregroundColor(.ink.opacity(0.9))
             case "Beatport":
                 BeatportMark().fill(Color(red: 0.0, green: 0.86, blue: 0.56)).frame(width: 11, height: 13)
             case "Deezer":
@@ -257,27 +259,6 @@ struct SourceList: View {
     }
 }
 
-/// Local analysis is shown immediately, with the file metadata available in the same popover.
-struct LocalAnalysisDetails: View {
-    let info: TrackInfo
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(info.localSources) { source in
-                HStack(spacing: 8) {
-                    SourceIcon(source: source)
-                    Text(source.name).font(.system(size: 12, weight: .medium))
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 27)
-                SourceDropdown(source: source, beatportURL: nil,
-                               agrees: info.labels.style?.agree.contains(source.name) ?? false)
-                if source.id != info.localSources.last?.id { Divider() }
-            }
-        }
-    }
-}
-
 struct SourceDropdown: View {
     let source: TrackInfo.Source
     let beatportURL: URL?
@@ -317,15 +298,6 @@ struct SourceDropdown: View {
         func add(_ title: String, _ value: String?) { if let v = value, !v.isEmpty { out.append((title, v)) } }
         add("Genre", source.genre)
         add("Sub", source.subGenre)
-        if source.kind == "audio" {
-            add("Style", source.style)
-            if let top = source.styles?.prefix(3), !top.isEmpty {
-                add("Model", top.map { "\($0.label) \(Int(($0.p * 100).rounded()))%" }.joined(separator: ", "))
-            }
-            add("Energy", source.energy.map { "E\(Int($0))" })
-            add("LUFS", source.lufs.map { String(format: "%.1f", $0) })
-            add("Groove", source.groove)
-        }
         add("Label", source.label)
         add("Year", source.year)
         add("Album", source.album)
@@ -355,7 +327,7 @@ struct OfflinePill: View {
             .foregroundColor(.secondary)
             .padding(.horizontal, MocaSpace.s)
             .frame(height: 18)
-            .background(Capsule().fill(Color.white.opacity(hovered ? 0.1 : 0.05)))
+            .background(Capsule().fill(Color.ink.opacity(hovered ? 0.1 : 0.05)))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }

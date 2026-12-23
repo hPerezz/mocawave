@@ -15,11 +15,6 @@ enum MocaTheme {
         static let breakdown = Color.white
     }
 }
-nonisolated struct DJTrackMetadata {
-    let title: String?
-    let artist: String?
-    let duration: Double?
-}
 SWIFT
 
 cat > "$temp/Fixture.swift" <<'SWIFT'
@@ -82,6 +77,19 @@ import Foundation
             "3,\"Anchor\",\"\",540.000,900.000,360.000,30.000,600.000",
             ""
         ])
+        let m3u = try String(contentsOf: folder.appendingPathComponent("Reordered.m3u8"), encoding: .utf8)
+        precondition(m3u.hasPrefix("#EXTM3U\n#EXTINF:300,Beta\n"))
+        // The shared library keeps every set in one file, and a second export replaces it whole.
+        let prepared = try DJTimedSetExport.prepare(entries: entries, metadata: [:], cues: [:], anchor: anchor, impact: 600).tracks
+        for names in [["One"], ["One", "Two"]] {
+            let shared = try DJTimedSetExport.saveLibrary(names.map { .init(name: $0, tracks: prepared) }, musicRoot: root)
+            let library = try XMLDocument(contentsOf: shared)
+            let playlists = try library.nodes(forXPath: "/DJ_PLAYLISTS/PLAYLISTS/NODE/NODE[@Name='Mocawave']/NODE") as! [XMLElement]
+            precondition(playlists.map { $0.attribute(forName: "Name")!.stringValue! } == names)
+            precondition(playlists.allSatisfy { $0.childCount == 3 })
+            let collected = try library.nodes(forXPath: "/DJ_PLAYLISTS/COLLECTION/TRACK").count
+            precondition(collected == 3)
+        }
         print("PASS: persisted alternative B reorder, timing and XML/M3U8/CSV playlist order")
     }
 }
@@ -90,7 +98,8 @@ SWIFT
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
     -target "$(uname -m)-apple-macosx12.0" \
     "$temp/Dependencies.swift" "$repo/Mocawave/Cues.swift" \
-    "$repo/Mocawave/DJLiveSet.swift" "$repo/Mocawave/DJTimedSet.swift" \
+    "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" \
+    "$repo/Mocawave/DJSetSchedule.swift" "$repo/Mocawave/DJTrackName.swift" "$repo/Mocawave/DJLiveSet.swift" "$repo/Mocawave/DJTimedSet.swift" \
     "$repo/Mocawave/DJTimedSetExport.swift" "$repo/Mocawave/DJRekordboxXML.swift" \
     "$repo/Mocawave/DJPlaylistFile.swift" "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"
