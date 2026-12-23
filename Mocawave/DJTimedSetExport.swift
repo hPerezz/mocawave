@@ -41,10 +41,10 @@ nonisolated enum DJTimedSetExport {
     }
 
     static func save(name: String, entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata],
-                     cues: [URL: [Cue]], anchor: URL?, impact: Double, musicRoot: URL, include: Cues = .all) throws -> URL {
+                     cues: [URL: [Cue]], parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, musicRoot: URL, include: Cues = .all) throws -> URL {
         guard musicRoot.isFileURL else { throw ExportError.invalidSet }
         let manager = FileManager.default
-        let (tracks, paths, schedule) = try prepare(entries: entries, metadata: metadata, cues: cues,
+        let (tracks, paths, schedule) = try prepare(entries: entries, metadata: metadata, cues: cues, parts: parts,
                                                     anchor: anchor, impact: impact, include: include)
         let xml = try DJRekordboxXML.encode(name: name, tracks: tracks)
         let playlist = Data((paths.joined(separator: "\n") + "\n").utf8)
@@ -80,7 +80,7 @@ nonisolated enum DJTimedSetExport {
 
     /// The tracks of a set with their timing cues, for the package and the shared library.
     static func prepare(entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata], cues: [URL: [Cue]],
-                        anchor: URL?, impact: Double, include: Cues = .all) throws
+                        parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, include: Cues = .all) throws
         -> (tracks: [DJRekordboxXML.Track], playlist: [String], schedule: [String]) {
         guard !entries.isEmpty, impact.isFinite else { throw ExportError.invalidSet }
         let manager = FileManager.default
@@ -128,15 +128,44 @@ nonisolated enum DJTimedSetExport {
                 }
             }
 
+            var hot: [DJHotCue] = []
+            func pad(_ code: DJCueCode, _ time: Double, _ label: String? = nil) {
+                hot.append(.init(code: code, time: time, label: label))
+            }
+
+            let mine = parts[url] ?? parts[entry.url]
             // "?" means the "1" was not certain: count it by ear before trusting it.
-            add(entry.cueIn, entry.sureIn ? "IN" : "IN ?")
+            var enter = entry.sureIn ? "IN" : "IN ?"
+            if index > 0, let low = mine?.low, let before = parts[entries[index - 1].url.standardizedFileURL]?.low, let gap = lowGap(before, low) {
+                enter += " " + gap
+            }
+            add(entry.cueIn, enter)
+            pad(.enter, entry.cueIn, enter)
             if index + 1 < entries.count {
-                add(entry.cueOut ?? entries[index + 1].start - entry.start,
-                    "MIX" + (entry.bars.map { " \($0) bars" } ?? "") + (entry.sureOut ? "" : " ?"))
+                let time = entry.cueOut ?? entries[index + 1].start - entry.start
+                let label = "OUT" + (entry.bars.map { " \($0) bars" } ?? "") + (entry.sureOut ? "" : " ?")
+                add(time, label)
+                pad(.leave, time, label)
             }
             if isAnchor {
                 add(relativeImpact, "IMPACT")
                 add(relativeImpact - 10, "10s TO IMPACT")
+            }
+            if include == .all {
+                let found = (cues[entry.url] ?? cues[url] ?? []).filter { $0.isManual || $0.confidence > 0.5 }.sorted { $0.time < $1.time }
+                if let kick = mine?.kick, kick > entry.cueIn + 1 { add(kick, "KICK"); pad(.kick, kick) }
+                if let first = found.first(where: { $0.kind == .breakdown }) { pad(.breakdown, first.time) }
+                for (all, opens, closes) in [(mine?.voice ?? [], DJCueCode.voice, DJCueCode.voiceEnds), (mine?.solo ?? [], .solo, .soloEnds)] {
+                    // A stray word or an echo is not a passage, unless it is all there is.
+                    let long = all.filter { $0.to - $0.from >= 6 }, spans = long.isEmpty ? all : long
+                    guard let first = spans.first, let last = spans.last else { continue }
+                    pad(opens, first.from)
+                    pad(closes, last.to)
+                    for span in spans.prefix(2) + spans.dropFirst(2).suffix(1) {
+                        add(span.from, opens.name)
+                        add(span.to, closes.name)
+                    }
+                }
             }
             for cue in include == .all ? cues[entry.url] ?? cues[url] ?? [] : [] {
                 guard (0...1).contains(cue.confidence), cue.isManual || cue.confidence > 0.5,
@@ -151,7 +180,8 @@ nonisolated enum DJTimedSetExport {
             paths.append("#EXTINF:\(Int(duration.rounded())),\(caption)")
             paths.append(url.path)
             tracks.append(.init(url: url, title: title, artist: artist, duration: duration, cues: marks,
-                                bytes: try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize))
+                                bytes: try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                                key: info?.key.map { KeyNotation.current.text($0) }, hot: include == .none ? [] : hot))
             schedule.append([String(index + 1), csv(title), csv(artist), seconds(entry.start),
                              seconds(entry.start + duration), seconds(duration), seconds(entry.overlap),
                              isAnchor ? seconds(impact) : ""].joined(separator: ","))
@@ -159,19 +189,29 @@ nonisolated enum DJTimedSetExport {
         return (tracks, paths, schedule)
     }
 
+    /// Set to the same volume, this track's kick and bass are weaker or stronger than those before it. Under 1.5 dB nobody notices.
+    static func lowGap(_ before: Double, _ now: Double) -> String? {
+        let gap = now - before
+        guard gap.isFinite, abs(gap) >= 1.5 else { return nil }
+        return String(format: "low %+.0fdB", locale: Locale(identifier: "en_US_POSIX"), gap)
+    }
+
     /// rekordbox and the players hold ten memory cues per track. The timing and hand-made cues stay;
     /// the found sections that say least about the mix go first.
     static let cueLimit = 10
+    private static let extras: Set<String> = Set([DJCueCode.kick, .voice, .voiceEnds, .solo, .soloEnds].map(\.name))
     private static func fitting(_ marks: [Cue]) -> [Cue] {
         guard marks.count > cueLimit else { return marks }
         func rank(_ cue: Cue) -> Int {
+            // Written here, unlike the artist's own, which never give way.
+            if let label = cue.label, extras.contains(label) { return 1 }
             if cue.isManual { return 0 }
             switch cue.kind {
-            case .drop: return 1
-            case .breakdown: return 2
-            case .outro: return 3
-            case .build: return 4
-            case .intro, .cue: return 5
+            case .drop: return 2
+            case .breakdown: return 3
+            case .outro: return 4
+            case .build: return 5
+            case .intro, .cue: return 6
             }
         }
         return Array(marks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }

@@ -33,6 +33,7 @@ struct DJSetExportView: View {
                     "Select all its tracks (⌘A), right-click and choose Import To Collection. This brings the cues, and replaces the ones those tracks had.",
                     "Right-click the set and choose Import Playlist."
                 ])
+                if DJTimedSetExport.Cues.chosen != .none { legend }
                 Button("Choose which cues go") { TabStore.shared.openSettings(.rekordbox) }.buttonStyle(.link)
                 Divider()
                 HStack {
@@ -54,6 +55,23 @@ struct DJSetExportView: View {
         .padding(16).frame(width: 380, alignment: .leading)
         .solidPopover()
         .task { await export() }
+    }
+
+    /// The pads read the same on every track.
+    private var legend: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("On the hot cue pads").fontWeight(.semibold)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
+                ForEach(DJTimedSetExport.Cues.chosen == .all ? DJCueCode.allCases : [.enter, .leave], id: \.self) { code in
+                    HStack(spacing: 6) {
+                        Text(code.letter).font(.system(size: 11, weight: .bold)).foregroundColor(.black).frame(width: 18, height: 16)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(Color(red: Double(code.colour.red) / 255, green: Double(code.colour.green) / 255, blue: Double(code.colour.blue) / 255)))
+                        Text(code.meaning)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 
     private func option(_ title: LocalizedStringKey, _ steps: [LocalizedStringKey]) -> some View {
@@ -102,14 +120,15 @@ struct DJSetExportView: View {
             return Job(name: set.name, entries: schedule.entries, anchor: set.anchor, impact: schedule.landing ?? 0)
         }
         let cues = sources.mapValues(\.cues), include = DJTimedSetExport.Cues.chosen
+        let parts = DJTrackParts.saved(in: session.queue.cacheDirectory.deletingLastPathComponent())
         do {
             let saved = try await Task.detached(priority: .userInitiated) { () -> (URL, URL, Int, Int) in
                 let first = jobs[0]
-                let folder = try DJTimedSetExport.save(name: first.name, entries: first.entries, metadata: metadata, cues: cues,
+                let folder = try DJTimedSetExport.save(name: first.name, entries: first.entries, metadata: metadata, cues: cues, parts: parts,
                                                        anchor: first.anchor, impact: first.impact, musicRoot: music, include: include)
                 let playlists = try jobs.enumerated().compactMap { index, job -> DJRekordboxXML.Playlist? in
                     do {
-                        let tracks = try DJTimedSetExport.prepare(entries: job.entries, metadata: metadata, cues: cues,
+                        let tracks = try DJTimedSetExport.prepare(entries: job.entries, metadata: metadata, cues: cues, parts: parts,
                                                                   anchor: job.anchor, impact: job.impact, include: include).tracks
                         return .init(name: job.name, tracks: tracks)
                     } catch where index > 0 { return nil }   // an older set with a moved file must not block this one

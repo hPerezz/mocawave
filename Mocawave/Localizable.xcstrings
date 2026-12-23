@@ -821,6 +821,16 @@
         }
       }
     },
+    "Bring in the next": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entra a próxima"
+          }
+        }
+      }
+    },
     "Bring in your music and your taste, so Moca can suggest tracks you do not have yet.": {
       "localizations": {
         "pt-BR": {
@@ -1681,6 +1691,16 @@
         }
       }
     },
+    "First break": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primeiro break"
+          }
+        }
+      }
+    },
     "Fit track": {
       "localizations": {
         "pt-BR": {
@@ -2047,6 +2067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notação do tom"
+          }
+        }
+      }
+    },
+    "Kick starts": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entra o bumbo"
           }
         }
       }
@@ -2987,6 +3017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neste Mac"
+          }
+        }
+      }
+    },
+    "On the hot cue pads": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nos botões de hot cue"
           }
         }
       }
@@ -4091,6 +4131,26 @@
         }
       }
     },
+    "Solo is over": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acabou o solo"
+          }
+        }
+      }
+    },
+    "Solo starts": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entra o solo"
+          }
+        }
+      }
+    },
     "Some items could not be saved for the next session.": {
       "localizations": {
         "pt-BR": {
@@ -4187,6 +4247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Comece um set com esta faixa"
+          }
+        }
+      }
+    },
+    "Start here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece aqui"
           }
         }
       }
@@ -4777,6 +4847,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "View › Layout: ligue rekordbox xml."
+          }
+        }
+      }
+    },
+    "Vocal is over": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acabou a voz"
+          }
+        }
+      }
+    },
+    "Vocal starts": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entra a voz"
           }
         }
       }

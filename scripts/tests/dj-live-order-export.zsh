@@ -100,6 +100,6 @@ swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation Ma
     "$temp/Dependencies.swift" "$repo/Mocawave/Cues.swift" \
     "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" \
     "$repo/Mocawave/DJSetSchedule.swift" "$repo/Mocawave/DJTrackName.swift" "$repo/Mocawave/DJLiveSet.swift" "$repo/Mocawave/DJTimedSet.swift" \
-    "$repo/Mocawave/DJTimedSetExport.swift" "$repo/Mocawave/DJRekordboxXML.swift" \
+    "$repo/Mocawave/DJTimedSetExport.swift" "$repo/Mocawave/DJCueCode.swift" "$repo/Mocawave/DJRekordboxXML.swift" \
     "$repo/Mocawave/DJPlaylistFile.swift" "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"

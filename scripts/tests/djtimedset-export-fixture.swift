@@ -7,6 +7,7 @@ nonisolated struct DJTrackMetadata {
     let title: String?
     let artist: String?
     let duration: Double?
+    var key: String? = nil
 }
 nonisolated enum CueKind { case intro, build, drop, breakdown, outro, cue }
 nonisolated struct Cue {
@@ -39,12 +40,12 @@ struct Fixture {
         let playlist = try DJPlaylistFile.read(folder.appendingPathComponent("-Test.m3u8"), allowed: [first, second])
         precondition(playlist == [first, second])
         let xml = try String(contentsOf: folder.appendingPathComponent("Rekordbox.xml"), encoding: .utf8)
-        precondition(xml.contains("Name=\"MIX\" Type=\"0\" Start=\"80.000\""))
+        precondition(xml.contains("Name=\"OUT\" Type=\"0\" Start=\"80.000\""))
         precondition(xml.contains("Name=\"IMPACT\" Type=\"0\" Start=\"30.000\""))
         precondition(xml.contains("Name=\"10s TO IMPACT\" Type=\"0\" Start=\"20.000\""))
         precondition(xml.contains("Name=\"Build\""))
         precondition(!xml.contains("Name=\"Drop\""))
-        precondition(xml.components(separatedBy: "Name=\"IN\"").count == 3)
+        precondition(xml.components(separatedBy: "Name=\"IN\"").count == 5)
         let csv = try String(contentsOf: folder.appendingPathComponent("Schedule.csv"), encoding: .utf8)
         precondition(csv.contains("\"One, \"\"Two\"\"\""))
         // Ten memory cues at most: timing and hand-made ones stay, then drops before builds.
@@ -53,15 +54,33 @@ struct Fixture {
                          + [Cue(kind: .cue, time: 50, confidence: 1, isManual: true, label: "Mine")]]
         let kept = try DJTimedSetExport.prepare(entries: entries, metadata: metadata, cues: many, anchor: nil, impact: 0).tracks[0].cues
         precondition(kept.count == 10 && kept.filter { $0.kind == .drop }.count == 4 && kept.filter { $0.kind == .build }.count == 3)
-        precondition(Set(kept.compactMap(\.label)) == ["IN", "MIX", "Mine"])
+        precondition(Set(kept.compactMap(\.label)) == ["IN", "OUT", "Mine"])
         let beat = [DJTimedSet.Entry(url: first, start: 0, duration: 100, overlap: 20, cueOut: 81.5),
                     .init(url: second, start: 80, duration: 60, overlap: 0, cueIn: 1.5)]
         let onBeat = try DJTimedSetExport.prepare(entries: beat, metadata: metadata, cues: [:], anchor: nil, impact: 0).tracks
-        precondition(onBeat[0].cues.first { $0.label == "MIX" }?.time == 81.5 && onBeat[1].cues.first { $0.label == "IN" }?.time == 1.5)
+        precondition(onBeat[0].cues.first { $0.label == "OUT" }?.time == 81.5 && onBeat[1].cues.first { $0.label == "IN" }?.time == 1.5)
         let doubtful = [DJTimedSet.Entry(url: first, start: 0, duration: 100, overlap: 20, cueOut: 81.5, bars: 16, sureOut: false),
                         .init(url: second, start: 80, duration: 60, overlap: 0, cueIn: 1.5, sureIn: false)]
         let named = try DJTimedSetExport.prepare(entries: doubtful, metadata: metadata, cues: [:], anchor: nil, impact: 0).tracks.flatMap(\.cues).compactMap(\.label)
-        precondition(named == ["IN", "MIX 16 bars ?", "IN ?"])
+        precondition(named == ["IN", "OUT 16 bars ?", "IN ?"])
+        // The pads: one letter and colour per moment, the same on every track.
+        let parts = [first: DJTrackParts(voice: [.init(from: 10, to: 20), .init(from: 70, to: 85), .init(from: 90, to: 93)], kick: 5, low: 3),
+                     second: DJTrackParts(solo: [.init(from: 30, to: 50)], low: 1)]
+        let keyed = [first: DJTrackMetadata(title: "One", artist: nil, duration: 100, key: "6A")]
+        let padded = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: [:], parts: parts, anchor: nil, impact: 0).tracks
+        precondition(padded[0].hot.map(\.code) == [.enter, .leave, .kick, .voice, .voiceEnds] && padded[0].hot.map(\.time) == [0, 80, 5, 10, 85])
+        precondition(padded[0].cues.filter { $0.label == "VOX OUT" }.map(\.time).sorted() == [20, 85])
+        precondition(padded[1].hot.first?.label == "IN low -2dB" && padded[1].hot.map(\.code.letter) == ["A", "E", "F"])
+        let pads = String(decoding: try DJRekordboxXML.encode(name: "Pads", tracks: padded), as: UTF8.self)
+        precondition(pads.contains("Tonality=\"6A\"") && pads.contains("Name=\"IN\" Type=\"0\" Start=\"0.000\" Num=\"0\" Red=\"40\""))
+        precondition(pads.contains("Name=\"OUT\" Type=\"0\" Start=\"80.000\" Num=\"7\" Red=\"230\""))
+        // Ten at most, and the artist's own are the last to go.
+        let own = [first: (1...8).map { Cue(kind: .cue, time: 60 + Double($0), confidence: 1, isManual: true, label: "Mine \($0)") }]
+        let crowded = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: own, parts: parts, anchor: nil, impact: 0).tracks[0].cues
+        precondition(crowded.count == 10 && crowded.filter { $0.label?.hasPrefix("Mine") == true }.count == 8)
+        let bare = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: [:], parts: parts, anchor: nil, impact: 0, include: .mix).tracks[0]
+        precondition(bare.hot.map(\.code) == [.enter, .leave] && bare.cues.count == 2)
+        precondition(DJTimedSetExport.lowGap(2.8, 0.8) == "low -2dB" && DJTimedSetExport.lowGap(1, 2) == nil)
         let secondFolder = try DJTimedSetExport.save(name: "../Test", entries: entries, metadata: metadata,
                                                       cues: cues, anchor: second, impact: 110, musicRoot: root)
         precondition(folder != secondFolder)

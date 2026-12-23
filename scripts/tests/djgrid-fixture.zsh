@@ -88,5 +88,5 @@ import AVFoundation
     }
 }
 SWIFT
-swiftc -O -swift-version 5 "$temp/Fixture.swift" "$repo"/Mocawave/{GridRefiner,CueDetector,StructureDecoder,Cues,Camelot,MocaTheme,DJRekordboxXML}.swift -o "$temp/fixture" 2>&1 | grep -E "error" || true
+swiftc -O -swift-version 5 "$temp/Fixture.swift" "$repo"/Mocawave/{GridRefiner,CueDetector,StructureDecoder,Cues,Camelot,MocaTheme,DJCueCode,DJRekordboxXML}.swift -o "$temp/fixture" 2>&1 | grep -E "error" || true
 "$temp/fixture" "$temp"

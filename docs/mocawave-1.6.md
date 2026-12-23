@@ -101,7 +101,24 @@ Em cada set:
 **Atenção:** o passo 3 troca os cues que essas faixas já tinham no rekordbox. Para levar só a ordem, pule o passo 3 ou
 escolha não levar cues em **Ajustes › rekordbox**. Teste antes com um set pequeno.
 
-O ponto de saída vai com o nome **MIX 16 bars**, e o de entrada, **IN**. Um **?** no fim avisa que o "1" não é certo.
+Nos players, cada letra quer dizer sempre a mesma coisa. Se a faixa não tem aquele momento, o botão fica vazio:
+
+| Botão | Cor | Nome | O que é |
+|---|---|---|---|
+| A | verde | IN | Comece aqui |
+| B | amarelo | KICK | Entra o bumbo, quando a faixa começa sem ele |
+| C | rosa | VOX IN | Entra a voz |
+| D | roxo | VOX OUT | Acabou a voz |
+| E | azul-claro | SOLO IN | Entra o solo (sax, guitarra) |
+| F | azul | SOLO OUT | Acabou o solo |
+| G | laranja | BREAK | Primeiro break |
+| H | vermelho | OUT | Entra a próxima |
+
+**IN low -2dB** avisa que, com o volume igualado, o bumbo e o baixo dessa faixa são 2 dB mais fracos que os da anterior.
+KICK, VOX, SOLO e o aviso de grave só aparecem nas faixas já medidas com `scripts/parts.py`, que por enquanto roda à parte.
+O tom também vai no arquivo.
+
+O ponto de saída vai com o nome **OUT 16 bars**, e o de entrada, **IN**. Um **?** no fim avisa que o "1" não é certo.
 
 ## 6. Ajustes
 

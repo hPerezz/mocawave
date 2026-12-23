@@ -9,6 +9,9 @@ nonisolated enum DJRekordboxXML {
         let duration: Double?
         let cues: [Cue]
         var bytes: Int? = nil
+        /// As the artist reads keys. A WAV often has nowhere to keep one, and the players then show none.
+        var key: String? = nil
+        var hot: [DJHotCue] = []
     }
 
     struct Playlist {
@@ -69,7 +72,8 @@ nonisolated enum DJRekordboxXML {
                 var attributes = "TrackID=\"\(identifier)\" Name=\"\(title)\" Artist=\"\(artist)\" Location=\"\(try attribute(location))\""
                 if let kind = fileKind(track.url) { attributes += " Kind=\"\(kind)\"" }
                 if let bytes = track.bytes, bytes > 0 { attributes += " Size=\"\(bytes)\"" }
-                var marks: [String] = []
+                if let key = track.key, !key.isEmpty { attributes += " Tonality=\"\(try attribute(key))\"" }
+                var marks: [String] = [], pads: [String] = []
                 if let duration = track.duration, duration.isFinite, duration > 0 {
                     attributes += " TotalTime=\"\(String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), duration.rounded(.down)))\""
 
@@ -91,13 +95,22 @@ nonisolated enum DJRekordboxXML {
                         marks.append("    <POSITION_MARK Name=\"\(try attribute(label))\" Type=\"0\" Start=\"\(seconds)\" Num=\"-1\"/>")
                     }
                 }
+                // The same moments on the pads, each with its own letter and colour.
+                if let duration = track.duration, duration.isFinite, duration > 0 {
+                    let clock = DJRekordboxClock.offset(track.url)
+                    for cue in track.hot where cue.time.isFinite && cue.time >= 0 && cue.time < duration {
+                        let seconds = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), ((cue.time + clock) * 1000).rounded(.down) / 1000)
+                        let colour = cue.code.colour
+                        pads.append("    <POSITION_MARK Name=\"\(try attribute(cue.label ?? cue.code.name))\" Type=\"0\" Start=\"\(seconds)\" Num=\"\(cue.code.rawValue)\" Red=\"\(colour.red)\" Green=\"\(colour.green)\" Blue=\"\(colour.blue)\"/>")
+                    }
+                }
                 markCount += marks.count
                 skippedCues += track.cues.count - marks.count
                 if marks.isEmpty {
                     withoutCues.append(track.url.standardizedFileURL)
                 }
                 collection.append("  <TRACK \(attributes)>")
-                collection.append(contentsOf: marks)
+                collection.append(contentsOf: marks + pads)
                 collection.append("  </TRACK>")
             }
             entryCount += references.count

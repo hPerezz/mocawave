@@ -83,6 +83,6 @@ SWIFT
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
     -target "$(uname -m)-apple-macosx12.0" \
     "$temp/Dependencies.swift" "$repo/Mocawave/Cues.swift" "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" \
-    "$repo/Mocawave/DJRekordboxXML.swift" "$repo/Mocawave/DJRekordboxPlan.swift" \
+    "$repo/Mocawave/DJCueCode.swift" "$repo/Mocawave/DJRekordboxXML.swift" "$repo/Mocawave/DJRekordboxPlan.swift" \
     "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture"
