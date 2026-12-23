@@ -34,6 +34,15 @@ final class DJBrowserSession: ObservableObject {
     @Published var holdsPlayer = false
     /// The set whose chat covers the window.
     @Published var openChat: UUID?
+    /// The track the artist came back from the player with, while a set may want it.
+    @Published private(set) var offer: URL?
+    private var dismissedOffer: URL?
+    /// A track the set list should bring into view.
+    @Published var reveal: URL?
+
+    func offer(_ url: URL?) { offer = url == dismissedOffer ? nil : url }
+    func dismissOffer() { dismissedOffer = offer; offer = nil }
+
     /// What was on screen when each new set was made, to start from it instead.
     var briefTracks: [UUID: [URL]] = [:]
     /// Moments folded in the set list, kept while the app is open.
@@ -81,6 +90,14 @@ final class DJBrowserSession: ObservableObject {
         try fileStore.remember(original)
         let inserted = importedURLs.insert(url).inserted
         return inserted && !collectionURLs.contains(url)
+    }
+
+    /// A song opened from the Finder stays in the library once a set uses it.
+    func keep(_ original: URL) {
+        let url = original.standardizedFileURL
+        guard !importedURLs.contains(url), !folders.values.contains(where: { $0.contains(url) }) else { return }
+        _ = try? importFile(original)
+        finishFileBatch()
     }
 
     func finishFileBatch() {
@@ -486,6 +503,9 @@ struct DJBrowserView: View {
                     session.signals.request(near) { session.queue.results[$0]?.bpm }
                 }
                 Divider()
+                if let url = session.offer, url == store.selected.viewModel.loadedURL?.standardizedFileURL {
+                    DJSetOffer(session: session, library: liveSets, vm: store.selected.viewModel, current: liveSetID, newSet: startSet).id(url)
+                }
                 if let id = liveSetID {
                     DJLiveSetView(session: session, store: store, library: liveSets, signals: session.signals, id: id,
                                   play: { url, seconds in searchFocused = false; playTrack(url, at: seconds) },
@@ -528,6 +548,7 @@ struct DJBrowserView: View {
             }
             addFolders(session.restoreFolders(), remember: false)
             session.updateOpenTracks(openTracks)
+            session.offer(store.selected.viewModel.loadedURL?.standardizedFileURL)
             takeIncoming()
             session.signals.checkEars()
             session.tagLibrary()
@@ -732,11 +753,24 @@ struct DJBrowserView: View {
         }
     }
 
-    private func newSet(from tracks: [URL]) {
+    private var freeName: String {
         let taken = Set(liveSets.sets.map(\.name))
         let base = "New set"
-        let name = ([base] + (2...99).map { "\(base) \($0)" }).first { !taken.contains($0) } ?? base
-        let set = DJLiveSet.make(name: name, tracks: [], durations: [:])
+        return ([base] + (2...99).map { "\(base) \($0)" }).first { !taken.contains($0) } ?? base
+    }
+
+    /// A set that opens with one track, without a conversation first.
+    private func startSet(with track: URL) {
+        store.selected.viewModel.loadedURL.map(session.keep)
+        let set = DJLiveSet.make(name: freeName, tracks: [track], durations: session.queue.results.compactMapValues(\.duration))
+        guard (try? liveSets.save(set)) != nil else { return }
+        session.query = ""
+        session.source = .liveSet(set.id)
+        session.selection = track
+    }
+
+    private func newSet(from tracks: [URL]) {
+        let set = DJLiveSet.make(name: freeName, tracks: [], durations: [:])
         guard (try? liveSets.save(set)) != nil else { return }
         searchFocused = false
         session.query = ""

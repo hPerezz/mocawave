@@ -93,6 +93,8 @@ struct DJLiveSetView: View {
                                      },
                                      play: { url, seconds in session.selection = url; play(url, seconds) }, seek: seek,
                                      accessory: AnyView(exportButton(set, schedule: schedule)))
+                            .onAppear { reveal(in: set, proxy) }
+                            .onChange(of: session.reveal) { _ in reveal(in: self.set ?? set, proxy) }
                     }
                 }
             }
@@ -116,6 +118,16 @@ struct DJLiveSetView: View {
         } else {
             Text("This set is no longer here.").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// Brings a track that was just added into view, unfolding its moment.
+    private func reveal(in set: DJLiveSet, _ proxy: ScrollViewProxy) {
+        guard let url = session.reveal, let moment = set.moments?.first(where: { $0.tracks.contains(url) }) else { return }
+        session.foldedMoments.remove(moment.id)
+        DispatchQueue.main.async {
+            session.reveal = nil
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(url, anchor: .center) }
         }
     }
 
@@ -669,7 +681,7 @@ struct DJLiveSetView: View {
     }
 }
 
-private extension DJDropFit {
+extension DJDropFit {
     /// A shape for each light, so it reads without colour.
     var icon: String {
         switch light {

@@ -351,12 +351,32 @@
         }
       }
     },
+    "Add to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar em %@"
+          }
+        }
+      }
+    },
     "Add to Set": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Incluir no set"
+          }
+        }
+      }
+    },
+    "Add to This Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar neste set"
           }
         }
       }
@@ -387,6 +407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Incluiu %@ em %@"
+          }
+        }
+      }
+    },
+    "Added to %@, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrou em %@, %@"
           }
         }
       }
@@ -657,6 +687,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "As que mais combinam primeiro"
+          }
+        }
+      }
+    },
+    "Best place: %@, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melhor lugar: %@, %@"
           }
         }
       }
@@ -2351,6 +2391,16 @@
         }
       }
     },
+    "New Set with This Track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo set com esta faixa"
+          }
+        }
+      }
+    },
     "New Tab": {
       "localizations": {
         "pt-BR": {
@@ -2801,6 +2851,26 @@
         }
       }
     },
+    "Other Place or Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro lugar ou set"
+          }
+        }
+      }
+    },
+    "Other sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outros sets"
+          }
+        }
+      }
+    },
     "Paste your key": {
       "localizations": {
         "pt-BR": {
@@ -3011,6 +3081,16 @@
         }
       }
     },
+    "Puts the track there. You can undo it and drag it anywhere.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloca a faixa ali. Dá para desfazer e arrastar para onde quiser."
+          }
+        }
+      }
+    },
     "RGB waveform": {
       "localizations": {
         "pt-BR": {
@@ -3047,6 +3127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lendo as faixas deste set…"
+          }
+        }
+      }
+    },
+    "Reading this track to find its best place…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo a faixa para achar o melhor lugar…"
           }
         }
       }
@@ -3667,6 +3757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Espectrograma"
+          }
+        }
+      }
+    },
+    "Start a set with this track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece um set com esta faixa"
           }
         }
       }
@@ -4361,6 +4461,36 @@
         }
       }
     },
+    "after %@, closing the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depois de %@, fechando o set"
+          }
+        }
+      }
+    },
+    "before %@, opening the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "antes de %@, abrindo o set"
+          }
+        }
+      }
+    },
+    "between %@ and %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entre %@ e %@"
+          }
+        }
+      }
+    },
     "brighter": {
       "localizations": {
         "pt-BR": {
@@ -4417,6 +4547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "O ffmpeg não conseguiu preparar o áudio."
+          }
+        }
+      }
+    },
+    "first track of the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "primeira faixa do set"
           }
         }
       }
