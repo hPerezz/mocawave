@@ -15,6 +15,8 @@ them: a request streams events to the app, and the app posts each tool's result 
                             "traits", "about", "vocals", "genres", "moods", "moments", "sounds"}], "unheard": [ids],
                             "sounds": {id: measurements}}
     POST /measure           {"tracks": [{"id", "path"}]} -> {"sounds": {id: measurements}}, made here and sent to nobody
+    POST /rekordbox         {} -> {"playlists": [{"id", "parent", "name", "folder", "smart", "tracks": [ids]}], "tracks": {id:
+                            {"path", "title", "artist", "seconds", "bpm", "key", "exists"}}}, read from a copy and sent to nobody
     POST /mcp/<secret>      Claude's side of the same tools (MCP over HTTP)
 
 Sent to Claude: the artist's words and, for the tracks it looks at, title, artist, tags, tempo, key, energy,
@@ -40,6 +42,7 @@ def find_ears():
 
 
 EARS = find_ears()
+READER = Path(os.environ.get("MOCA_REKORDBOX_READER") or Path.home() / "Library/Application Support/Mocawave rekordbox")
 LABELS = "http://127.0.0.1:47321/track/info?path="
 ENV_FILE = Path(os.environ.get("MOCA_ENV_FILE") or Path(__file__).resolve().parents[1] / ".env")
 ASTRA = os.environ.get("MOCA_ASTRA_MODEL", "gpt-6.3-astra")
@@ -522,6 +525,31 @@ def listen(body):
             "sounds": sounds(paths, heard)}
 
 
+reading = threading.Lock()
+
+
+def rekordbox(_):
+    """The playlists of the rekordbox on this Mac. rekordbox.py reads a copy, so rekordbox may stay open."""
+    python = READER / ".venv/bin/python"
+    if not python.exists():
+        raise Failure("no_reader", "To read rekordbox, run zsh scripts/setup-rekordbox.zsh in Terminal, once.")
+    with reading:
+        try:
+            done = subprocess.run([str(python), "-B", str(Path(__file__).with_name("rekordbox.py"))], text=True, timeout=60,
+                                  env=environment(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except subprocess.TimeoutExpired:
+            raise Failure("timeout", "rekordbox took too long to read. Try again.")
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        # Only the kind of error: the rest could name the artist's files.
+        print("rekordbox: " + (done.stderr.strip().splitlines() or ["no answer"])[-1].split(":")[0], file=sys.stderr, flush=True)
+        raise Failure("unreadable", "Mocawave could not read this version of rekordbox.")
+    if found.get("error"):
+        raise Failure("no_rekordbox", "There is no rekordbox 6 or 7 library on this Mac.")
+    return found
+
+
 class Turn:
     """One answer: events for the app on one side, tool calls from Claude on the other."""
     live = {}      # secret -> Turn
@@ -622,10 +650,10 @@ class Handler(BaseHTTPRequestHandler):
             route, _, key = self.path[1:].partition("/")
             if route == "chat" and not key:
                 self.chat(body)
-            elif route in ("tags", "folders", "listen", "measure", "settings") and not key:
+            elif route in ("tags", "folders", "listen", "measure", "settings", "rekordbox") and not key:
                 started = time.monotonic()
                 try:
-                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "settings": settings}[route](body))
+                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "settings": settings, "rekordbox": rekordbox}[route](body))
                 except Failure as failure:
                     self.reply(502, {"error": failure.code, "message": str(failure)})
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)

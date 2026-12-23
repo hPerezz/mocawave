@@ -24,6 +24,7 @@ O que é opcional, e o que cada coisa libera:
 |---|---|---|
 | Claude Code | Conversar com a Moca | Instale em claude.com/claude-code, rode `claude` e entre na sua conta |
 | Chave da OpenAI + ffmpeg | Descrição, gêneros, voz e clima de cada faixa, ouvidos por IA | `brew install ffmpeg` e o passo 3 |
+| Leitor do rekordbox | Ver as playlists do rekordbox na lateral | `brew install uv`; o script instala o leitor na próxima vez (cerca de 45 MB) |
 | Modelos de escuta locais | Níveis de groove, voz e clima, sem chave | `brew install uv`, depois `zsh scripts/setup-ears.zsh` (macOS 15+; os modelos não permitem uso comercial) |
 
 Sem nada disso continuam funcionando: BPM, tom, energia, seções, qualidade do arquivo, montar o set à mão e exportar.
@@ -35,6 +36,21 @@ Arraste arquivos, pastas ou playlists (`.m3u8`) para **Solte faixas, pastas ou p
 Aceita MP3, WAV, AAC, M4A, FLAC e AIFF. A análise começa sozinha e aparece em **Fila de análise**.
 
 Os seus arquivos não são alterados. Notas e sets ficam no app.
+
+### Playlists do rekordbox
+
+Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para o rekordbox 6 e 7, que pode ficar aberto, e a
+janela do Terminal precisa estar rodando.
+
+- A seção recolhe inteira, e cada pasta também. O botão ↻ lê de novo.
+- O Mocawave só lê uma cópia. Nada muda no rekordbox.
+- **Criar set** faz um set novo com as faixas da playlist, na mesma ordem.
+- **12/50** quer dizer que 12 das 50 faixas podem tocar agora. As outras aparecem apagadas, com o motivo: disco
+  desconectado, arquivo que não existe mais ou pasta ainda não adicionada. Para esta última, use **Adicionar pasta…**.
+- Os cues do rekordbox não vêm junto.
+
+O leitor é o pyrekordbox, um projeto aberto que não é da AlphaTheta. Uma versão nova do rekordbox pode fazer ele parar de
+funcionar; o resto do app continua.
 
 ## 3. Colocar a chave da OpenAI
 

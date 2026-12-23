@@ -82,6 +82,16 @@ nonisolated struct DJLiveSet: Codable, Identifiable, Equatable, Sendable {
         return set
     }
 
+    /// A set that keeps the order and the length of a playlist, under its name or the next free one.
+    static func following(_ playlist: String, tracks: [URL], durations: [URL: Double], taken: Set<String> = []) -> DJLiveSet {
+        let plain = playlist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = plain.isEmpty ? "New set" : plain
+        let name = ([base] + (2...99).map { "\(base) \($0)" }).first { !taken.contains($0) } ?? base
+        // Neighbours share about 25 seconds.
+        let played = tracks.reduce(0) { $0 + (durations[$1.standardizedFileURL] ?? DJSetSchedule.assumedDuration) } - Double(max(0, tracks.count - 1)) * 25
+        return make(name: name, tracks: tracks, durations: durations, minutes: min(480, max(15, Int((played / 60).rounded(.up)))))
+    }
+
     /// Opens a draft saved as three plain orders: the chosen order becomes moments, in the same
     /// sequence, and tracks used only by the other orders wait on the bench.
     mutating func adoptMoments(durations: [URL: Double]) {

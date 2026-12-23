@@ -71,6 +71,16 @@
         }
       }
     },
+    "%@: %lld of %lld tracks can be played now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$lld de %3$lld faixas podem tocar agora"
+          }
+        }
+      }
+    },
     "%lld cues · %lld omitted cues": {
       "localizations": {
         "pt-BR": {
@@ -211,6 +221,16 @@
         }
       }
     },
+    "A new set with these tracks, in this order. The playlist in rekordbox stays as it is.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um set novo com estas faixas, nesta ordem. A playlist do rekordbox fica como está."
+          }
+        }
+      }
+    },
     "API Key": {
       "localizations": {
         "pt-BR": {
@@ -317,6 +337,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Incluir músicas ou pastas…"
+          }
+        }
+      }
+    },
+    "Add Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar pasta…"
           }
         }
       }
@@ -1321,6 +1351,26 @@
         }
       }
     },
+    "Disk %@ is not connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O disco %@ não está conectado"
+          }
+        }
+      }
+    },
+    "Disk not connected (%@): %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco desconectado (%1$@): %2$lld"
+          }
+        }
+      }
+    },
     "Dismiss": {
       "localizations": {
         "pt-BR": {
@@ -1541,6 +1591,16 @@
         }
       }
     },
+    "File not found": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo não encontrado"
+          }
+        }
+      }
+    },
     "Fills %@ with comfortable mixes": {
       "localizations": {
         "pt-BR": {
@@ -1637,6 +1697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recolher este momento"
+          }
+        }
+      }
+    },
+    "Folder not added yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasta ainda não adicionada"
           }
         }
       }
@@ -1871,6 +1941,16 @@
         }
       }
     },
+    "In folders Mocawave cannot open yet: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em pastas que o Mocawave ainda não pode abrir: %lld"
+          }
+        }
+      }
+    },
     "In the rekordbox sidebar open rekordbox xml, refresh it, and click your set under Playlists › Mocawave.": {
       "localizations": {
         "pt-BR": {
@@ -1977,6 +2057,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Próximas faixas a até 4% de BPM, com tom igual, vizinho ou relativo. A energia do áudio desempata."
+          }
+        }
+      }
+    },
+    "Left out of the set, files out of reach: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora do set, sem acesso ao arquivo: %lld"
           }
         }
       }
@@ -2211,12 +2301,32 @@
         }
       }
     },
+    "Make Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar set"
+          }
+        }
+      }
+    },
     "Make This the Anchor": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Fazer desta a âncora"
+          }
+        }
+      }
+    },
+    "Make a Set in This Order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar set nesta ordem"
           }
         }
       }
@@ -2407,6 +2517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "A Moca usa o Claude: ele lê a sua mensagem e a lista de faixas (título, artista, tags, BPM, tom, energia, duração), nunca o áudio.%@"
+          }
+        }
+      }
+    },
+    "Mocawave could not read this version of rekordbox.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mocawave não conseguiu ler esta versão do rekordbox."
           }
         }
       }
@@ -2711,6 +2831,16 @@
         }
       }
     },
+    "No playlists with tracks in rekordbox.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma playlist com faixas no rekordbox."
+          }
+        }
+      }
+    },
     "No track matches “%@”.": {
       "localizations": {
         "pt-BR": {
@@ -2757,6 +2887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nenhuma, opcional"
+          }
+        }
+      }
+    },
+    "Not found on this Mac: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontradas neste Mac: %lld"
           }
         }
       }
@@ -3111,6 +3251,16 @@
         }
       }
     },
+    "Plan a Set with Moca…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planejar um set com a Moca…"
+          }
+        }
+      }
+    },
     "Plan, back to your library and sets": {
       "localizations": {
         "pt-BR": {
@@ -3287,6 +3437,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Onda RGB"
+          }
+        }
+      }
+    },
+    "Read the playlists from rekordbox again. Your rekordbox library is never changed.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê de novo as playlists do rekordbox. A sua biblioteca do rekordbox nunca é alterada."
           }
         }
       }
@@ -3621,6 +3781,16 @@
         }
       }
     },
+    "See your rekordbox playlists here. Mocawave only reads a copy.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja aqui as suas playlists do rekordbox. O Mocawave só lê uma cópia."
+          }
+        }
+      }
+    },
     "Select a track in this playlist first.": {
       "localizations": {
         "pt-BR": {
@@ -3787,6 +3957,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ver lugar"
+          }
+        }
+      }
+    },
+    "Show Playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar playlists"
           }
         }
       }
@@ -4281,6 +4461,16 @@
         }
       }
     },
+    "There is no rekordbox 6 or 7 library on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há biblioteca do rekordbox 6 ou 7 neste Mac."
+          }
+        }
+      }
+    },
     "Thinking": {
       "localizations": {
         "pt-BR": {
@@ -4327,6 +4517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Para ouvir as suas faixas, a Moca precisa de uma chave da OpenAI, nos Ajustes, ou dos modelos locais: zsh scripts/setup-ears.zsh"
+          }
+        }
+      }
+    },
+    "To read rekordbox, run zsh scripts/setup-rekordbox.zsh in Terminal, once.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ler o rekordbox, rode uma vez zsh scripts/setup-rekordbox.zsh no Terminal."
           }
         }
       }
@@ -4457,6 +4657,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Até %lld faixas novas"
+          }
+        }
+      }
+    },
+    "Update from rekordbox": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar do rekordbox"
           }
         }
       }
@@ -4857,6 +5067,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "dê play aos %llds"
+          }
+        }
+      }
+    },
+    "rekordbox took too long to read. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A leitura do rekordbox demorou demais. Tente de novo."
           }
         }
       }

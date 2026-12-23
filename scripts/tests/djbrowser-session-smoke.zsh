@@ -36,6 +36,10 @@ trap 'rm -rf -- "$scratch"' EXIT
 }
 @MainActor final class DJSetChat: ObservableObject {}
 struct DJPlacePreview {}
+enum DJSetAgent {
+    struct Problem: Error { let code, message: String }
+    static func rekordbox() async throws -> DJRekordboxBook { throw Problem(code: "offline", message: "") }
+}
 
 @MainActor enum FixtureStorage {
     static let suite = "DJBrowserSessionSmoke." + UUID().uuidString
@@ -197,5 +201,5 @@ SWIFT
 swiftc -module-cache-path "$scratch/module-cache" -swift-version 6 "$repo/Mocawave/DJFolderStore.swift" \
     "$repo/Mocawave/DJPlaylistOrder.swift" "$repo/Mocawave/DJPlaylistFile.swift" \
     "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJWaveformQueue.swift" \
-    "$repo/Mocawave/DJWaveformReader.swift" "$repo/Mocawave/DJGroove.swift" "$repo/Mocawave/DJCopies.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
+    "$repo/Mocawave/DJWaveformReader.swift" "$repo/Mocawave/DJGroove.swift" "$repo/Mocawave/DJCopies.swift" "$repo/Mocawave/DJRekordboxLibrary.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
 "$scratch/session-smoke" "$scratch" "$@"

@@ -13,6 +13,7 @@ final class DJBrowserSession: ObservableObject {
         case liveSet(UUID)
         case smart(UUID)
         case tag(String)
+        case rekordbox(String)
     }
 
     let folderStore = DJFolderStore()
@@ -30,6 +31,7 @@ final class DJBrowserSession: ObservableObject {
     let grooves = DJGrooveQueue()
     let signals = DJSignalQueue()
     let chat = DJSetChat()
+    private(set) lazy var rekordbox = DJRekordboxLibrary(directory: queue.cacheDirectory.deletingLastPathComponent())
     /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
     @Published var holdsPlayer = false
     /// The set whose chat covers the window.
@@ -53,6 +55,7 @@ final class DJBrowserSession: ObservableObject {
     @Published var foldedMoments: Set<UUID> = []
     private var queueObservation: AnyCancellable?
     private var signalObservation: AnyCancellable?
+    private var rekordboxObservation: AnyCancellable?
     private var restored = false
     @Published var bookmarkError = false
 
@@ -61,6 +64,9 @@ final class DJBrowserSession: ObservableObject {
             self?.objectWillChange.send()
         }
         signalObservation = signals.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        rekordboxObservation = rekordbox.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
     }
@@ -135,7 +141,7 @@ final class DJBrowserSession: ObservableObject {
                 if !(folders[selected] ?? []).contains(selection) { self.selection = nil }
             case .all:
                 if !allTracks.contains(selection) { self.selection = nil }
-            case .opened, .pending, .liveSet, .smart, .tag: break
+            case .opened, .pending, .liveSet, .smart, .tag, .rekordbox: break
             }
         }
     }
@@ -216,6 +222,45 @@ final class DJBrowserSession: ObservableObject {
     func tracks(at paths: [String]) -> [URL] {
         var seen = Set<URL>()
         return paths.compactMap { songs[$0] }.filter { seen.insert($0).inserted }
+    }
+
+    /// One line of a rekordbox playlist: a track to play, or one whose file is out of reach.
+    enum RekordboxLine: Identifiable {
+        case track(URL)
+        case missing(String, DJRekordboxBook.Track, DJRekordboxReach)
+        var id: AnyHashable {
+            switch self {
+            case .track(let url): return url
+            case .missing(let song, _, _): return song
+            }
+        }
+    }
+
+    func rekordboxLines(_ id: String) -> [RekordboxLine] {
+        guard let book = rekordbox.book, let item = rekordbox.playlist(id) else { return [] }
+        var seen = Set<URL>()
+        return item.tracks.compactMap { song in
+            guard let track = book.tracks[song], let reach = rekordbox.reach[song] else { return nil }
+            guard reach == .ready else { return .missing(song, track, reach) }
+            let url = songs[track.path] ?? URL(fileURLWithPath: track.path).standardizedFileURL
+            return seen.insert(url).inserted ? .track(url) : nil
+        }
+    }
+
+    /// The tracks of a rekordbox playlist that can be played now, in its order.
+    func rekordboxTracks(_ id: String) -> [URL] {
+        rekordboxLines(id).compactMap { if case .track(let url) = $0 { return url } else { return nil } }
+    }
+
+    /// Tempo, key and energy are read only for the playlist the artist opens, not for all of rekordbox.
+    func openRekordbox(_ id: String) {
+        source = .rekordbox(id)
+        selection = nil
+        readRekordbox(id)
+    }
+
+    func readRekordbox(_ id: String) {
+        queue.enqueue(rekordboxTracks(id).filter { queue.results[$0] == nil && !queue.failed.contains($0) })
     }
 
     func updateOpenTracks(_ urls: [URL]) {
@@ -316,11 +361,17 @@ struct DJBrowserView: View {
         return nil
     }
 
+    private var rekordboxID: String? {
+        if case .rekordbox(let id) = session.source { return id }
+        return nil
+    }
+
     /// Sets and playlists are played in order, so their mixes are worth marking.
     private var showsMixes: Bool {
         switch session.source {
         case .liveSet: return true
         case .folder(let url): return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
+        case .rekordbox: return true
         default: return false
         }
     }
@@ -354,6 +405,7 @@ struct DJBrowserView: View {
         case .pending: return String(localized: "Metadata queue")
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): return tag
+        case .rekordbox(let id): return session.rekordbox.playlist(id)?.name ?? "rekordbox"
         case .folder(let url):
             return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
                 ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
@@ -418,6 +470,7 @@ struct DJBrowserView: View {
         case .folder(let url): return session.folders[url] ?? []
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.order ?? []
         case .tag(let tag): return session.tracks(tagged: tag)
+        case .rekordbox(let id): return session.rekordboxTracks(id)
         case .smart(let id):
             return session.tracks(at: session.signals.book.folders.first { $0.id == id }?.paths ?? [])
         }
@@ -467,11 +520,19 @@ struct DJBrowserView: View {
                         }
                         .disabled(sourceTracks.count < 2 || session.source == .pending || !session.query.isEmpty)
                         .help("Preview a sequence by sound, tempo and key, starting from the selected track. Original order is preserved.")
-                        Button { newSet(from: tracks) } label: {
-                            Label("New Set", systemImage: "clock.badge.checkmark")
+                        if case .rekordbox(let id) = session.source {
+                            Button { makeSet(rekordbox: id) } label: {
+                                Label("Make Set", systemImage: "clock.badge.checkmark")
+                            }
+                            .disabled(sourceTracks.isEmpty)
+                            .help("A new set with these tracks, in this order. The playlist in rekordbox stays as it is.")
+                        } else {
+                            Button { newSet(from: tracks) } label: {
+                                Label("New Set", systemImage: "clock.badge.checkmark")
+                            }
+                            .disabled(session.source == .pending)
+                            .help("Describe a night and let Moca build it, or start by hand")
                         }
-                        .disabled(session.source == .pending)
-                        .help("Describe a night and let Moca build it, or start by hand")
                     }
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
@@ -556,6 +617,7 @@ struct DJBrowserView: View {
             takeIncoming()
             session.signals.checkEars()
             session.tagLibrary()
+            session.rekordbox.refreshOnce()
         }
         .onDisappear {
             if let keyMonitor {
@@ -571,7 +633,8 @@ struct DJBrowserView: View {
         .onChange(of: libraryTitle) { setName = $0 }
         .onChange(of: store.incoming) { _ in takeIncoming() }
         .onChange(of: session.queue.pending.count) { _ in session.tagLibrary() }
-        .onChange(of: session.allTracks.count) { _ in session.tagLibrary() }
+        .onChange(of: session.allTracks.count) { _ in session.tagLibrary(); session.rekordbox.check() }
+        .onChange(of: session.rekordbox.reach) { _ in if case .rekordbox(let id) = session.source { session.readRekordbox(id) } }
         .confirmationDialog("Delete “\(setToDelete?.name ?? "")”?", isPresented: Binding(
             get: { setToDelete != nil }, set: { if !$0 { setToDelete = nil } }), presenting: setToDelete) { item in
             Button("Delete Set", role: .destructive) {
@@ -700,6 +763,8 @@ struct DJBrowserView: View {
                     }
                 }
             }
+            DJRekordboxSection(library: session.rekordbox, selected: rekordboxID, select: session.openRekordbox,
+                               makeSet: { makeSet(rekordbox: $0) }, planSet: { newSet(from: session.rekordboxTracks($0)) })
             }
             }
             Spacer(minLength: 8)
@@ -771,6 +836,26 @@ struct DJBrowserView: View {
         session.query = ""
         session.source = .liveSet(set.id)
         session.selection = track
+    }
+
+    /// A rekordbox playlist as a set of its own, in the same order. Tracks out of reach stay out, and the artist is told.
+    private func makeSet(rekordbox id: String) {
+        guard let playlist = session.rekordbox.playlist(id) else { return }
+        let tracks = session.rekordboxTracks(id)
+        var durations = session.queue.results.compactMapValues(\.duration)
+        for case (let track, .ready) in playlist.tracks.map({ (session.rekordbox.book?.tracks[$0], session.rekordbox.reach[$0]) }) {
+            guard let track, let seconds = track.seconds else { continue }
+            let url = URL(fileURLWithPath: track.path).standardizedFileURL
+            if durations[url] == nil { durations[url] = seconds }
+        }
+        let set = DJLiveSet.following(playlist.name, tracks: tracks, durations: durations, taken: Set(liveSets.sets.map(\.name)))
+        guard !tracks.isEmpty, (try? liveSets.save(set)) != nil else { return }
+        let left = playlist.tracks.count - tracks.count
+        session.importFeedback = left > 0 ? String(localized: "Left out of the set, files out of reach: \(left)") : nil
+        searchFocused = false
+        session.query = ""
+        session.selection = nil
+        session.source = .liveSet(set.id)
     }
 
     private func newSet(from tracks: [URL]) {
@@ -868,7 +953,10 @@ struct DJBrowserView: View {
             .padding(.vertical, 10)
             .background(Color.primary.opacity(0.035))
             Divider()
-            if tracks.isEmpty {
+            if let id = rekordboxID {
+                DJRekordboxNotice(missing: session.rekordbox.missing(id)) { pickFolder(at: $0) }
+            }
+            if tracks.isEmpty, rekordboxID.map({ session.rekordbox.missing($0).isEmpty }) ?? true {
                 VStack(spacing: 12) {
                     Image(systemName: "music.note.list")
                         .font(.system(size: 35, weight: .light))
@@ -883,9 +971,19 @@ struct DJBrowserView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(tracks, id: \.self) { url in
-                                trackRow(url, showWaveform: showWaveform)
-                                    .id(url)
+                            if let id = rekordboxID, soundOrder == nil {
+                                ForEach(session.rekordboxLines(id)) { line in
+                                    switch line {
+                                    case .track(let url): trackRow(url, showWaveform: showWaveform).id(url)
+                                    case .missing(_, let track, let reach):
+                                        DJRekordboxMissingRow(track: track, reach: reach, showWaveform: showWaveform, query: session.query)
+                                    }
+                                }
+                            } else {
+                                ForEach(tracks, id: \.self) { url in
+                                    trackRow(url, showWaveform: showWaveform)
+                                        .id(url)
+                                }
                             }
                         }
                     }
@@ -1151,6 +1249,18 @@ struct DJBrowserView: View {
         if panel.runModal() == .OK {
             importItems(panel.urls.map(Optional.some))
         }
+    }
+
+    /// Asks for the folder a rekordbox track is in, without leaving the playlist.
+    private func pickFolder(at folder: URL) {
+        let source = session.source
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.directoryURL = folder
+        guard panel.runModal() == .OK else { return }
+        importItems(panel.urls.map(Optional.some))
+        session.source = source
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {

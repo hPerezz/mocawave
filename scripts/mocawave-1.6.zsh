@@ -17,6 +17,12 @@ else
     say "No OpenAI key:" "tracks get no description by ear. To add one: Mocawave › Settings › Analysis."
 fi
 
+# The reader of rekordbox playlists comes along when there is a rekordbox to read.
+if [[ -f ~/Library/Pioneer/rekordbox/master.db && ! -x ~/Library/Application\ Support/Mocawave\ rekordbox/.venv/bin/python ]]; then
+    if (( $+commands[uv] )); then zsh scripts/setup-rekordbox.zsh || say "rekordbox playlists are not available yet:" "zsh scripts/setup-rekordbox.zsh"
+    else say "To see your rekordbox playlists here:" "brew install uv, then zsh scripts/setup-rekordbox.zsh"; fi
+fi
+
 # Build and install only when something changed.
 code=$({ git ls-files -s Mocawave Config App-Info.plist Mocawave.xcodeproj scripts/build-local-dev.zsh; git diff HEAD -- Mocawave Config App-Info.plist Mocawave.xcodeproj; git ls-files -o --exclude-standard Mocawave | xargs -I{} shasum "{}"; } | shasum | cut -d' ' -f1)
 mark="$HOME/Library/Caches/MocawaveDev16/installed"

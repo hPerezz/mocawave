@@ -164,6 +164,9 @@ nonisolated enum DJSetAgent {
         return answer.folders
     }
 
+    /// The playlists of the rekordbox on this Mac, read from a copy by the helper. Nothing leaves the Mac.
+    static func rekordbox() async throws -> DJRekordboxBook { try await ask("rekordbox", [:]) }
+
     static func finish(_ call: String, text: String, failed: Bool) async throws {
         _ = try await URLSession.shared.data(for: request("result/" + call, ["text": text, "error": failed], timeout: 20))
     }
