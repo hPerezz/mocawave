@@ -26,6 +26,7 @@ struct LoadingWaveformView: View {
     }
 }
 
+#if DEBUG
 struct DebugWindow: View {
     @ObservedObject var viewModel: AudioPlayerViewModel
 
@@ -130,6 +131,7 @@ struct DebugWindow: View {
         return keyResult.isResolved ? .green : .orange
     }
 }
+#endif
 
 class FixedHeightWindowDelegate: NSObject, NSWindowDelegate {
     static var associatedKey = 0
@@ -833,7 +835,9 @@ struct ContentView: View {
     @State private var isImportingAudio = false
     @State private var keyMonitor: Any?
     @State private var windowRef: NSWindow?
+    #if DEBUG
     @State private var showDebugWindow = false
+    #endif
     private let seekStep: TimeInterval = 5
     private static let controlRowSpacing: CGFloat = 12
     private static let topBarHeight: CGFloat = 22
@@ -1013,9 +1017,11 @@ struct ContentView: View {
                 Button("") { requestAudioImport() }
                     .keyboardShortcut("o", modifiers: [.command])
                     .hidden()
+                #if DEBUG
                 Button("") { showDebugWindow.toggle() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
                     .hidden()
+                #endif
             }
         )
         .configureWindow { window in
@@ -1046,9 +1052,11 @@ struct ContentView: View {
             allowsMultipleSelection: false,
             onCompletion: handleImportedAudio
         )
+        #if DEBUG
         .sheet(isPresented: $showDebugWindow) {
             DebugWindow(viewModel: viewModel)
         }
+        #endif
     }
 
     private var topBar: some View {
