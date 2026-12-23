@@ -441,12 +441,12 @@
         }
       }
     },
-    "Add to the set, in the selected track's moment": {
+    "Add to the set where it fits best": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Incluir no set, no momento da faixa selecionada"
+            "value": "Adicionar ao set onde encaixa melhor"
           }
         }
       }

@@ -61,7 +61,7 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
   melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Outro lugar ou set** traz as outras opções,
   e dá para desfazer.
 - **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
-- **Banco:** as faixas que você tira esperam ali.
+- **Banco:** as faixas que você tira esperam ali. O **+** devolve a faixa ao ponto do set onde ela encaixa melhor.
 - O **!** laranja avisa que o arquivo tem qualidade baixa. Passe o mouse para ver o motivo.
 
 ## 5. Levar para o rekordbox

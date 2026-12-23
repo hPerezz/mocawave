@@ -33,6 +33,21 @@ import Foundation
             precondition(DJSetSchedule(next, durations: durations).slots[index].start == spot.start)
         }
 
+        // Asked for one moment, it finds the best gap there, also when another moment suits it more.
+        for moment in set.moments! {
+            let inside = DJSetPlace.best(new, in: set, durations: durations, metadata: metadata, energies: energies, within: moment.id, limit: 99)
+            precondition(inside.count == 3 && inside.allSatisfy { $0.moment.id == moment.id })
+            precondition(inside[0].cost == inside.map(\.cost).min()! && inside[0].cost >= all[0].cost)
+        }
+
+        // A slow track opens a night that starts slow, even with a key clash, before the floor drops eight beats for it and climbs back.
+        var slow = DJLiveSet.make(name: "Slow", tracks: [], durations: [:], minutes: 30)
+        slow.moments = [.init(name: "Start", minutes: 10, energy: 2, tracks: Array(urls[0..<2])), .init(name: "End", minutes: 10, energy: 2, tracks: Array(urls[2..<4]))]
+        let read = Dictionary(uniqueKeysWithValues: zip(urls[0..<4] + [new], [info(113, "7A"), info(118, "7A"), info(120, "2A"), info(120, "2A"), info(112, "3A")]))
+        let ranked = DJSetPlace.best(new, in: slow, durations: durations, metadata: read, limit: 99)
+        precondition(ranked[0].next == urls[0] && ranked[0].fit.light == .no, "\(ranked[0])")
+        precondition(ranked.firstIndex { $0.previous == urls[2] && $0.next == urls[3] }! > 1)
+
         // Files write keys in many ways; all of them mix as Camelot, also the ones read before.
         for (tag, code) in [("Am", "8A"), ("C", "8B"), ("C#m", "12A"), ("Db", "3B"), ("B♭ min", "3A"), ("F# minor", "11A"), ("Cb", "1B"), ("gM", "9B"),
                             ("b", "1B"), ("8a", "8A"), ("12B", "12B"), ("E major", "12B")] {

@@ -599,18 +599,16 @@ struct DJLiveSetView: View {
         picking = Picking(url: url, way: way)
     }
 
-    /// The + on a benched track sends it where its energy belongs.
-    private func place(_ url: URL, in set: DJLiveSet) {
-        let selected = session.selection.flatMap { selection in set.moments?.first { $0.tracks.contains(selection) } }
-        guard let moment = selected ?? set.moments?.min(by: { fill($0) < fill($1) }) else { return }
-        edit {
-            $0.add([url], moment: nil)
-            $0.place(url, moment: moment.id, before: nil)
-        }
-    }
-
-    private func fill(_ moment: DJSetMoment) -> Double {
-        moment.tracks.reduce(0) { $0 + (session.queue.results[$1]?.duration ?? 300) } / Double(max(1, moment.minutes * 60))
+    /// The + on a benched track sends it where it fits best, in the whole night or in one moment, and shows it there.
+    private func place(_ url: URL, in set: DJLiveSet, moment: UUID? = nil) {
+        let results = session.queue.results
+        var energies: [URL: Int] = [:]
+        for track in set.order + [url] { energies[track] = signals.energy(track, results[track])?.tenths }
+        guard let spot = DJSetPlace.best(url, in: set, durations: durations(set), metadata: results, energies: energies,
+                                         bars: signals.bars, within: moment, limit: 1).first else { return }
+        edit { $0.insert(url, moment: spot.moment.id, before: spot.before) }
+        session.selection = url
+        session.reveal = url
     }
 
     @ViewBuilder
@@ -622,10 +620,7 @@ struct DJLiveSetView: View {
         Menu(inSet ? "Move to" : "Add to") {
             ForEach(set.moments ?? []) { moment in
                 Button(moment.name) {
-                    edit {
-                        $0.add([url], moment: nil)
-                        $0.place(url, moment: moment.id, before: nil)
-                    }
+                    if inSet { edit { $0.place(url, moment: moment.id, before: nil) } } else { place(url, in: set, moment: moment.id) }
                 }
             }
         }
@@ -887,7 +882,7 @@ private struct DJSetTrackRow: View {
             if let place {
                 Button(action: place) { Image(systemName: "plus.circle").font(.system(size: 15)) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                    .help("Add to the set, in the selected track's moment")
+                    .help("Add to the set where it fits best")
                     .accessibilityLabel("Add \(title) to the set")
             } else {
                 Text(starts ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)

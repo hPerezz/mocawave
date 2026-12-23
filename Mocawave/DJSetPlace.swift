@@ -1,7 +1,7 @@
 import Foundation
 
 /// A place in a set for one more track, and how it would sit there. Every gap of the night is tried and
-/// the cheapest wins: both mixes first, then the energy around it and of the moment, then the anchor's time.
+/// the cheapest wins: both mixes first (tempo above key), then the energy around it and of the moment, then the anchor's time.
 nonisolated struct DJSetPlace: Equatable, Sendable {
     let moment: DJSetMoment
     let previous: URL?
@@ -13,9 +13,12 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
     let fit: DJDropFit
     let cost: Double
 
-    /// The best places first, one per gap. `energies` go from 1 to 10.
+    /// How far a player's standard pitch range goes. A key clash can hide behind drums; a tempo out of reach cannot be mixed.
+    private static let pitch = 0.06
+
+    /// The best places first, one per gap, in the whole set or in one moment. `energies` go from 1 to 10.
     static func best(_ track: URL, in set: DJLiveSet, durations: [URL: Double], metadata: [URL: DJTrackMetadata],
-                     energies: [URL: Int] = [:], bars: [URL: DJBars] = [:], limit: Int = 3) -> [DJSetPlace] {
+                     energies: [URL: Int] = [:], bars: [URL: DJBars] = [:], within only: UUID? = nil, limit: Int = 3) -> [DJSetPlace] {
         var set = set
         set.adoptMoments(durations: durations)
         guard !set.order.contains(track), let moments = set.moments else { return [] }
@@ -27,7 +30,7 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
         var gaps: [Int: DJSetPlace] = [:]
         var first = 0
         for moment in moments {
-            for position in 0...moment.tracks.count {
+            for position in 0...moment.tracks.count where only == nil || only == moment.id {
                 let gap = first + position
                 let previous = gap > 0 ? order[gap - 1] : nil, next = gap < order.count ? order[gap] : nil
                 let before = position < moment.tracks.count ? moment.tracks[position] : nil
@@ -36,16 +39,21 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
                 let schedule = DJSetSchedule(changed, durations: durations, bars: bars)
                 let fit = DJDropFit(side(track), after: previous.map(side), before: next.map(side))
 
+                let mixes = [previous.map { DJSetTransition(metadata[$0], metadata[track]) },
+                             next.map { DJSetTransition(metadata[track], metadata[$0]) }].compactMap { $0 }
+
                 var cost: Double
                 switch fit.light {
                 case .yes: cost = 0
-                case .maybe: cost = 0.6
+                case .maybe: cost = mixes.contains { abs($0.tempoChange ?? 0) > pitch } ? 1.6 : 0.6
                 case .no: cost = 1.6
                 case .unknown: cost = 0.5
                 }
-                let mixes = [previous.map { DJSetTransition(metadata[$0], metadata[track]).cost },
-                             next.map { DJSetTransition(metadata[track], metadata[$0]).cost }].compactMap { $0 }
-                cost += mixes.isEmpty ? 1 : mixes.reduce(0, +) / Double(mixes.count)
+                cost += mixes.isEmpty ? 1 : mixes.map(\.cost).reduce(0, +) / Double(mixes.count)
+                // Slower than both neighbours, or faster, the floor leaves its tempo for one track and has to come back.
+                if let into = mixes.first?.tempoChange, let out = mixes.last?.tempoChange, mixes.count == 2, into * out < 0 {
+                    cost += min(1.5, min(abs(into), abs(out)) / pitch)
+                }
                 // Opening or closing the night is a choice of its own, so it has to be clearly better.
                 if mixes.count == 1 { cost += 0.15 }
                 if let mine = level(track) {
