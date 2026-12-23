@@ -78,6 +78,12 @@ struct Fixture {
         let own = [first: (1...8).map { Cue(kind: .cue, time: 60 + Double($0), confidence: 1, isManual: true, label: "Mine \($0)") }]
         let crowded = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: own, parts: parts, anchor: nil, impact: 0).tracks[0].cues
         precondition(crowded.count == 10 && crowded.filter { $0.label?.hasPrefix("Mine") == true }.count == 8)
+        // No beat to count by: the way in lands whole bars before the first kick.
+        precondition(DJTrackParts(kick: 49.3, bar: 2).onBar(4.2) == 49.3 - 48 && DJTrackParts(kick: 3.5, bar: 2).onBar(0) == 1.5)
+        let ending = [first: [Cue(kind: .outro, time: 90, confidence: 1)]]
+        let late = try DJTimedSetExport.prepare(entries: [.init(url: first, start: 0, duration: 100, overlap: 0), .init(url: second, start: 100, duration: 60, overlap: 0)], metadata: keyed, cues: ending, anchor: nil, impact: 0).tracks[0]
+        precondition(late.hot.last?.label == "OUT ?" && late.hot.last?.time == 90)
+        precondition(DJTrackParts(kick: 0.4, bar: 2).onBar(0) == nil && DJTrackParts(kick: 9).onBar(0) == nil)
         let bare = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: [:], parts: parts, anchor: nil, impact: 0, include: .mix).tracks[0]
         precondition(bare.hot.map(\.code) == [.enter, .leave] && bare.cues.count == 2)
         precondition(DJTimedSetExport.lowGap(2.8, 0.8) == "low -2dB" && DJTimedSetExport.lowGap(1, 2) == nil)

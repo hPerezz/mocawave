@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, sosfilt
 
-RATE = 11025
+RATE = 12000          # a hundredth of a second is a whole number of samples
 LOW = butter(4, [35, 120], "band", fs=RATE, output="sos")
 STEP = 0.25          # seconds per reading
 QUIET = 22           # dB under the loud parts of the track: softer than this is only what separation leaves behind
@@ -42,15 +42,26 @@ def spans(on):
 
 
 def first_kick(drums):
-    """The first kick of a beat that goes on: six of the eight seconds from there have a kick as loud as the rest."""
-    low = level(sosfilt(LOW, drums), 0.05)
-    seconds = low[:len(low) // 20 * 20].reshape(-1, 20).max(1)
+    """The first kick of a beat that goes on, and the length of a bar: six of the next eight seconds are as loud as the rest."""
+    low = level(sosfilt(LOW, drums), 0.01)
+    seconds = low[:len(low) // 100 * 100].reshape(-1, 100).max(1)
     strong = seconds > np.percentile(seconds, 80) - 6
-    for second in np.flatnonzero(strong):
-        if strong[second:second + 8].sum() >= 6:
-            start = second * 20
-            return round(float((start + np.flatnonzero(low[start:start + 20] > seconds[second] - 6)[0]) * 0.05), 2)
-    return None
+    first = next((second for second in np.flatnonzero(strong) if strong[second:second + 8].sum() >= 6), None)
+    if first is None:
+        return None, None
+    loud = seconds[first:first + 8].max() - 12
+    hits = []
+    for index in range(max(first - 1, 0) * 100, min((first + 40) * 100, len(low))):
+        if low[index] > loud and (not hits or index - hits[-1] > 25) and low[max(index - 6, 0):index].min(initial=-140) < low[index] - 10:
+            hits.append(index)
+    if len(hits) < 16:
+        return (round(hits[0] / 100, 2), None) if hits else (None, None)
+    hits = np.array(hits) / 100
+    # The tempo whose beats the most hits fall on, from 100 to 140 BPM. A tempo that few hits agree with is not used.
+    beats = np.arange(60 / 140, 60 / 100, 0.00005)
+    agree = np.abs(np.exp(2j * np.pi * hits[None, :] / beats[:, None]).mean(1))
+    best = int(agree.argmax())
+    return round(float(hits[0]), 2), round(float(beats[best] * 4), 4) if agree[best] > 0.5 else None
 
 
 def measure(track, stems):
@@ -65,9 +76,8 @@ def measure(track, stems):
     if voice is not None:
         result["voice"] = spans(level(voice) > np.percentile(level(mix), 90) - QUIET)
     if drums is not None:
-        kick = first_kick(drums)
-        if kick is not None:
-            result["kick"] = kick
+        kick, bar = first_kick(drums)
+        result.update({key: value for key, value in (("kick", kick), ("bar", bar)) if value is not None})
     return result
 
 

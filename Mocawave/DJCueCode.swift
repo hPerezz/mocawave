@@ -67,6 +67,20 @@ nonisolated struct DJTrackParts: Codable, Equatable, Sendable {
     /// Kick and bass against the whole track, in dB. Two tracks set to the same volume differ by this much below.
     var low: Double? = nil
 
+    /// Seconds per bar, measured on the kick.
+    var bar: Double?
+
+    /// In an intro with no beat there is nothing to count by, so whole bars before the first kick, near the time asked for.
+    func onBar(_ time: Double) -> Double? {
+        guard let kick, let bar, bar > 0.5, kick > time + 1 else { return nil }
+        // In fours when there is room, the way a mix is counted.
+        for step in [bar * 4, bar] {
+            let count = min(((kick - time) / step).rounded(), (kick / step).rounded(.down))
+            if count > 0 { return kick - count * step }
+        }
+        return nil
+    }
+
     /// By file path. Missing or unreadable means nothing was measured yet.
     static func saved(in folder: URL) -> [URL: DJTrackParts] {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("DJParts.json")),

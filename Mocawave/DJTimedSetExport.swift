@@ -135,15 +135,19 @@ nonisolated enum DJTimedSetExport {
 
             let mine = parts[url] ?? parts[entry.url]
             // "?" means the "1" was not certain: count it by ear before trusting it.
-            var enter = entry.sureIn ? "IN" : "IN ?"
+            var enter = entry.sureIn || mine?.onBar(entry.cueIn) != nil ? "IN" : "IN ?"
             if index > 0, let low = mine?.low, let before = parts[entries[index - 1].url.standardizedFileURL]?.low, let gap = lowGap(before, low) {
                 enter += " " + gap
             }
-            add(entry.cueIn, enter)
-            pad(.enter, entry.cueIn, enter)
+            let start = mine?.onBar(entry.cueIn) ?? entry.cueIn
+            add(start, enter)
+            pad(.enter, start, enter)
             if index + 1 < entries.count {
-                let time = entry.cueOut ?? entries[index + 1].start - entry.start
-                let label = "OUT" + (entry.bars.map { " \($0) bars" } ?? "") + (entry.sureOut ? "" : " ?")
+                let planned = entry.cueOut ?? entries[index + 1].start - entry.start
+                // A way out past the end is no use on the player: the outro is the last good moment.
+                let outro = (cues[entry.url] ?? cues[url] ?? []).last { $0.kind == .outro && $0.time < duration }?.time
+                let late = planned >= duration, time = late ? outro ?? planned : planned
+                let label = "OUT" + (entry.bars.map { " \($0) bars" } ?? "") + (entry.sureOut && !late ? "" : " ?")
                 add(time, label)
                 pad(.leave, time, label)
             }
@@ -153,7 +157,7 @@ nonisolated enum DJTimedSetExport {
             }
             if include == .all {
                 let found = (cues[entry.url] ?? cues[url] ?? []).filter { $0.isManual || $0.confidence > 0.5 }.sorted { $0.time < $1.time }
-                if let kick = mine?.kick, kick > entry.cueIn + 1 { add(kick, "KICK"); pad(.kick, kick) }
+                if let kick = mine?.kick, kick > start + 1 { add(kick, "KICK"); pad(.kick, kick) }
                 if let first = found.first(where: { $0.kind == .breakdown }) { pad(.breakdown, first.time) }
                 for (all, opens, closes) in [(mine?.voice ?? [], DJCueCode.voice, DJCueCode.voiceEnds), (mine?.solo ?? [], .solo, .soloEnds)] {
                     // A stray word or an echo is not a passage, unless it is all there is.
