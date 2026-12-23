@@ -271,6 +271,16 @@
         }
       }
     },
+    "Add": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar"
+          }
+        }
+      }
+    },
     "Add %@": {
       "localizations": {
         "pt-BR": {
@@ -311,6 +321,26 @@
         }
       }
     },
+    "Add Track After…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar faixa depois…"
+          }
+        }
+      }
+    },
+    "Add Track Before…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar faixa antes…"
+          }
+        }
+      }
+    },
     "Add a surprise": {
       "localizations": {
         "pt-BR": {
@@ -321,12 +351,32 @@
         }
       }
     },
+    "Add after %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar depois de %@"
+          }
+        }
+      }
+    },
     "Add audio files, folders or playlists": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Incluir músicas, pastas ou playlists"
+          }
+        }
+      }
+    },
+    "Add before %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar antes de %@"
           }
         }
       }
@@ -4077,6 +4127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "A única faixa deste set"
+          }
+        }
+      }
+    },
+    "The other tracks keep their order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As outras faixas mantêm a ordem"
           }
         }
       }

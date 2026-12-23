@@ -27,7 +27,9 @@ struct DJLiveSetView: View {
     @State private var benchOpen = true
     @State private var showExport = false
     @State private var fileDrop = false
-    @State private var replacing: URL?
+    @State private var picking: Picking?
+    /// A list of tracks open for one row: to take its place, or to go beside it.
+    private struct Picking: Equatable { let url: URL; let way: DJReplaceView.Way }
 
     enum Insertion: Equatable {
         case track(URL, after: Bool)
@@ -101,7 +103,7 @@ struct DJLiveSetView: View {
             }
             .onAppear { open(set); listen() }
             .onChange(of: session.queue.pending.count) { _ in adoptIfReady(); listen() }
-            .onChange(of: replacing) { session.holdsPlayer = $0 != nil && (session.holdsPlayer || store.selected.viewModel.loadedURL == nil) }
+            .onChange(of: picking) { session.holdsPlayer = $0 != nil && (session.holdsPlayer || store.selected.viewModel.loadedURL == nil) }
             .onDisappear { session.holdsPlayer = false }
             .onChange(of: set.order + (set.bench ?? [])) { urls in session.queue.enqueue(missing(urls)); listen() }
             .task(id: FixInput(set: set, durations: lengths, bars: signals.bars)) { await suggest(set, durations: lengths) }
@@ -566,7 +568,7 @@ struct DJLiveSetView: View {
             anchor: set.anchor == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url,
             selected: session.selection == url, waveforms: session.waveformQueue, wide: wide,
             place: slot == nil ? { place(url, in: set) } : nil,
-            replace: slot == nil ? nil : { session.selection = url; replacing = url })
+            replace: slot == nil ? nil : { pick(url, .replace) })
             .overlay(alignment: .top) {
                 if insertion == .track(url, after: false), let fit = landing(in: set) { DJLandingFrame(fit: fit, title: dragged.map(title) ?? "").offset(y: -DJSetTrackRow.height / 2) }
             }
@@ -579,16 +581,22 @@ struct DJLiveSetView: View {
             .simultaneousGesture(TapGesture().onEnded { session.selection = url })
             .spot(slot == nil ? .bench : .track(url, after: false), track: url)
             .contextMenu { menu(url, inSet: slot != nil, set: set) }
-            .popover(isPresented: Binding(get: { slot != nil && replacing == url }, set: { if !$0, replacing == url { replacing = nil } }),
+            .popover(isPresented: Binding(get: { slot != nil && picking?.url == url }, set: { if !$0, picking?.url == url { picking = nil } }),
                      arrowEdge: .bottom) {
-                DJReplaceView(session: session, grooves: session.grooves, signals: signals, player: store.selected.viewModel, set: set, track: url,
-                              durations: durations(set), play: { play($0, nil) }, replace: { new in
-                                  replacing = nil
-                                  edit { $0.replace(url, with: new) }
+                DJReplaceView(session: session, grooves: session.grooves, signals: signals, player: store.selected.viewModel, set: set, track: url, way: picking?.way ?? .replace,
+                              durations: durations(set), play: { play($0, nil) }, pick: { new in
+                                  let way = picking?.way ?? .replace
+                                  picking = nil
+                                  edit { if way == .replace { $0.replace(url, with: new) } else { $0.insert(new, beside: url, after: way == .after) } }
                                   session.selection = new
-                                  if set.anchor == url { anchor(new) }
+                                  if way == .replace, set.anchor == url { anchor(new) }
                               })
             }
+    }
+
+    private func pick(_ url: URL, _ way: DJReplaceView.Way) {
+        session.selection = url
+        picking = Picking(url: url, way: way)
     }
 
     /// The + on a benched track sends it where its energy belongs.
@@ -622,7 +630,10 @@ struct DJLiveSetView: View {
             }
         }
         if inSet {
-            Button("Replace…") { session.selection = url; replacing = url }
+            Button("Replace…") { pick(url, .replace) }
+            Button("Add Track Before…") { pick(url, .before) }
+            Button("Add Track After…") { pick(url, .after) }
+            Divider()
             Button("Move Up") { edit { $0.nudge(url, by: -1) } }
             Button("Move Down") { edit { $0.nudge(url, by: 1) } }
             Button(set.anchor == url ? "Remove Anchor" : "Make This the Anchor") {
@@ -659,11 +670,8 @@ struct DJLiveSetView: View {
             let first = set.moments?.first { $0.id == moment }?.tracks.first { $0 != track }
             set.place(track, moment: moment, before: first)
         case .track(let url, let after):
-            guard url != track, let moment = set.moments?.first(where: { $0.tracks.contains(url) }) else { return nil }
-            set.add([track], moment: nil)
-            let rest = moment.tracks.filter { $0 != track }
-            let next = rest.firstIndex(of: url).map { $0 + 1 }.flatMap { rest.indices.contains($0) ? rest[$0] : nil }
-            set.place(track, moment: moment.id, before: after ? next : url)
+            guard url != track, set.moments?.contains(where: { $0.tracks.contains(url) }) == true else { return nil }
+            set.insert(track, beside: url, after: after)
         }
         return set
     }

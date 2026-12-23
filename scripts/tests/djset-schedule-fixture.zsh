@@ -76,7 +76,15 @@ import Foundation
         func reading(_ name: String) -> [DJMatch.Signal: DJMatch.Reading] { ranked.first { $0.url.lastPathComponent == name }!.readings }
         precondition(reading("clash")[.key]?.fits == false && reading("fast")[.tempo]?.fits == false)
         precondition(reading("breaks")[.drums]?.fits == false && reading("unknown")[.key] == nil)
-        precondition(place.current.groove!.isFourOnFloor && !track("x", 120, nil, 0, 6).groove!.isFourOnFloor)
+        precondition(place.current!.groove!.isFourOnFloor && !track("x", 120, nil, 0, 6).groove!.isFourOnFloor)
+
+        // Between two tracks there is nothing to replace: the middle of both is the target, and either style will do.
+        var low = track("low", 120, "8A", 0.5, 4), high = track("high", 122, "9A", 0.5, 4), mid = track("mid", 121, "8A", 0.5, 4), wild = track("wild", 121, "8A", 0.5, 4)
+        (low.energy, high.energy, mid.energy, wild.energy) = (4, 8, 6, 10)
+        (low.style, high.style, mid.style, wild.style) = ("Deep House", "Techno", "Techno", "Rock")
+        let between = DJMatch.rank([wild, mid], for: .init(current: nil, previous: low, next: high)) { _ in 0 }
+        precondition(between[0].url == mid.url && between[0].readings[.energy]!.score > 0.999 && between[0].readings[.genre]?.score == 1)
+        precondition(between[1].readings[.energy]?.fits == false && between[1].readings[.genre]?.fits == false)
 
         // Edits save at once, undo restores them, and moving never loses or repeats a track.
         let store = DJLiveSetStore(defaults: defaults)

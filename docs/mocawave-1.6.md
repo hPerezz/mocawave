@@ -55,6 +55,8 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
   combina, laranja é talvez, vermelho não combina.
 - **Trocar uma faixa:** passe o mouse na faixa e clique nas setas, ou use o botão direito. Aparecem primeiro
   as que mais combinam; role para ver mais. O play mostra a onda logo abaixo; clique nela para pular.
+- **Adicionar antes ou depois:** clique com o botão direito numa faixa e escolha **Adicionar faixa antes…** ou
+  **Adicionar faixa depois…**. A lista traz as que combinam com as duas vizinhas.
 - **Encaixar uma música nova:** abra a música no player e clique em **← Planejar**. O Mocawave mostra o
   melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Outro lugar ou set** traz as outras opções,
   e dá para desfazer.

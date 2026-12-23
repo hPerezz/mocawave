@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// What could play here instead, best first, with the reasons lit up. The best few come first and the rest
+/// What could play here, instead of a track or right beside it, best first, with the reasons lit up. The best few come first and the rest
 /// arrives as the list scrolls: only what is shown gets listened to, and the ranking runs off the main thread.
 struct DJReplaceView: View {
+    enum Way { case replace, before, after }
+
     @ObservedObject var session: DJBrowserSession
     @ObservedObject var grooves: DJGrooveQueue
     @ObservedObject var signals: DJSignalQueue
@@ -10,9 +12,10 @@ struct DJReplaceView: View {
     let player: AudioPlayerViewModel
     let set: DJLiveSet
     let track: URL
+    let way: Way
     let durations: [URL: Double]
     let play: (URL) -> Void
-    let replace: (URL) -> Void
+    let pick: (URL) -> Void
 
     @State private var found: [URL] = []
     @State private var query = ""
@@ -46,7 +49,12 @@ struct DJReplaceView: View {
 
     private var neighbours: (previous: URL?, next: URL?) {
         guard let index = set.order.firstIndex(of: track) else { return (nil, nil) }
-        return (index > 0 ? set.order[index - 1] : nil, index + 1 < set.order.count ? set.order[index + 1] : nil)
+        let previous = index > 0 ? set.order[index - 1] : nil, next = index + 1 < set.order.count ? set.order[index + 1] : nil
+        switch way {
+        case .replace: return (previous, next)
+        case .before: return (previous, track)
+        case .after: return (track, next)
+        }
     }
 
     /// The bench, the library and the folders this set came from, one copy of each song.
@@ -65,14 +73,14 @@ struct DJReplaceView: View {
         rankedAt = Date()
         candidates = gathered()
         guard let current = entry(track) else { return ranked = [] }
-        let place = DJMatch.Place(current: current, previous: entry(neighbours.previous), next: entry(neighbours.next))
+        let place = DJMatch.Place(current: way == .replace ? current : nil, previous: entry(neighbours.previous), next: entry(neighbours.next))
         let entries = candidates.compactMap { entry($0) }
-        let (set, track, durations, bars) = (set, track, durations, signals.bars)
+        let (set, track, way, durations, bars) = (set, track, way, durations, signals.bars)
         let result = await Task.detached(priority: .userInitiated) {
             DJMatch.rank(entries, for: place) { candidate in
                 guard let length = candidate.metadata.duration else { return nil }
                 var changed = set
-                changed.replace(track, with: candidate.url)
+                if way == .replace { changed.replace(track, with: candidate.url) } else { changed.insert(candidate.url, beside: track, after: way == .after) }
                 let schedule = DJSetSchedule(changed, durations: durations.merging([candidate.url: length]) { first, _ in first }, bars: bars)
                 return max(abs(schedule.anchorDrift), abs(schedule.endDrift))
             }
@@ -96,7 +104,7 @@ struct DJReplaceView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Replace \(name(track).title)").font(.headline).lineLimit(1)
+                    Text(title).font(.headline).lineLimit(1)
                     Text(context).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
@@ -140,7 +148,7 @@ struct DJReplaceView: View {
                     Text("Listening to \(reading) more…")
                 } else if matches.count > shown.count {
                     Text("Best \(shown.count) of \(matches.count). Scroll for more.").monospacedDigit()
-                } else { Text("The replaced track goes to the bench") }
+                } else { Text(way == .replace ? "The replaced track goes to the bench" : "The other tracks keep their order") }
             }
             .font(.system(size: 12)).foregroundStyle(.secondary)
             .padding(.horizontal, MocaSpace.l).frame(height: 32)
@@ -164,6 +172,15 @@ struct DJReplaceView: View {
         .frame(height: 36).id(count)
     }
 
+    private var title: LocalizedStringKey {
+        let name = name(track).title
+        switch way {
+        case .replace: return "Replace \(name)"
+        case .before: return "Add before \(name)"
+        case .after: return "Add after \(name)"
+        }
+    }
+
     private var context: String {
         neighbours.previous == nil && neighbours.next == nil ? String(localized: "The only track in this set") : String(localized: "Best matches first")
     }
@@ -181,7 +198,7 @@ struct DJReplaceView: View {
     }
 
     /// Room for the score and the button at the end of each row.
-    private static let action: CGFloat = 104
+    private static let action: CGFloat = 116
 
     private func columns<End: View>(_ url: URL, _ match: DJMatch?, @ViewBuilder end: () -> End) -> some View {
         let name = name(url)
@@ -219,12 +236,12 @@ struct DJReplaceView: View {
         columns(match.url, match) {
             HStack(spacing: MocaSpace.s) {
                 Text("\(Int((match.score * 100).rounded()))%").monospacedDigit().fontWeight(.semibold)
-                Button("Replace") { replace(match.url) }.controlSize(.small)
+                Button(way == .replace ? "Replace" : "Add") { pick(match.url) }.controlSize(.small)
             }
             .frame(width: Self.action, alignment: .trailing)
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { replace(match.url) }
+        .onTapGesture(count: 2) { pick(match.url) }
         .help(DJMatch.Signal.allCases.compactMap { match.readings[$0]?.text }.filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 

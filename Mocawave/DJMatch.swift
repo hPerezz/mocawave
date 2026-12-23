@@ -25,11 +25,13 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         var level: Double? { energy.map { Double($0) / 10 } ?? DJSetComposer.energy(metadata) }
     }
 
-    /// The place being filled: who plays before and after, and what is there now.
+    /// The place being filled: who plays before and after, and what is there now (nil when a track is being added).
     struct Place: Sendable {
-        let current: Track
+        let current: Track?
         let previous: Track?
         let next: Track?
+        /// What the new track should sound like: the one it replaces, or the two it goes between.
+        var models: [Track] { current.map { [$0] } ?? [previous, next].compactMap { $0 } }
     }
 
     static let weights: [Signal: Double] = [.key: 3, .tempo: 3, .energy: 2.5, .drums: 2, .sound: 1, .genre: 1, .timing: 1]
@@ -102,8 +104,9 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
     }
 
     private static func energy(_ track: Track, _ place: Place) -> Reading? {
-        guard let mine = track.level, let now = place.current.level else { return nil }
-        let gap = mine - now
+        let levels = place.models.compactMap(\.level)
+        guard let mine = track.level, !levels.isEmpty else { return nil }
+        let gap = mine - levels.reduce(0, +) / Double(levels.count)
         let text = abs(gap) < 0.07 ? String(localized: "same energy") : gap > 0 ? String(localized: "more energy") : String(localized: "less energy")
         return Reading(score: max(0, 1 - abs(gap) / 0.35), text: text)
     }
@@ -119,25 +122,32 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
     }
 
     private static func sound(_ track: Track, _ place: Place) -> Reading? {
-        guard let a = track.metadata.traits, let b = place.current.metadata.traits else { return nil }
-        let bass = a.bass - b.bass, bright = a.brightness - b.brightness
+        let models = place.models.compactMap(\.metadata.traits)
+        guard let a = track.metadata.traits, !models.isEmpty else { return nil }
+        let bass = a.bass - models.map(\.bass).reduce(0, +) / Double(models.count)
+        let bright = a.brightness - models.map(\.brightness).reduce(0, +) / Double(models.count)
         let score = max(0, 1 - (abs(bass) + abs(bright)) / 0.6)
         let text = score >= 0.75 ? String(localized: "similar tone") : abs(bass) > abs(bright) ? (bass > 0 ? String(localized: "heavier bass") : String(localized: "lighter bass")) : (bright > 0 ? String(localized: "brighter") : String(localized: "darker"))
         return Reading(score: score, text: text)
     }
 
+    /// Between two styles, following either one is fine.
     private static func genre(_ track: Track, _ place: Place) -> Reading? {
+        place.models.compactMap { genre(track, like: $0) }.max { $0.score < $1.score }
+    }
+
+    private static func genre(_ track: Track, like model: Track) -> Reading? {
         func words(_ track: Track) -> Set<String> {
             let text = track.metadata.profile?.genre ?? track.metadata.fileGenre ?? ""
             return Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
                 .subtracting(["music", "and", "other", "dance", "electronic", "electronica"])
         }
-        if let mine = track.style, let now = place.current.style {
+        if let mine = track.style, let now = model.style {
             let near = DJTag.family(mine) == DJTag.family(now)
             return Reading(score: mine == now ? 1 : near ? 0.75 : 0.2,
                            text: mine == now ? String(localized: "same style, \(mine)") : near ? String(localized: "close style, \(mine)") : String(localized: "\(mine), not \(now)"))
         }
-        let a = words(track), b = words(place.current)
+        let a = words(track), b = words(model)
         guard !a.isEmpty, !b.isEmpty else { return nil }
         let score = Double(a.intersection(b).count) / Double(min(a.count, b.count))
         return Reading(score: score, text: score >= 0.75 ? String(localized: "same genre") : track.metadata.profile?.genre ?? track.metadata.fileGenre ?? "")

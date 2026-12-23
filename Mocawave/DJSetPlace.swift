@@ -72,4 +72,12 @@ nonisolated extension DJLiveSet {
         add([track], moment: nil)
         place(track, moment: id, before: target)
     }
+
+    /// Puts a track right before or after another, in the same moment.
+    mutating func insert(_ track: URL, beside target: URL, after: Bool) {
+        guard track != target, let moment = moments?.first(where: { $0.tracks.contains(target) }) else { return }
+        let rest = moment.tracks.filter { $0 != track }
+        let next = rest.firstIndex(of: target).map { $0 + 1 }.flatMap { rest.indices.contains($0) ? rest[$0] : nil }
+        insert(track, moment: moment.id, before: after ? next : target)
+    }
 }

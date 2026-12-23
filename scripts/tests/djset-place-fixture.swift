@@ -56,6 +56,18 @@ import Foundation
         let spot = best()[0]
         set.insert(new, moment: spot.moment.id, before: spot.before)
         precondition(set.order.count == 7 && set.bench == [] && best().isEmpty)
+        // Beside a track means the same moment, on the side asked for, also at its edges and for tracks already playing.
+        for (after, index) in [(false, 2), (true, 3)] {
+            var next = DJLiveSet.make(name: "Beside", tracks: [], durations: [:], minutes: 60)
+            next.moments = [.init(name: "A", minutes: 10, energy: 2, tracks: Array(urls[0..<2])), .init(name: "B", minutes: 10, energy: 3, tracks: [urls[2]])]
+            next.insert(new, beside: urls[2], after: after)
+            precondition(next.order.firstIndex(of: new) == index && next.moments![1].tracks.count == 2 && next.order.count == 4)
+            next.insert(urls[0], beside: urls[1], after: true)
+            precondition(Array(next.order.prefix(2)) == [urls[1], urls[0]] && next.order.count == 4)
+            let same = next
+            next.insert(new, beside: new, after: after)
+            precondition(next == same)
+        }
         let empty = DJLiveSet.make(name: "Empty", tracks: [], durations: [:])
         precondition(DJSetPlace.best(new, in: empty, durations: [:], metadata: [:]).first?.fit.light == .unknown)
         print("PASS: best place for a new track")
