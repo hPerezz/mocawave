@@ -164,13 +164,6 @@ nonisolated enum DJSetAgent {
         return answer.folders
     }
 
-    /// Three things the artist could ask for next.
-    static func ideas(_ about: [String: Any]) async throws -> [String] {
-        struct Answer: Decodable { let ideas: [String] }
-        let answer: Answer = try await ask("ideas", about)
-        return answer.ideas.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140)) }.filter { !$0.isEmpty }.prefix(3).map { $0 }
-    }
-
     static func finish(_ call: String, text: String, failed: Bool) async throws {
         _ = try await URLSession.shared.data(for: request("result/" + call, ["text": text, "error": failed], timeout: 20))
     }

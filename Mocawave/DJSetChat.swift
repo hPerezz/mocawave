@@ -44,9 +44,6 @@ final class DJSetChat: ObservableObject {
     @Published private(set) var working: [UUID: Work] = [:]
     /// What each answer did to its set, so it can be taken back whole. Only for this launch.
     @Published private(set) var changes: [UUID: Change] = [:]
-    /// Requests to tap, written for a set as it was. Nothing to tap yet while `list` is nil.
-    struct Ideas: Equatable { let set: DJLiveSet; let said: Int; var list: [String]?; var plain = false }
-    @Published private(set) var ideas: [UUID: Ideas] = [:]
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var ids: [URL: String] = [:]
     private var urls: [String: URL] = [:]
@@ -115,27 +112,27 @@ final class DJSetChat: ObservableObject {
         }
     }
 
-    /// Thinks of new ideas when the set or the conversation moved on since the last ones.
-    func think(about id: UUID, session: DJBrowserSession, library: DJLiveSetStore) {
-        guard working[id] == nil, let set = library.sets.first(where: { $0.id == id }) else { return }
-        let words = items[id] ?? []
-        guard ideas[id]?.set != set || ideas[id]?.said != words.count || ideas[id]?.plain == true else { return }
-        let ask = Ideas(set: set, said: words.count)
-        ideas[id] = ask
-        let tools = DJSetTools(id: id, session: session, library: library, chat: self) { _, _ in }
-        Task {
-            var list: [String]?
-            if var about = try? await tools.outlook() {
-                about["conversation"] = words.suffix(12).filter { $0.kind == .artist || $0.kind == .copinho }
-                    .map { [$0.kind == .artist ? "artist" : "moca": $0.text] }
-                about["language"] = Locale.preferredLanguages.first.flatMap { Locale(identifier: "en").localizedString(forIdentifier: $0) } ?? "English"
-                list = try? await DJSetAgent.ideas(about)
+    /// Four short things to ask for, ready at once: what the measurements say is wrong comes first, and what was just asked is left out.
+    func ideas(_ set: DJLiveSet, session: DJBrowserSession) -> [String] {
+        var list: [String]
+        if set.order.isEmpty {
+            list = [String(localized: "New Year’s Eve, 2 hours"), String(localized: "Sunset, 90 minutes"),
+                    String(localized: "Warm-up, 1 hour"), String(localized: "Peak time, 1 hour")]
+        } else {
+            let results = session.queue.results
+            let schedule = DJSetSchedule(set, durations: results.compactMapValues(\.duration), bars: session.signals.bars)
+            list = [String(localized: "Stronger ending"), String(localized: "Calmer opening"), String(localized: "Add a surprise"), String(localized: "More groove"),
+                    String(localized: "More vocals"), String(localized: "Darker mood"), String(localized: "Less repetition")]
+            if DJSetAgent.complaint(schedule) != nil { list.insert(String(localized: "Fix the timing"), at: 0) }
+            if zip(set.order, set.order.dropFirst()).contains(where: { a, b in
+                let mix = DJSetTransition(results[a], results[b])
+                return mix.fit == .jump || mix.keySteps.map { $0 > 2 } == true
+            }) {
+                list.insert(String(localized: "Smooth the mixes"), at: 0)
             }
-            // A newer question replaced this one.
-            guard ideas[id] == ask else { return }
-            ideas[id]?.plain = list?.isEmpty != false
-            ideas[id]?.list = list.flatMap { $0.isEmpty ? nil : $0 } ?? tools.plainIdeas()
         }
+        let asked = Set((items[set.id] ?? []).filter { $0.kind == .artist }.suffix(3).map(\.text))
+        return Array(list.filter { !asked.contains($0) }.prefix(4))
     }
 
     func send(_ message: String, to id: UUID, session: DJBrowserSession, library: DJLiveSetStore, play: @escaping (URL, Double?) -> Void) {
@@ -197,7 +194,6 @@ final class DJSetChat: ObservableObject {
             working[id] = nil
             tasks[id] = nil
             save()
-            think(about: id, session: session, library: library)
         }
     }
 

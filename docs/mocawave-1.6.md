@@ -55,7 +55,7 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
   combina, laranja é talvez, vermelho não combina.
 - **Trocar uma faixa:** passe o mouse na faixa e clique nas setas, ou use o botão direito. As opções vêm em ordem de
   quanto combinam. O play mostra a onda logo abaixo; clique nela para pular.
-- **Pedir uma mudança:** clique na bolinha da Moca, no canto. Ela sugere ideias para aquele set, ou escreva o seu pedido.
+- **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
 - **Banco:** as faixas que você tira esperam ali.
 - O **!** laranja avisa que o arquivo tem qualidade baixa. Passe o mouse para ver o motivo.
 

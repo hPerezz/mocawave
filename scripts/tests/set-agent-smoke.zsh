@@ -13,9 +13,6 @@ open(__file__.rsplit("/", 1)[0] + "/models", "a").write(args[args.index("--model
 if "--json-schema" in args:
     schema = json.loads(args[args.index("--json-schema") + 1])
     name = next(iter(schema["properties"]))
-    if name == "ideas":
-        print(json.dumps({"is_error": False, "structured_output": {name: ["Open calmer", "End brighter", "Swap one"]}}))
-        sys.exit()
     fields = schema["properties"][name]["items"]["properties"]
     row = {key: ["t1"] if kind["type"] == "array" else "t1" for key, kind in fields.items()}
     print(json.dumps({"is_error": False, "structured_output": {name: [row]}}))
@@ -93,7 +90,6 @@ assert signed_out[-1]["error"] == "sign_in", signed_out
 words = {g: ["t1"] for g in ("genres", "moods", "moments", "sounds")}
 assert json.load(call("/tags", {"tracks": [{}], "vocabulary": words}))["tracks"][0]["genres"] == ["t1"]
 assert json.load(call("/folders", {"tracks": [{}]}))["folders"][0]["name"] == "t1"
-assert json.load(call("/ideas", {"set": "1. Song", "language": "en"}))["ideas"] == ["Open calmer", "End brighter", "Swap one"]
 assert status("/tags", {"tracks": [{}]}) == 502
 import wave
 from pathlib import Path
@@ -134,5 +130,5 @@ assert state["key"] and not state["astra"] and state["listener"] == "haiku" and 
 assert "claude-haiku-5-5" in (temp / "models").read_text().splitlines()[-1]
 assert status("/settings", {"listener": "gpt-1"}) == 502 and status("/settings", {"key": "sk\nMOCA=1"}) == 502
 assert not json.load(call("/settings", {"key": ""}))["key"] and "sk-good" not in (temp / ".env").read_text()
-print("PASS: chat with tools, tags, folders, ideas, listening with and without local models, measuring, settings, refusals and sign-in")
+print("PASS: chat with tools, tags, folders, listening with and without local models, measuring, settings, refusals and sign-in")
 PY

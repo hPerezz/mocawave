@@ -211,16 +211,6 @@
         }
       }
     },
-    "A 90 minute sunset, slow and organic, that ends dancing": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um pôr do sol de 90 minutos, lento e orgânico, que termina dançando"
-          }
-        }
-      }
-    },
     "API Key": {
       "localizations": {
         "pt-BR": {
@@ -317,6 +307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Incluir momento depois"
+          }
+        }
+      }
+    },
+    "Add a surprise": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma surpresa"
           }
         }
       }
@@ -721,6 +721,16 @@
         }
       }
     },
+    "Calmer opening": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começo mais calmo"
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "pt-BR": {
@@ -1121,6 +1131,16 @@
         }
       }
     },
+    "Darker mood": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clima mais dark"
+          }
+        }
+      }
+    },
     "Delete Set": {
       "localizations": {
         "pt-BR": {
@@ -1311,16 +1331,6 @@
         }
       }
     },
-    "End %@ with a track everyone will remember": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Termine %@ com uma faixa que todo mundo vai lembrar"
-          }
-        }
-      }
-    },
     "Energy": {
       "localizations": {
         "pt-BR": {
@@ -1421,16 +1431,6 @@
         }
       }
     },
-    "Find something that joins %@ and %@ better": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ache algo que ligue melhor %@ e %@"
-          }
-        }
-      }
-    },
     "Find tracks to add": {
       "localizations": {
         "pt-BR": {
@@ -1467,6 +1467,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Combina"
+          }
+        }
+      }
+    },
+    "Fix the timing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acertar os tempos"
           }
         }
       }
@@ -1811,6 +1821,16 @@
         }
       }
     },
+    "Less repetition": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menos repetitivo"
+          }
+        }
+      }
+    },
     "Let Moca review the tags and suggest folders. It reads titles, tags, BPM and folder names. Your files stay as they are.": {
       "localizations": {
         "pt-BR": {
@@ -2001,16 +2021,6 @@
         }
       }
     },
-    "Make %@ calmer and more mysterious": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixe %@ mais calmo e misterioso"
-          }
-        }
-      }
-    },
     "Make This the Anchor": {
       "localizations": {
         "pt-BR": {
@@ -2181,16 +2191,6 @@
         }
       }
     },
-    "Moca is thinking of ideas": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Moca está pensando em ideias"
-          }
-        }
-      }
-    },
     "Moca stopped before finishing. Try again.": {
       "localizations": {
         "pt-BR": {
@@ -2271,6 +2271,26 @@
         }
       }
     },
+    "More groove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais groove"
+          }
+        }
+      }
+    },
+    "More vocals": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais vocais"
+          }
+        }
+      }
+    },
     "Move Down": {
       "localizations": {
         "pt-BR": {
@@ -2337,6 +2357,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nova aba"
+          }
+        }
+      }
+    },
+    "New Year’s Eve, 2 hours": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réveillon, 2 horas"
           }
         }
       }
@@ -2797,6 +2827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pausar (Espaço)"
+          }
+        }
+      }
+    },
+    "Peak time, 1 hour": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auge da pista, 1 hora"
           }
         }
       }
@@ -3531,6 +3571,16 @@
         }
       }
     },
+    "Smooth the mixes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suavizar os mixes"
+          }
+        }
+      }
+    },
     "Some items could not be saved for the next session.": {
       "localizations": {
         "pt-BR": {
@@ -3681,6 +3731,16 @@
         }
       }
     },
+    "Stronger ending": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Final mais forte"
+          }
+        }
+      }
+    },
     "Suggested": {
       "localizations": {
         "pt-BR": {
@@ -3697,6 +3757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Faixas sugeridas"
+          }
+        }
+      }
+    },
+    "Sunset, 90 minutes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pôr do sol, 90 min"
           }
         }
       }
@@ -4041,16 +4111,6 @@
         }
       }
     },
-    "Two hours for New Year’s Eve, with a huge drop at minute 60": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Duas horas para o Réveillon, com um drop enorme no minuto 60"
-          }
-        }
-      }
-    },
     "Two measured tracks needed. Wait for the scan or rescan the folder.": {
       "localizations": {
         "pt-BR": {
@@ -4127,6 +4187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vocal"
+          }
+        }
+      }
+    },
+    "Warm-up, 1 hour": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm-up, 1 hora"
           }
         }
       }

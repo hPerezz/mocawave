@@ -221,28 +221,6 @@ final class DJSetTools {
         return lines.joined(separator: "\n")
     }
 
-    // MARK: Ideas
-
-    /// What Moca reads to suggest the next request: the set, and what else is at hand.
-    func outlook() async throws -> [String: Any] {
-        let set = try current()
-        let music = try await run("search_tracks", ["limit": 40, "not_in_set": true]).text
-        return ["set": set.order.isEmpty ? "New and empty." : overview(set), "music at hand": music]
-    }
-
-    /// Ideas from the measurements alone, for when Moca cannot be reached.
-    func plainIdeas() -> [String] {
-        guard let set = try? current(), !set.order.isEmpty else {
-            return [String(localized: "Two hours for New Year’s Eve, with a huge drop at minute 60"), String(localized: "A 90 minute sunset, slow and organic, that ends dancing")]
-        }
-        let order = set.order, results = session.queue.results
-        let worst = zip(order, order.dropFirst()).max { DJSetTransition(results[$0.0], results[$0.1]).cost < DJSetTransition(results[$1.0], results[$1.1]).cost }
-        var ideas = worst.map { [String(localized: "Find something that joins \(title($0.0)) and \(title($0.1)) better")] } ?? []
-        if let first = set.moments?.first { ideas.append(String(localized: "Make \(first.name) calmer and more mysterious")) }
-        if let last = set.moments?.last, set.moments?.count != 1 { ideas.append(String(localized: "End \(last.name) with a track everyone will remember")) }
-        return ideas
-    }
-
     // MARK: Tools
 
     private func edit(_ note: String, _ icon: String, _ change: (inout DJLiveSet) -> Void) throws -> Outcome {

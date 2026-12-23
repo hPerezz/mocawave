@@ -78,7 +78,7 @@ struct DJLiveSetView: View {
                             DJSetMoca(chat: session.chat, library: library, set: set,
                                          send: { session.chat.send($0, to: id, session: session, library: library, play: play) },
                                          expand: { session.openChat = id },
-                                         think: { session.chat.think(about: id, session: session, library: library) })
+                                         ideas: { session.chat.ideas(set, session: session) })
                                 // Out of the way of the verdict while a track is dragged.
                                 .opacity(insertion == nil ? 1 : 0).animation(.easeOut(duration: 0.12), value: insertion == nil)
                         }

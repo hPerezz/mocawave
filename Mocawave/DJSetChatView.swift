@@ -55,9 +55,8 @@ struct DJSetChatView: View {
                 gathered = true
                 session.queue.enqueue(catalogue.filter { session.queue.results[$0] == nil })
                 listen()
-                think()
             }
-            .onChange(of: session.queue.pending.count) { _ in listen(); think() }
+            .onChange(of: session.queue.pending.count) { _ in listen() }
             // After the window has placed its own focus.
             .task { try? await Task.sleep(nanoseconds: 200_000_000); writing = true }
             .onExitCommand { close(false) }
@@ -66,12 +65,6 @@ struct DJSetChatView: View {
 
     private func listen() {
         signals.request(catalogue.filter { session.queue.results[$0] != nil }) { session.queue.results[$0]?.bpm }
-    }
-
-    /// Ideas need music that was already read: all of it, or enough to know its taste.
-    private func think() {
-        guard gathered, !catalogue.isEmpty, session.queue.pending.isEmpty || session.queue.results.count >= 40 else { return }
-        chat.think(about: id, session: session, library: library)
     }
 
     // MARK: Header
@@ -145,15 +138,15 @@ struct DJSetChatView: View {
                     ForEach(styles, id: \.name) { style in chip(style.name, count: style.count, on: picked.contains(style.name)) { toggle(style.name) } }
                 }
             }
-            if !catalogue.isEmpty { ideas }
+            if !catalogue.isEmpty { ideas(set) }
         } else {
             Text("What should we change?").font(.system(size: 22, weight: .semibold))
-            ideas
+            ideas(set)
         }
     }
 
-    private var ideas: some View {
-        DJSetIdeas(ideas: chat.ideas[id], send: { text = $0; compose() }, edit: { text = $0; writing = true }).padding(.top, 4)
+    private func ideas(_ set: DJLiveSet) -> some View {
+        DJSetIdeas(ideas: chat.ideas(set, session: session), send: { text = $0; compose() }, edit: { text = $0; writing = true }).padding(.top, 4)
     }
 
     private func toggle(_ name: String) { if picked.remove(name) == nil { picked.insert(name) } }
@@ -163,7 +156,7 @@ struct DJSetChatView: View {
     private func composer(_ set: DJLiveSet) -> some View {
         let ready = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (items.isEmpty && !picked.isEmpty)
         return VStack(alignment: .leading, spacing: 6) {
-            if !items.isEmpty, work == nil, items.last?.kind != .choices { ideas.padding(.bottom, 4) }
+            if !items.isEmpty, work == nil, items.last?.kind != .choices { ideas(set).padding(.bottom, 4) }
             DJSetChatField(text: $text, prompt: prompt(set), working: work != nil, ready: ready, writing: $writing, send: compose) { chat.cancel(id) }
             if items.isEmpty {
                 Text("Moca uses Claude: it reads your message and the track list (title, artist, tags, BPM, key, energy, length), never the audio.\(session.signals.astra ? " New tracks in the library are sent to GPT-6.3 Astra to be heard." : "")")
@@ -378,53 +371,36 @@ struct MocaProgress: View {
     }
 }
 
-/// Things to ask for, written by Moca about this very set. A click sends the words.
+/// Short things to ask for, two by two. A click sends the words.
 struct DJSetIdeas: View {
-    let ideas: DJSetChat.Ideas?
+    let ideas: [String]
     let send: (String) -> Void
     /// Puts the words in the field, to change them first.
     let edit: (String) -> Void
     @State private var near: String?
-    @State private var dim = false
-    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let list = ideas?.list {
-                ForEach(list, id: \.self) { idea in
-                    Button { send(idea) } label: {
-                        row { Text(idea).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
-                            .background(Color.primary.opacity(near == idea ? 0.13 : 0.06), in: RoundedRectangle(cornerRadius: 10))
-                            .contentShape(Rectangle())
+        LazyVGrid(columns: [GridItem(spacing: 6), GridItem()], spacing: 6) {
+            ForEach(ideas, id: \.self) { idea in
+                Button { send(idea) } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "sparkle").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(LinearGradient(colors: [Color(red: 0.45, green: 0.66, blue: 1), Color(red: 0.74, green: 0.52, blue: 1)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        Text(idea).lineLimit(1)
                     }
-                    .buttonStyle(.plain)
-                    .onHover { over in if over { near = idea } else if near == idea { near = nil } }
-                    .help("Sends this to Moca. You can undo what it changes.")
-                    .contextMenu { Button("Edit before Sending") { edit(idea) } }
-                    .accessibilityAction(named: "Edit before sending") { edit(idea) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).frame(height: 30)
+                    .background(Color.primary.opacity(near == idea ? 0.13 : 0.06), in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
                 }
-            } else {
-                ForEach([0.82, 0.64, 0.74], id: \.self) { width in
-                    row { GeometryReader { box in Capsule().fill(Color.primary.opacity(0.14)).frame(width: box.size.width * width, height: 8).frame(maxHeight: .infinity) } }
-                        .frame(height: 31)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .opacity(dim ? 0.5 : 1)
-                .animation(still ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: dim)
-                .onAppear { dim = !still }
-                .accessibilityElement(children: .ignore).accessibilityLabel("Moca is thinking of ideas")
+                .buttonStyle(.plain)
+                .onHover { over in if over { near = idea } else if near == idea { near = nil } }
+                .help("Sends this to Moca. You can undo what it changes.")
+                .contextMenu { Button("Edit before Sending") { edit(idea) } }
+                .accessibilityAction(named: "Edit before sending") { edit(idea) }
             }
         }
-        .font(.system(size: 12.5)).multilineTextAlignment(.leading)
-    }
-
-    private func row<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "sparkle").font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: [Color(red: 0.45, green: 0.66, blue: 1), Color(red: 0.74, green: 0.52, blue: 1)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            content()
-        }
-        .padding(.horizontal, 10).padding(.vertical, 7)
+        .font(.system(size: 12.5))
     }
 }
 
@@ -518,8 +494,8 @@ struct DJSetMoca: View {
     let set: DJLiveSet
     let send: (String) -> Void
     let expand: () -> Void
-    /// Asks for ideas about the set as it is now.
-    let think: () -> Void
+    /// Short things to ask for, about the set as it is now.
+    let ideas: () -> [String]
 
     @State private var open = false
     @State private var near = false
@@ -547,7 +523,6 @@ struct DJSetMoca: View {
         withAnimation(still ? nil : .easeOut(duration: 0.18)) { open = value }
         seen = chat.items[id]?.count ?? 0
         // The field exists only after the panel is drawn.
-        if value { think() }
         if value { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { writing = true } }
     }
 
@@ -605,7 +580,7 @@ struct DJSetMoca: View {
                 }
             }
             // A question from Moca is answered first.
-            if work == nil, recent.last?.kind != .choices { DJSetIdeas(ideas: chat.ideas[id], send: send, edit: { text = $0; writing = true }) }
+            if work == nil, recent.last?.kind != .choices { DJSetIdeas(ideas: ideas(), send: send, edit: { text = $0; writing = true }) }
             DJSetChatField(text: $text, prompt: self.set.order.isEmpty ? String(localized: "Describe the night") : String(localized: "Ask for a change"), working: work != nil,
                            ready: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, writing: $writing, send: submit) { chat.cancel(id) }
         }
