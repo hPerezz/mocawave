@@ -301,12 +301,32 @@
         }
       }
     },
+    "Add Anyway": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar mesmo assim"
+          }
+        }
+      }
+    },
     "Add Files or Folders…": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Incluir músicas ou pastas…"
+          }
+        }
+      }
+    },
+    "Add Here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar aqui"
           }
         }
       }
@@ -1661,6 +1681,26 @@
         }
       }
     },
+    "Goes to %@, where it fits best.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai para %@, onde encaixa melhor."
+          }
+        }
+      }
+    },
+    "Goes to that point of the set and shows the track between its neighbours. Nothing changes yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai até esse ponto do set e mostra a faixa entre as vizinhas. Nada muda ainda."
+          }
+        }
+      }
+    },
     "Groove": {
       "localizations": {
         "pt-BR": {
@@ -1707,6 +1747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ajuda"
+          }
+        }
+      }
+    },
+    "Hide Place": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esconder lugar"
           }
         }
       }
@@ -2601,12 +2651,42 @@
         }
       }
     },
+    "No Fit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem lugar"
+          }
+        }
+      }
+    },
     "No clock, count from zero": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Sem relógio, contar do zero"
+          }
+        }
+      }
+    },
+    "No easy place in this set. Click to see the closest one, in %@.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem lugar fácil neste set. Clique para ver o mais próximo, em %@."
+          }
+        }
+      }
+    },
+    "No easy place. This is the closest": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem lugar fácil. Este é o mais próximo"
           }
         }
       }
@@ -3697,6 +3777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar próxima aba"
+          }
+        }
+      }
+    },
+    "Show Place": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver lugar"
           }
         }
       }

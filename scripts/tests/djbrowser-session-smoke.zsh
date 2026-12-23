@@ -35,6 +35,7 @@ trap 'rm -rf -- "$scratch"' EXIT
     func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {}
 }
 @MainActor final class DJSetChat: ObservableObject {}
+struct DJPlacePreview {}
 
 @MainActor enum FixtureStorage {
     static let suite = "DJBrowserSessionSmoke." + UUID().uuidString

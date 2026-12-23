@@ -23,6 +23,8 @@ struct DJSetOffer: View {
         let failed: Bool
         /// Tracks of the sets already read: their places get better as they arrive.
         let known: Int
+        /// Beats read so far: they move the minute a little.
+        let bars: Int
     }
 
     private var track: URL? { vm.loadedURL.map { session.shown($0.standardizedFileURL) } }
@@ -33,7 +35,7 @@ struct DJSetOffer: View {
         let results = session.queue.results, info = track.flatMap { results[$0] }
         return Input(track: track, sets: library.sets, info: info, energy: track.flatMap { session.signals.energy($0, info)?.tenths },
                      failed: track.map(session.queue.failed.contains) ?? false,
-                     known: Set(library.sets.flatMap(\.order)).filter { results[$0] != nil }.count)
+                     known: Set(library.sets.flatMap(\.order)).filter { results[$0] != nil }.count, bars: session.signals.bars.count)
     }
 
     /// Sets that could take it, the one where it fits best first and empty ones last.
@@ -55,6 +57,7 @@ struct DJSetOffer: View {
             }
         }
         .task(id: input) { await look() }
+        .onDisappear { if session.preview?.track == track { session.preview = nil } }
     }
 
     private func bar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -96,6 +99,15 @@ struct DJSetOffer: View {
                 }
                 .help(spot.fit.reason)
                 Spacer(minLength: 8)
+                let showing = session.preview?.set == target.id && session.preview?.track == track
+                Button { showing ? session.preview = nil : show(track, in: target, at: spot) } label: {
+                    Text(showing ? "Hide Place" : "Show Place")
+                        .font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 12).frame(height: 28)
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.22))).contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Goes to that point of the set and shows the track between its neighbours. Nothing changes yet.")
                 Button { add(track, to: target, at: spot) } label: {
                     Text(shown == nil ? String(localized: "Add to \(target.name)") : String(localized: "Add to This Set"))
                         .font(.system(size: 12, weight: .semibold)).foregroundColor(.white).lineLimit(1)
@@ -193,7 +205,19 @@ struct DJSetOffer: View {
                 ($0.id, DJSetPlace.best(track, in: $0, durations: lengths, metadata: metadata, energies: levels, bars: bars))
             })
         }.value
-        if !Task.isCancelled { spots = found }
+        guard !Task.isCancelled else { return }
+        spots = found
+        // The set changed under the preview: it moves to what is the best place now.
+        if let shown = session.preview, shown.track == track {
+            let place = found[shown.set]?.first
+            if place != shown.place { session.preview = place.map { .init(set: shown.set, track: track, place: $0) } }
+        }
+    }
+
+    private func show(_ track: URL, in set: DJLiveSet, at place: DJSetPlace) {
+        if current != set.id { session.source = .liveSet(set.id) }
+        session.preview = .init(set: set.id, track: track, place: place)
+        session.revealsPreview = true
     }
 
     private func add(_ track: URL, to set: DJLiveSet, at spot: DJSetPlace) {
@@ -209,6 +233,7 @@ struct DJSetOffer: View {
             } else { $0.insert(track, moment: spot.moment.id, before: spot.before) }
         }
         guard added, let after = library.sets.first(where: { $0.id == set.id }) else { return }
+        session.preview = nil
         placed = Placed(set: after, spot: spot)
         session.query = ""
         session.source = .liveSet(set.id)

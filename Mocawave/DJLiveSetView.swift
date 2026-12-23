@@ -23,6 +23,14 @@ struct DJLiveSetView: View {
     @State private var carry = DJSetCarry()
     @GestureState private var holding = false
     @State private var fixes: [DJSetComposer.Fix] = []
+    /// The best place for each track on the bench, so the list says which ones have one.
+    @State private var places: [URL: DJSetPlace] = [:]
+
+    private struct PlacesInput: Equatable {
+        let set: DJLiveSet?
+        let durations: [URL: Double]
+        let read: Int, measured: Int, bars: Int
+    }
     @State private var composing = false
     @State private var benchOpen = true
     @State private var showExport = false
@@ -75,7 +83,7 @@ struct DJLiveSetView: View {
                     Divider()
                     ScrollViewReader { proxy in
                         GeometryReader { geometry in
-                            list(set, schedule: schedule, wide: geometry.size.width >= 760)
+                            list(set, schedule: previewed(set, durations: lengths) ?? schedule, wide: geometry.size.width >= 760)
                         }
                         .overlay(alignment: .bottomTrailing) {
                             DJSetMoca(chat: session.chat, library: library, set: set,
@@ -96,8 +104,10 @@ struct DJLiveSetView: View {
                                      },
                                      play: { url, seconds in session.selection = url; play(url, seconds) }, seek: seek,
                                      accessory: AnyView(exportButton(set, schedule: schedule)))
-                            .onAppear { reveal(in: set, proxy) }
+                            .onAppear { reveal(in: set, proxy); revealPreview(in: set, proxy) }
                             .onChange(of: session.reveal) { _ in reveal(in: self.set ?? set, proxy) }
+                            .onChange(of: session.revealsPreview) { _ in revealPreview(in: self.set ?? set, proxy) }
+                            .onChange(of: session.preview) { _ in revealPreview(in: self.set ?? set, proxy) }
                     }
                 }
             }
@@ -107,6 +117,13 @@ struct DJLiveSetView: View {
             .onDisappear { session.holdsPlayer = false }
             .onChange(of: set.order + (set.bench ?? [])) { urls in session.queue.enqueue(missing(urls)); listen() }
             .task(id: FixInput(set: set, durations: lengths, bars: signals.bars)) { await suggest(set, durations: lengths) }
+            .task(id: PlacesInput(set: set, durations: lengths, read: session.queue.results.count, measured: signals.labels.count, bars: signals.bars.count)) {
+                await findPlaces(set, durations: lengths)
+            }
+            // The night changed: what was being shown for a benched track no longer holds.
+            .onChange(of: set) { now in
+                if let shown = session.preview, shown.set == id, now.order.contains(shown.track) || now.bench?.contains(shown.track) == true { session.preview = nil }
+            }
             .background(shortcuts)
             .onDrop(of: [.fileURL], isTargeted: $fileDrop) { providers in
                 DJLibraryImport.collect(providers) { urls in add(files: urls.compactMap { $0 }) }
@@ -124,10 +141,52 @@ struct DJLiveSetView: View {
         }
     }
 
+    /// Scrolls to the place being shown, once, by the track beside it: rows not built yet can only be found by their track.
+    private func revealPreview(in set: DJLiveSet, _ proxy: ScrollViewProxy) {
+        guard session.revealsPreview, let shown = session.preview, shown.set == id,
+              let moment = set.moments?.first(where: { $0.id == shown.place.moment.id }) else { return }
+        session.foldedMoments.remove(moment.id)
+        DispatchQueue.main.async {
+            session.revealsPreview = false
+            withAnimation(.easeOut(duration: 0.25)) {
+                if let near = shown.place.before ?? moment.tracks.last { proxy.scrollTo(near, anchor: .center) }
+                else { proxy.scrollTo(moment.id, anchor: .center) }
+            }
+        }
+    }
+
+    /// The night with the track being shown in it, so every time and mix on the list is the one it would have.
+    private func previewed(_ set: DJLiveSet, durations: [URL: Double]) -> DJSetSchedule? {
+        guard let shown = session.preview, shown.set == id, !set.order.contains(shown.track) else { return nil }
+        var next = set, durations = durations
+        next.insert(shown.track, moment: shown.place.moment.id, before: shown.place.before)
+        if let length = session.queue.results[shown.track]?.duration, length > 0 { durations[shown.track] = length }
+        return DJSetSchedule(next, durations: durations, bars: signals.bars)
+    }
+
+    /// The track in the place it would take, between the two it would play with.
+    @ViewBuilder
+    private func preview(before url: URL?, in moment: DJSetMoment, set: DJLiveSet, schedule: DJSetSchedule) -> some View {
+        if let shown = session.preview, shown.set == id, shown.place.moment.id == moment.id,
+           url == shown.place.before.flatMap({ moment.tracks.contains($0) ? $0 : nil }) {
+            DJLandingFrame(fit: shown.place.fit, title: title(shown.track),
+                           starts: DJSetClock.text(schedule.slots.first { $0.url == shown.track }?.start ?? shown.place.start, start: set.startsAt),
+                           add: { add(shown.track, at: shown.place) },
+                           cancel: {
+                               session.preview = nil
+                               // Back to where it was asked from.
+                               if set.bench?.contains(shown.track) == true { session.reveal = shown.track }
+                           })
+                .padding(.vertical, 3)
+                .transition(.opacity)
+        }
+    }
+
     /// Brings a track that was just added into view, unfolding its moment.
     private func reveal(in set: DJLiveSet, _ proxy: ScrollViewProxy) {
-        guard let url = session.reveal, let moment = set.moments?.first(where: { $0.tracks.contains(url) }) else { return }
-        session.foldedMoments.remove(moment.id)
+        guard let url = session.reveal else { return }
+        if let moment = set.moments?.first(where: { $0.tracks.contains(url) }) { session.foldedMoments.remove(moment.id) }
+        else if set.bench?.contains(url) != true { return }
         DispatchQueue.main.async {
             session.reveal = nil
             withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(url, anchor: .center) }
@@ -165,6 +224,25 @@ struct DJLiveSetView: View {
             DJSetComposer.fixes(set, durations: durations, metadata: metadata, bars: bars)
         }.value
         if !Task.isCancelled { fixes = found }
+    }
+
+    private func findPlaces(_ set: DJLiveSet, durations: [URL: Double]) async {
+        guard set.moments != nil, let bench = set.bench, !bench.isEmpty else { places = [:]; return }
+        // Readings arrive one by one, and edits come in bursts.
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        let metadata = session.queue.results, energies = tenths(set.order + bench), bars = signals.bars
+        var found: [URL: DJSetPlace] = [:]
+        for track in bench where metadata[track] != nil {
+            guard !Task.isCancelled else { return }
+            found[track] = await Task.detached(priority: .utility) {
+                DJSetPlace.best(track, in: set, durations: durations, metadata: metadata, energies: energies, bars: bars, limit: 1).first
+            }.value
+        }
+        if !Task.isCancelled, places != found { places = found }
+    }
+
+    private func tenths(_ tracks: [URL]) -> [URL: Int] {
+        Dictionary(tracks.compactMap { url in signals.energy(url, session.queue.results[url]).map { (url, $0.tenths) } }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: Editing
@@ -417,6 +495,7 @@ struct DJLiveSetView: View {
                 header(moment, index: index, set: set, schedule: schedule)
                 if !session.foldedMoments.contains(moment.id) {
                     ForEach(moment.tracks, id: \.self) { url in
+                        preview(before: url, in: moment, set: set, schedule: schedule)
                         if let position = schedule.slots.firstIndex(where: { $0.url == url }) {
                             row(url, slot: schedule.slots[position],
                                 previous: position > 0 ? schedule.slots[position - 1].url : nil,
@@ -424,6 +503,7 @@ struct DJLiveSetView: View {
                                 .id(url)
                         }
                     }
+                    preview(before: nil, in: moment, set: set, schedule: schedule)
                     if moment.tracks.isEmpty {
                         Text("Drag tracks here").font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, minHeight: 30)
@@ -567,7 +647,7 @@ struct DJLiveSetView: View {
             color: slot.map { MocaTheme.energy(set.moments?[$0.moment].energy ?? 3) } ?? .secondary.opacity(0.5),
             anchor: set.anchor == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url,
             selected: session.selection == url, waveforms: session.waveformQueue, wide: wide,
-            place: slot == nil ? { place(url, in: set) } : nil,
+            place: slot == nil ? { place(url, in: set) } : nil, best: slot == nil ? places[url] : nil,
             replace: slot == nil ? nil : { pick(url, .replace) })
             .overlay(alignment: .top) {
                 if insertion == .track(url, after: false), let fit = landing(in: set) { DJLandingFrame(fit: fit, title: dragged.map(title) ?? "").offset(y: -DJSetTrackRow.height / 2) }
@@ -599,13 +679,21 @@ struct DJLiveSetView: View {
         picking = Picking(url: url, way: way)
     }
 
-    /// The + on a benched track sends it where it fits best, in the whole night or in one moment, and shows it there.
+    /// Add on a benched track sends it where it fits best, in the whole night or in one moment, and shows it there.
+    /// Where nothing mixes, it only shows the closest there is: adding it anyway is the artist's call.
     private func place(_ url: URL, in set: DJLiveSet, moment: UUID? = nil) {
-        let results = session.queue.results
-        var energies: [URL: Int] = [:]
-        for track in set.order + [url] { energies[track] = signals.energy(track, results[track])?.tenths }
-        guard let spot = DJSetPlace.best(url, in: set, durations: durations(set), metadata: results, energies: energies,
+        guard let spot = DJSetPlace.best(url, in: set, durations: durations(set), metadata: session.queue.results, energies: tenths(set.order + [url]),
                                          bars: signals.bars, within: moment, limit: 1).first else { return }
+        session.selection = url
+        if moment == nil, spot.fit.light == .no {
+            session.preview = .init(set: id, track: url, place: spot)
+            session.revealsPreview = true
+        } else { add(url, at: spot) }
+    }
+
+    private func add(_ url: URL, at spot: DJSetPlace) {
+        session.preview = nil
+        if url == session.offer, let original = store.selected.viewModel.loadedURL { session.keep(original) }
         edit { $0.insert(url, moment: spot.moment.id, before: spot.before) }
         session.selection = url
         session.reveal = url
@@ -696,6 +784,12 @@ extension DJDropFit {
         }
     }
 
+    /// The reason with its verdict in the app's language.
+    var line: String {
+        guard reason.hasPrefix(light.word) else { return reason }
+        return NSLocalizedString(light.word, comment: "") + reason.dropFirst(light.word.count)
+    }
+
     var color: Color {
         switch light {
         case .yes: return MocaTheme.color(for: .perfect)
@@ -710,6 +804,16 @@ extension DJDropFit {
 private struct DJLandingFrame: View {
     let fit: DJDropFit
     let title: String
+    /// When it would come in, where the rows show theirs.
+    var starts: String?
+    /// Only while nothing is being dragged: what to do with the place shown.
+    var add: (() -> Void)?
+    var cancel: (() -> Void)?
+
+    /// Where nothing mixes, the place shown is the closest there is.
+    private var line: String {
+        add != nil && fit.light == .no ? String(localized: "No easy place. This is the closest") + " · " + fit.reason.dropFirst(fit.light.word.count + 3) : fit.line
+    }
 
     var body: some View {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -721,14 +825,32 @@ private struct DJLandingFrame: View {
                     Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Spacer(minLength: 12)
                     Image(systemName: fit.icon).font(.system(size: 10)).foregroundStyle(fit.color)
-                    Text(fit.reason).font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).layoutPriority(1)
+                    Text(line).font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).layoutPriority(1)
+                    if let add {
+                        Button(action: add) {
+                            Text(fit.light == .no ? "Add Anyway" : "Add Here").font(.system(size: 11.5, weight: .semibold)).fixedSize()
+                                .padding(.horizontal, 10).frame(height: 24)
+                                .background(Color.primary.opacity(0.1), in: Capsule()).contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain).padding(.leading, 6)
+                    }
+                    if let cancel {
+                        Button(action: cancel) {
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Hide Place").accessibilityLabel("Hide Place")
+                    }
                 }
                 .padding(.leading, 114).padding(.trailing, 14)
             }
+            .overlay(alignment: .leading) {
+                if let starts { Text(starts).font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).padding(.leading, 26) }
+            }
             .padding(.horizontal, 6)
             .frame(height: DJSetTrackRow.height)
-            .allowsHitTesting(false)
-            .accessibilityLabel(fit.reason)
+            .allowsHitTesting(add != nil)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel([title, starts, line].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -859,6 +981,8 @@ private struct DJSetTrackRow: View {
     let waveforms: DJWaveformQueue
     let wide: Bool
     let place: (() -> Void)?
+    /// For a benched track, the best place found for it.
+    let best: DJSetPlace?
     let replace: (() -> Void)?
     @State private var hovering = false
 
@@ -876,17 +1000,36 @@ private struct DJSetTrackRow: View {
         return "\(advice)\(short)\(why)\n\(transition.text)\nThe two overlap for \(mixText ?? DJSetClock.length(mix))" + (newStyle ? "\nStyle changes to \(style ?? "")" : "")
     }
 
+    /// Says before the click whether the track has a good place in the set.
+    private func addButton(_ place: @escaping () -> Void) -> some View {
+        let none = best?.fit.light == .no
+        return Button(action: place) {
+            HStack(spacing: 5) {
+                if let best, best.fit.light != .unknown {
+                    Image(systemName: best.fit.icon).font(.system(size: 9)).foregroundStyle(best.fit.color)
+                } else { Image(systemName: "plus").font(.system(size: 9, weight: .bold)) }
+                Text(none ? "No Fit" : "Add").foregroundStyle(none ? Color.secondary : .primary)
+            }
+            .font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(Color.primary.opacity(hovering ? 0.13 : 0.07), in: Capsule()).contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(addHelp)
+        .accessibilityLabel("Add \(title) to the set").accessibilityHint(addHelp)
+    }
+
+    private var addHelp: String {
+        guard let best else { return String(localized: "Add to the set where it fits best") }
+        let line = best.fit.line
+        return best.fit.light == .no ? String(localized: "No easy place in this set. Click to see the closest one, in \(best.moment.name).") + "\n" + line
+            : String(localized: "Goes to \(best.moment.name), where it fits best.") + "\n" + line
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 28)
-            if let place {
-                Button(action: place) { Image(systemName: "plus.circle").font(.system(size: 15)) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                    .help("Add to the set where it fits best")
-                    .accessibilityLabel("Add \(title) to the set")
-            } else {
-                Text(starts ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-            }
+            Text(starts ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
             DJAlbumCover(url: url, size: 28)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
@@ -916,7 +1059,7 @@ private struct DJSetTrackRow: View {
                 .frame(width: 142, alignment: .leading)
                 .help([newStyle ? String(localized: "The style changes here") : nil, styleDetail].compactMap { $0 }.joined(separator: "\n"))
             }
-            HStack(spacing: 6) {
+            if let place { addButton(place).frame(width: 76, alignment: .leading) } else { HStack(spacing: 6) {
                 if mix != nil, transition != nil {
                     Image(systemName: fit?.icon ?? "circle.dotted").font(.system(size: 9)).foregroundStyle(fit?.color ?? .secondary).frame(width: 12)
                     Text(LocalizedStringKey(fit.map { $0.light == .unknown ? "—" : $0.light.word } ?? "—")).foregroundStyle(.secondary)
@@ -925,7 +1068,7 @@ private struct DJSetTrackRow: View {
             .frame(width: 76, alignment: .leading)
             .help(transitionHelp)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(transitionHelp)
+            .accessibilityLabel(transitionHelp) }
             // Beside how it mixes: the other thing to know before playing it. The place is kept, so columns stay in line.
             Color.clear.frame(width: 14, height: 16).overlay(DJQualityMark(url: url))
             if wide { Group {
@@ -948,7 +1091,6 @@ private struct DJSetTrackRow: View {
             Text(key.map { notation.text($0) } ?? "—").lineLimit(1).frame(width: 34, alignment: .trailing)
         }
         .font(.system(size: 12))
-        .opacity(place == nil ? 1 : 0.78)
         .padding(.horizontal, 18).frame(height: Self.height)
         .background(selected ? Color.accentColor.opacity(0.19) : .clear)
         .overlay(alignment: .bottom) { Divider().opacity(0.4) }

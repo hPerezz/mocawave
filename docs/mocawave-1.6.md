@@ -58,10 +58,11 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
 - **Adicionar antes ou depois:** clique com o botão direito numa faixa e escolha **Adicionar faixa antes…** ou
   **Adicionar faixa depois…**. A lista traz as que combinam com as duas vizinhas.
 - **Encaixar uma música nova:** abra a música no player e clique em **← Planejar**. O Mocawave mostra o
-  melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Outro lugar ou set** traz as outras opções,
-  e dá para desfazer.
+  melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Ver lugar** rola até esse ponto e mostra a
+  faixa entre as vizinhas, sem mudar nada. **Outro lugar ou set** traz as outras opções, e dá para desfazer.
 - **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
-- **Banco:** as faixas que você tira esperam ali. O **+** devolve a faixa ao ponto do set onde ela encaixa melhor.
+- **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
+  encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.
 - O **!** laranja avisa que o arquivo tem qualidade baixa. Passe o mouse para ver o motivo.
 
 ## 5. Levar para o rekordbox

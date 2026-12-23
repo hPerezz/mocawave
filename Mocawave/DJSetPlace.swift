@@ -74,6 +74,13 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
     }
 }
 
+/// One place of one set, with the track that could go there.
+nonisolated struct DJPlacePreview: Equatable, Sendable {
+    let set: UUID
+    let track: URL
+    let place: DJSetPlace
+}
+
 nonisolated extension DJLiveSet {
     /// Puts a track that may be new to the set in one exact place.
     mutating func insert(_ track: URL, moment id: UUID, before target: URL?) {

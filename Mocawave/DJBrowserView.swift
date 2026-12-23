@@ -39,9 +39,13 @@ final class DJBrowserSession: ObservableObject {
     private var dismissedOffer: URL?
     /// A track the set list should bring into view.
     @Published var reveal: URL?
+    /// A track the set list shows in the place it would take, before it is there.
+    @Published var preview: DJPlacePreview?
+    /// The list still has to scroll to that place.
+    @Published var revealsPreview = false
 
     func offer(_ url: URL?) { offer = url == dismissedOffer ? nil : url }
-    func dismissOffer() { dismissedOffer = offer; offer = nil }
+    func dismissOffer() { dismissedOffer = offer; offer = nil; preview = nil }
 
     /// What was on screen when each new set was made, to start from it instead.
     var briefTracks: [UUID: [URL]] = [:]
