@@ -180,7 +180,7 @@ final class DJSetTools {
         let tags = signals.tags(url, info).all
         parts.append(tags.isEmpty ? "no tags" : tags.joined(separator: ", "))
         parts.append(info?.bpm.map { "\($0) BPM" } ?? "BPM ?")
-        parts.append(info?.key ?? "key ?")
+        parts.append(info?.key.map { KeyNotation.current.text($0) } ?? "key ?")
         parts.append(signals.energy(url, info).map { "E\($0.tenths)" } ?? "E?")
         parts.append(info?.duration.map { "\(Int($0.rounded()))s" } ?? "length ?")
         if let drop = signals.shapes[url]?.mainDrop { parts.append("drop at \(Int(drop.rounded()))s") }
@@ -261,9 +261,9 @@ final class DJSetTools {
             found = found.filter { url in signals.energy(url, results[url]).map { ((calm ?? 1)...max(calm ?? 1, hot ?? 10)).contains($0.tenths) } ?? false }
             words.append("energy \(calm ?? 1)–\(hot ?? 10)")
         }
-        if let text = input["near_key"] as? String, let key = CamelotKey(text) {
+        if let text = input["near_key"] as? String, let key = CamelotKey(tag: text) {
             found = found.filter { url in results[url]?.key.flatMap { CamelotKey($0) }.map { CamelotRelation(from: key, to: $0) <= .diagonal } ?? false }
-            words.append("mixes with \(key.code)")
+            words.append("mixes with \(key.shown)")
         }
         if input["not_in_set"] as? Bool == true { let order = Set(try current().order); found = found.filter { !order.contains($0) } }
         switch input["sort"] as? String {

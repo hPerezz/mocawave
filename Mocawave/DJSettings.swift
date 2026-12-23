@@ -101,6 +101,7 @@ struct DJSettings: View {
 
     @AppStorage(MocaLook.key) private var look = MocaLook.dark
     @AppStorage(MocaLanguage.key) private var language = MocaLanguage.system
+    @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     @AppStorage(DJSignalQueue.freelyKey) private var freely = 200
     @AppStorage(DJTimedSetExport.Cues.key) private var cues = DJTimedSetExport.Cues.all
     @State private var state: DJSetAgent.State?
@@ -205,6 +206,13 @@ struct DJSettings: View {
                 }
             }
         }
+        section {
+            row("Key Notation") {
+                chooser(Self.name(notation), label: "Key notation") {
+                    ForEach(KeyNotation.allCases, id: \.self) { item in pick(Self.name(item), on: item == notation) { notation = item } }
+                }
+            }
+        }
     }
 
     @ViewBuilder private var rekordbox: some View {
@@ -292,6 +300,10 @@ struct DJSettings: View {
 
     private static var library: URL? {
         FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first.map { DJTimedSetExport.libraryFile(musicRoot: $0.resolvingSymlinksInPath()) }
+    }
+
+    private static func name(_ notation: KeyNotation) -> Text {
+        notation == .camelot ? Text("Camelot (8A)") : Text("Notes (Am)")
     }
 
     private static func name(_ cues: DJTimedSetExport.Cues) -> Text {

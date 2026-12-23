@@ -33,6 +33,17 @@ import Foundation
             precondition(DJSetSchedule(next, durations: durations).slots[index].start == spot.start)
         }
 
+        // Files write keys in many ways; all of them mix as Camelot, also the ones read before.
+        for (tag, code) in [("Am", "8A"), ("C", "8B"), ("C#m", "12A"), ("Db", "3B"), ("B♭ min", "3A"), ("F# minor", "11A"), ("Cb", "1B"), ("gM", "9B"),
+                            ("b", "1B"), ("8a", "8A"), ("12B", "12B"), ("E major", "12B")] {
+            precondition(CamelotKey(tag: tag)?.code == code && info(120, tag).key == code, "\(tag): \(CamelotKey(tag: tag)?.code ?? "-")")
+        }
+        precondition(KeyNotation.camelot.text("Am") == "8A" && KeyNotation.notes.text("8A") == "Am" && KeyNotation.notes.text("12b") == "E" && KeyNotation.notes.text("?") == "?")
+        precondition(["", "H", "13A", "o", "Amx"].allSatisfy { CamelotKey(tag: $0) == nil })
+        let stored = try! JSONDecoder().decode(DJTrackMetadata.self, from: Data(#"{"title":"Old","duration":300,"bpm":122,"key":"Am"}"#.utf8))
+        precondition(stored == DJTrackMetadata(title: "Old", artist: nil, duration: 300, bpm: 122, key: "8A"))
+        precondition(DJSetTransition(stored, info(122, "8A")).keySteps == 0)
+
         // With equal mixes everywhere, it stays out of the way of an anchor that lands on time.
         for url in urls + [new] { metadata[url] = info(120, "8A"); energies[url] = 6 }
         set.anchor = urls[3]

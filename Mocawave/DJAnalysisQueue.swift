@@ -40,8 +40,18 @@ nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
         self.duration = duration
         self.fileGenre = fileGenre
         self.bpm = bpm
-        self.key = key
+        // One notation everywhere: files say "Am", mixes are compared in Camelot.
+        self.key = key.map { CamelotKey(tag: $0)?.code ?? $0 }
         self.traits = traits
+    }
+
+    /// Through the same door, so tracks read before are shown and compared like new ones.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(title: try values.decodeIfPresent(String.self, forKey: .title), artist: try values.decodeIfPresent(String.self, forKey: .artist),
+                  duration: try values.decodeIfPresent(Double.self, forKey: .duration), fileGenre: try values.decodeIfPresent(String.self, forKey: .fileGenre),
+                  bpm: try values.decodeIfPresent(Int.self, forKey: .bpm), key: try values.decodeIfPresent(String.self, forKey: .key),
+                  traits: try values.decodeIfPresent(DJAudioTraits.self, forKey: .traits))
     }
 }
 

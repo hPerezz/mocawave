@@ -280,7 +280,7 @@ nonisolated struct DJSetTransition: Equatable, Sendable {
             let gap = abs(a.number - b.number)
             let distance = min(gap, 12 - gap) + (a.isMajor == b.isMajor ? 0 : 1)
             keySteps = distance
-            parts.append(a == b ? "same key \(a.code)" : "\(a.code) → \(b.code)")
+            parts.append(a == b ? "same key \(a.shown)" : "\(a.shown) → \(b.shown)")
             if distance > 2 { level = max(level, 1) }
             cost += 0.6 * min(1, Double(distance) / 4)
         } else { cost += 0.25 }
@@ -316,7 +316,7 @@ nonisolated struct DJDropFit: Equatable, Sendable {
                 note(change > 0.08 ? 2 : change > 0.04 ? 1 : 0, "\(a) → \(b) BPM")
             }
             if let steps = mix.keySteps, let a = pair.0.metadata?.key, let b = pair.1.metadata?.key {
-                note(steps > 3 ? 2 : steps > 2 ? 1 : 0, "\(a) → \(b)")
+                note(steps > 3 ? 2 : steps > 2 ? 1 : 0, "\(KeyNotation.current.text(a)) → \(KeyNotation.current.text(b))")
             }
             if let a = pair.0.energy, let b = pair.1.energy {
                 note(abs(a - b) > 4 ? 2 : abs(a - b) > 2 ? 1 : 0, "energy \(a) → \(b)")

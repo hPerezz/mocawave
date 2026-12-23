@@ -46,7 +46,7 @@ enum DJNextTrack {
             default: continue
             }
 
-            var reason = "\(bpm) → \(nextBPM) BPM · \(key.code) → \(nextKey.code) (\(harmony))"
+            var reason = "\(bpm) → \(nextBPM) BPM · \(key.shown) → \(nextKey.shown) (\(harmony))"
             var energyGap: Double?
             if let energy, (1...10).contains(energy),
                let nextEnergy = track.energy, (1...10).contains(nextEnergy) {

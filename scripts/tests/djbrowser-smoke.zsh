@@ -92,6 +92,6 @@ SWIFT
 
 swiftc -swift-version 6 "$repo/Mocawave/DJFolderStore.swift" \
     "$repo/Mocawave/DJPlaylistOrder.swift" \
-    "$repo/Mocawave/DJAnalysisQueue.swift" \
+    "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" \
     "$scratch/BrowserSmoke.swift" -o "$scratch/browser-smoke"
 "$scratch/browser-smoke" "$scratch"

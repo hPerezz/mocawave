@@ -122,5 +122,5 @@ import Darwin
 SWIFT
 
 swiftc -D DJ_PROFILE_CLIENT_TEST -swift-version 6 -module-cache-path "$temp/modules" \
-    "$repo/Mocawave/DJAnalysisQueue.swift" "$temp/ProfileBridge.swift" -o "$temp/bridge"
+    "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$temp/ProfileBridge.swift" -o "$temp/bridge"
 "$temp/bridge" "$temp"

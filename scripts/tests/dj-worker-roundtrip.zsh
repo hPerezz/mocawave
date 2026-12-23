@@ -81,7 +81,7 @@ import Foundation
 SWIFT
 
 swiftc -D DJ_PROFILE_CLIENT_TEST -swift-version 6 -module-cache-path "$temp/modules" \
-    "$repo/Mocawave/DJAnalysisQueue.swift" "$temp/WorkerBridge.swift" -o "$temp/bridge"
+    "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$temp/WorkerBridge.swift" -o "$temp/bridge"
 PYTHONPATH="$repo" "${PYTHON:-python3}" -B "$temp/worker.py" "$temp" &
 worker_pid=$!
 for attempt in {1..100}; do

@@ -162,7 +162,7 @@ SWIFT
 
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
     "$temp/Dependencies.swift" "$temp/KeyTypes.swift" "$repo/Mocawave/AudioCache.swift" \
-    "$repo/Mocawave/Cues.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJClosedAnalysis.swift" \
+    "$repo/Mocawave/Cues.swift" "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJClosedAnalysis.swift" \
     "$repo/Mocawave/DJRekordboxPlan.swift" "$repo/Mocawave/DJRekordboxXML.swift" \
     "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"

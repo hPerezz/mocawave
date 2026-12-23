@@ -59,5 +59,5 @@ import Foundation
 }
 SWIFT
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
-    "$repo/Mocawave/DJAnalysisQueue.swift" "$temp/GenreFixture.swift" -o "$temp/fixture"
+    "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$temp/GenreFixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"

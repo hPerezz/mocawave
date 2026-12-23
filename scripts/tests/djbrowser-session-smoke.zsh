@@ -195,6 +195,6 @@ SWIFT
 } > "$scratch/SessionSmoke.swift"
 swiftc -module-cache-path "$scratch/module-cache" -swift-version 6 "$repo/Mocawave/DJFolderStore.swift" \
     "$repo/Mocawave/DJPlaylistOrder.swift" "$repo/Mocawave/DJPlaylistFile.swift" \
-    "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJWaveformQueue.swift" \
+    "$repo/Mocawave/Camelot.swift" "$repo/Mocawave/DJAnalysisQueue.swift" "$repo/Mocawave/DJWaveformQueue.swift" \
     "$repo/Mocawave/DJWaveformReader.swift" "$repo/Mocawave/DJGroove.swift" "$repo/Mocawave/DJCopies.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
 "$scratch/session-smoke" "$scratch" "$@"

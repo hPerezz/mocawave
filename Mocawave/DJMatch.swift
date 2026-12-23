@@ -89,7 +89,7 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
             case .clash: return 0.05
             }
         }
-        return both(scores).map { Reading(score: $0, text: around(place, mine.code) { code($0)?.code }) }
+        return both(scores).map { Reading(score: $0, text: around(place, mine.shown) { code($0)?.shown }) }
     }
 
     private static func tempo(_ track: Track, _ place: Place) -> Reading? {

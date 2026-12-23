@@ -9,6 +9,7 @@ struct DJSetChatView: View {
     @ObservedObject var signals: DJSignalQueue
     @ObservedObject var chat: DJSetChat
     let id: UUID
+    @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     let play: (URL, Double?) -> Void
     let seek: (URL, Double) -> Void
     /// Closes the chat. True when the artist wants to go on by hand with an empty set.
@@ -208,7 +209,7 @@ struct DJSetChatView: View {
                             HStack(spacing: 4) { Text(title(slot.url)).lineLimit(1); DJQualityMark(url: slot.url) }.frame(maxWidth: .infinity, alignment: .leading)
                             if let energy = signals.energy(slot.url, info) { EnergyCup(tenths: energy.tenths, height: 14) }
                             Text(info?.bpm.map(String.init) ?? "—").frame(width: 28, alignment: .trailing)
-                            Text(info?.key ?? "—").frame(width: 30, alignment: .trailing)
+                            Text(info?.key.map { notation.text($0) } ?? "—").frame(width: 30, alignment: .trailing)
                         }
                         .padding(.horizontal, 14).frame(height: 28)
                         .background(session.selection == slot.url ? Color.accentColor.opacity(0.19) : marks.contains(slot.url) ? MocaTheme.color(for: .perfect).opacity(0.14) : .clear)

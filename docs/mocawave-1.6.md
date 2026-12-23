@@ -53,8 +53,8 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
 - **À mão:** com o set aberto, busque no campo **Buscar faixas para incluir**.
 - **Mudar a ordem:** arraste a faixa pela lista. A borda mostra se ela combina com as vizinhas naquele lugar: verde
   combina, laranja é talvez, vermelho não combina.
-- **Trocar uma faixa:** passe o mouse na faixa e clique nas setas, ou use o botão direito. As opções vêm em ordem de
-  quanto combinam. O play mostra a onda logo abaixo; clique nela para pular.
+- **Trocar uma faixa:** passe o mouse na faixa e clique nas setas, ou use o botão direito. Aparecem primeiro
+  as que mais combinam; role para ver mais. O play mostra a onda logo abaixo; clique nela para pular.
 - **Encaixar uma música nova:** abra a música no player e clique em **← Planejar**. O Mocawave mostra o
   melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Outro lugar ou set** traz as outras opções,
   e dá para desfazer.
@@ -81,7 +81,8 @@ escolha não levar cues em **Ajustes › rekordbox**. Teste antes com um set peq
 
 ## 6. Ajustes
 
-**Geral** tem idioma (inglês ou português; feche e abra o app para trocar) e tema claro ou escuro.
+**Geral** tem idioma (inglês ou português; feche e abra o app para trocar), tema claro ou
+escuro e a notação do tom: Camelot (8A) ou notas (Am).
 
 ## Ainda não faz
 

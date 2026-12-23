@@ -113,7 +113,7 @@ nonisolated enum DJSonicOrder {
             parts.append("\(a) → \(b) BPM")
         }
         if let a = first.key, let b = second.key {
-            parts.append("\(a.code) → \(b.code)")
+            parts.append("\(KeyNotation.current.text(a.code)) → \(KeyNotation.current.text(b.code))")
         }
         return parts.joined(separator: " · ")
     }

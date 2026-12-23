@@ -9,6 +9,7 @@ struct DJLiveSetView: View {
     @ObservedObject var store: TabStore
     @ObservedObject var library: DJLiveSetStore
     @ObservedObject var signals: DJSignalQueue
+    @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     let id: UUID
     /// Plays a track, from a given second when the preview asks for one.
     let play: (URL, Double?) -> Void
@@ -544,7 +545,7 @@ struct DJLiveSetView: View {
 
     private func matches(_ url: URL, _ query: String) -> Bool {
         let info = session.queue.results[url]
-        return [title(url), info?.artist ?? "", url.lastPathComponent, info?.key ?? "", info?.bpm.map(String.init) ?? ""]
+        return [title(url), info?.artist ?? "", url.lastPathComponent, info?.key ?? "", info?.key.map { notation.text($0) } ?? "", info?.bpm.map(String.init) ?? ""]
             .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
@@ -848,6 +849,7 @@ private struct DJSetTrackRow: View {
     let transition: DJSetTransition?
     let fit: DJDropFit?
     let color: Color
+    @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     let anchor: Bool
     let playing: Bool
     let selected: Bool
@@ -940,7 +942,7 @@ private struct DJSetTrackRow: View {
             .frame(width: 44, alignment: .leading)
             Text(duration.map { DJSetClock.length($0) } ?? "—").monospacedDigit().frame(width: 40, alignment: .trailing)
             Text(bpm.map(String.init) ?? "—").monospacedDigit().frame(width: 34, alignment: .trailing)
-            Text(key ?? "—").lineLimit(1).frame(width: 34, alignment: .trailing)
+            Text(key.map { notation.text($0) } ?? "—").lineLimit(1).frame(width: 34, alignment: .trailing)
         }
         .font(.system(size: 12))
         .opacity(place == nil ? 1 : 0.78)

@@ -350,7 +350,7 @@ private struct DJSetHoverCard: View {
                     (abs($0) < 0.0005 ? "same" : String(format: "%+.1f%%", $0 * 100), abs($0) <= 0.04)
                 }
             }
-            line({ $0.metadata?.key }) { a, b in
+            line({ $0.metadata?.key.map { KeyNotation.current.text($0) } }) { a, b in
                 DJSetTransition(a.metadata, b.metadata).keySteps.map { ($0 == 0 ? "same" : $0 == 1 ? "1 step" : "\($0) steps", $0 <= 1) }
             }
             line({ $0.energy.map { "E\($0)" } }, cup: true) { a, b in

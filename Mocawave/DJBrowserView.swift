@@ -1374,6 +1374,7 @@ private struct DJBrowserTrackCells: View {
     let query: String
     let selected: Bool
     let grip: (() -> NSItemProvider)?
+    @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
 
     private var durationText: String {
         guard let duration, duration.isFinite, duration >= 0, duration < Double(Int.max) else { return "—" }
@@ -1385,7 +1386,7 @@ private struct DJBrowserTrackCells: View {
     private var energy: String? { profile?.energy.map { "Energy \($0)" } }
     private var humanTags: [String] { (profile?.tags ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }
     private var fields: [String] {
-        let basic = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", style.label ?? "", energy ?? ""]
+        let basic = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", key.map { notation.text($0) } ?? "", style.label ?? "", energy ?? ""]
         return basic + tags + (profile?.tags ?? []) + humanTags
     }
     private var profileHelp: String {
@@ -1434,7 +1435,7 @@ private struct DJBrowserTrackCells: View {
                 }
                 Text(durationText).monospacedDigit().frame(width: 58, alignment: .trailing)
                 Text(bpm.map(String.init) ?? "—").frame(width: 62, alignment: .trailing)
-                Text(key ?? "—").lineLimit(1).frame(width: 72, alignment: .trailing)
+                Text(key.map { notation.text($0) } ?? "—").lineLimit(1).frame(width: 72, alignment: .trailing)
             }
             .font(.system(size: 12))
             .padding(.horizontal, 18)
