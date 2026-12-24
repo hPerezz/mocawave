@@ -4,7 +4,7 @@ import Foundation
 /// a short text, and `weights` says how much each one counts: a new signal is one more case, one weight
 /// and one function, and nothing else has to change.
 nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
-    enum Signal: String, CaseIterable, Sendable { case key, tempo, energy, drums, sound, genre, timing }
+    enum Signal: String, CaseIterable, Sendable { case key, tempo, energy, drums, sound, genre, timing, mix }
 
     struct Reading: Equatable, Sendable {
         let score: Double
@@ -20,6 +20,8 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         /// 1–10 and our style, as Analyze shows them.
         var energy: Int? = nil
         var style: String? = nil
+        /// What it would fight over with a neighbour: low end, leads, feel.
+        var pair: DJPair.Side? = nil
 
         /// 0 calm … 1 peak.
         var level: Double? { energy.map { Double($0) / 10 } ?? DJSetComposer.energy(metadata) }
@@ -34,7 +36,7 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         var models: [Track] { current.map { [$0] } ?? [previous, next].compactMap { $0 } }
     }
 
-    static let weights: [Signal: Double] = [.key: 3, .tempo: 3, .energy: 2.5, .drums: 2, .sound: 1, .genre: 1, .timing: 1]
+    static let weights: [Signal: Double] = [.key: 3, .tempo: 3, .energy: 2.5, .drums: 2, .sound: 1, .genre: 1, .timing: 1, .mix: 2.5]
 
     let url: URL
     let score: Double
@@ -63,6 +65,7 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         case .drums: return drums(track, place)
         case .sound: return sound(track, place)
         case .genre: return genre(track, place)
+        case .mix: return mix(track, place)
         case .timing:
             return drift(track).map { seconds in
                 Reading(score: max(0, 1 - seconds / 120), text: seconds == 0 ? String(localized: "keeps the set on time") : "moves the set by \(Int(seconds.rounded()))s")
@@ -129,6 +132,14 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         let score = max(0, 1 - (abs(bass) + abs(bright)) / 0.6)
         let text = score >= 0.75 ? String(localized: "similar tone") : abs(bass) > abs(bright) ? (bass > 0 ? String(localized: "heavier bass") : String(localized: "lighter bass")) : (bright > 0 ? String(localized: "brighter") : String(localized: "darker"))
         return Reading(score: score, text: text)
+    }
+
+    private static func mix(_ track: Track, _ place: Place) -> Reading? {
+        guard let mine = track.pair else { return nil }
+        let before = place.previous?.pair, after = place.next?.pair
+        guard before != nil || after != nil else { return nil }
+        let rubs = (before.map { DJPair.rubs($0, mine) } ?? []) + (after.map { DJPair.rubs(mine, $0) } ?? [])
+        return Reading(score: max(0, 1 - rubs.reduce(0) { $0 + $1.cost }), text: rubs.map(\.text).joined(separator: ", "))
     }
 
     /// Between two styles, following either one is fine.

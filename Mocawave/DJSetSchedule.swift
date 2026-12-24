@@ -272,6 +272,8 @@ nonisolated struct DJSetTransition: Equatable, Sendable {
     private(set) var tempoChange: Double?
     /// Steps on the Camelot wheel. Up to one blends.
     private(set) var keySteps: Int?
+    /// About 3 BPM in a house set: more than this is felt on the floor.
+    static let steady = 0.025
 
     init(_ from: DJTrackMetadata?, _ to: DJTrackMetadata?) {
         var parts: [String] = []
@@ -293,6 +295,11 @@ nonisolated struct DJSetTransition: Equatable, Sendable {
             parts.append(a == b ? "same key \(a.shown)" : "\(a.shown) → \(b.shown)")
             if distance > 2 { level = max(level, 1) }
             cost += 0.6 * min(1, Double(distance) / 4)
+            // Moving the tempo can hide behind a matching key, and a new key behind a steady beat. Both at once stand out.
+            if distance > 1, let change = tempoChange.map(abs), change > Self.steady {
+                level = max(level, distance > 2 ? 2 : 1)
+                cost += 0.4
+            }
         } else { cost += 0.25 }
         self.cost = cost
         text = parts.joined(separator: " · ")
@@ -328,6 +335,9 @@ nonisolated struct DJDropFit: Equatable, Sendable {
             if let steps = mix.keySteps, let a = pair.0.metadata?.key, let b = pair.1.metadata?.key {
                 note(steps > 3 ? 2 : steps > 2 ? 1 : 0, "\(KeyNotation.current.text(a)) → \(KeyNotation.current.text(b))")
             }
+            if mix.fit != .smooth, let change = mix.tempoChange.map(abs), change > DJSetTransition.steady, let steps = mix.keySteps, steps > 1 {
+                note(steps > 2 ? 2 : 1, mix.text)
+            }
             if let a = pair.0.energy, let b = pair.1.energy {
                 note(abs(a - b) > 4 ? 2 : abs(a - b) > 2 ? 1 : 0, "energy \(a) → \(b)")
             }
@@ -336,6 +346,28 @@ nonisolated struct DJDropFit: Equatable, Sendable {
         self.light = light
         reason = worst.map { "\(light.word) · \($0.reason)" } ?? light.word
     }
+
+    private init(light: Light, reason: String) {
+        self.light = light
+        self.reason = reason
+    }
+
+    /// The same place once the ears had a say: what rubs lowers the light and is the reason shown.
+    func rubbed(by rubs: [DJRub]) -> DJDropFit {
+        guard let worst = rubs.first(where: \.hard) ?? rubs.first else { return self }
+        let level: Light = worst.hard ? .no : .maybe
+        guard light == .yes || light == .unknown || light == .maybe && worst.hard else { return self }
+        return .init(light: level, reason: "\(level.word) · \(worst.text)")
+    }
+}
+
+/// Something two neighbours would fight over. `hard` is worth moving a track for.
+nonisolated struct DJRub: Equatable, Sendable {
+    let hard: Bool
+    let text: String
+    var cost: Double { hard ? 1 : 0.45 }
+
+    typealias Between = @Sendable (URL, URL) -> [DJRub]
 }
 
 /// Suggestions the artist applies with one click, and can always undo.
@@ -447,7 +479,7 @@ nonisolated enum DJSetComposer {
     /// Fills every moment from the set and its bench: each track goes where its energy belongs, then
     /// neighbours are ordered by tempo and key. The anchor stays where the artist put it.
     static func compose(_ set: DJLiveSet, durations: [URL: Double], metadata: [URL: DJTrackMetadata],
-                        energies: [URL: Double] = [:], bars: [URL: DJBars] = [:]) -> DJLiveSet {
+                        energies: [URL: Double] = [:], bars: [URL: DJBars] = [:], rubs: DJRub.Between = { _, _ in [] }) -> DJLiveSet {
         func energy(_ url: URL) -> Double? { energies[url] ?? Self.energy(metadata[url]) }
         guard var moments = set.moments, !moments.isEmpty else { return set }
         let inSet = Set(set.order)
@@ -504,7 +536,7 @@ nonisolated enum DJSetComposer {
         next.bench = pool.filter { !placed.contains($0) } + unread
         var previous: URL?
         for index in moments.indices {
-            smooth(&next, moment: index, after: previous, metadata: metadata, energies: energies)
+            smooth(&next, moment: index, after: previous, metadata: metadata, energies: energies, rubs: rubs)
             previous = next.moments?[index].tracks.last ?? previous
         }
         for _ in 0..<8 {
@@ -516,7 +548,7 @@ nonisolated enum DJSetComposer {
 
     /// Reorders one moment so each track leads into the next. The anchor keeps its position.
     static func smooth(_ set: inout DJLiveSet, moment index: Int, after previous: URL?, metadata: [URL: DJTrackMetadata],
-                       energies: [URL: Double] = [:]) {
+                       energies: [URL: Double] = [:], rubs: DJRub.Between = { _, _ in [] }) {
         func energy(_ url: URL) -> Double? { energies[url] ?? Self.energy(metadata[url]) }
         guard let moments = set.moments, moments.indices.contains(index) else { return }
         var left = moments[index].tracks
@@ -533,6 +565,7 @@ nonisolated enum DJSetComposer {
                 guard let current else { return level + tempo }
                 let climb = level - (energy(current) ?? 0.5)
                 return DJSetTransition(metadata[current], metadata[url]).cost + 0.5 * abs(climb - (rising ? 0.03 : 0))
+                    + rubs(current, url).reduce(0) { $0 + $1.cost }
             }
             let pick = scores.indices.min { scores[$0] < scores[$1] }!
             current = left.remove(at: pick)

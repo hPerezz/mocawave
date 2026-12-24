@@ -18,7 +18,9 @@ enum DJSetCatalogue {
         let known = first + session.allTracks + sets.flatMap { $0.order + ($0.bench ?? []) }
         let found = await nearby(known)
         var songs = Set<String>()
-        return (known + found).filter { songs.insert($0.deletingPathExtension().lastPathComponent.lowercased()).inserted }
+        // What the artist already put in this set stays; anything else they turned down is not offered again.
+        let chosen = Set(first)
+        return (known + found).filter { (chosen.contains($0) || !session.signals.avoids($0)) && songs.insert($0.deletingPathExtension().lastPathComponent.lowercased()).inserted }
     }
 }
 

@@ -25,6 +25,13 @@ final class DJSignalQueue: ObservableObject {
     @Published private(set) var sounds: [URL: DJSound] = [:]
     /// What each file is worth on a big sound system. In a file of its own too.
     @Published private(set) var files: [URL: DJFileQuality] = [:]
+    /// Volume, low end and cut peaks of each file, and when its voices and solos play. Each in a file of its own.
+    @Published private(set) var loudness: [URL: DJLoudness] = [:]
+    @Published private(set) var parts: [URL: DJTrackParts] = [:]
+    /// Looking for voices and solos in several tracks.
+    @Published private(set) var parting: Parting?
+    struct Parting: Equatable { var done = 0; var total: Int; var problem: String? }
+    private var partTask: Task<Void, Never>?
     @Published private(set) var hearProblem: String?
     /// The artist saved a key, so new tracks go to GPT-6.3 Astra.
     @Published private(set) var astra = false
@@ -38,6 +45,8 @@ final class DJSignalQueue: ObservableObject {
         var copinho: [String: DJTagSet] = [:]
         var edits: [String: DJTagEdit] = [:]
         var folders: [DJSmartFolder] = []
+        /// Tracks the artist does not want in sets. nil in files from before this existed.
+        var avoid: [String]?
     }
 
     struct Sorting: Equatable {
@@ -65,6 +74,9 @@ final class DJSignalQueue: ObservableObject {
     private var heardFile: URL { file.deletingLastPathComponent().appendingPathComponent("DJHeard.json") }
     private var soundFile: URL { file.deletingLastPathComponent().appendingPathComponent("DJSound.json") }
     private var qualityFile: URL { file.deletingLastPathComponent().appendingPathComponent("DJFiles.json") }
+    private var loudFile: URL { file.deletingLastPathComponent().appendingPathComponent("DJLoudness.json") }
+    private var partsFolder: URL { file.deletingLastPathComponent() }
+    private var loudWork: [URL] = [], loudTask: Task<Void, Never>?
     private var qualityWork: [URL] = [], askedQuality = Set<URL>(), qualityTask: Task<Void, Never>?
     private var measureTask: Task<Void, Never>?
     private var askedMeasure = Set<URL>()
@@ -88,6 +100,10 @@ final class DJSignalQueue: ObservableObject {
         if let saved = try? JSONDecoder().decode([String: DJFileQuality].self, from: Data(contentsOf: qualityFile)) {
             files = Dictionary(uniqueKeysWithValues: saved.map { (URL(fileURLWithPath: $0.key), $0.value) })
         }
+        if let saved = try? JSONDecoder().decode([String: DJLoudness].self, from: Data(contentsOf: loudFile)) {
+            loudness = Dictionary(uniqueKeysWithValues: saved.map { (URL(fileURLWithPath: $0.key), $0.value) })
+        }
+        parts = DJTrackParts.saved(in: partsFolder)
         // The artist can move the "1" or a cue in the player: the set follows at once.
         stored = NotificationCenter.default.publisher(for: .cuesStored).compactMap { $0.object as? URL }
             .receive(on: DispatchQueue.main)
@@ -155,6 +171,84 @@ final class DJSignalQueue: ObservableObject {
         }
         book.edits[url.path] = edit
         saveBook()
+    }
+
+    // MARK: Not for sets
+
+    func avoids(_ url: URL) -> Bool { book.avoid?.contains(url.path) == true }
+
+    func avoid(_ tracks: [URL], _ on: Bool = true) {
+        var list = (book.avoid ?? []).filter { path in !tracks.contains { $0.path == path } }
+        if on { list += tracks.map(\.path) }
+        book.avoid = list
+        saveBook()
+    }
+
+    // MARK: What rubs between two tracks
+
+    func pair(_ url: URL, _ metadata: DJTrackMetadata?) -> DJPair.Side {
+        let notes = heard[url]
+        return .init(style: style(url, metadata), sound: sounds[url], vocals: notes?.vocals, traits: notes?.traits ?? [],
+                     low: loudness[url]?.low, parts: timeline(url))
+    }
+
+    /// The question every place in a set is asked, ready to be asked away from the screen.
+    func rubs(_ tracks: [URL], _ metadata: [URL: DJTrackMetadata]) -> DJRub.Between {
+        let sides = Dictionary(tracks.map { ($0, pair($0, metadata[$0])) }, uniquingKeysWith: { first, _ in first })
+        return { a, b in sides[a].flatMap { a in sides[b].map { DJPair.rubs(a, $0) } } ?? [] }
+    }
+
+    /// What is known of when things play: voices and solos as they were heard, kick and low end as measured here.
+    func timeline(_ url: URL, bars: [URL: DJBars]? = nil) -> DJTrackParts? {
+        guard parts[url] != nil || loudness[url] != nil else { return nil }
+        var known = parts[url] ?? DJTrackParts()
+        known.kick = known.kick ?? loudness[url]?.kick
+        known.bar = known.bar ?? (bars ?? self.bars)[url].flatMap { $0.sure ? $0.period : nil } ?? loudness[url]?.bar
+        // Two ways of measuring do not compare, so only this one.
+        known.low = loudness[url]?.low
+        return known
+    }
+
+    func unheardParts(_ tracks: [URL]) -> [URL] { tracks.filter { parts[$0]?.found != true } }
+
+    /// Astra hears when voices and solos play, three tracks at a time. It costs money, so only when asked.
+    func findParts(_ tracks: [URL]) {
+        let missing = unheardParts(tracks)
+        guard partTask == nil, !missing.isEmpty else { return }
+        parting = Parting(total: missing.count)
+        partTask = Task {
+            await withTaskGroup(of: (URL, Result<DJTrackParts, Error>).self) { group in
+                var waiting = missing
+                func start() {
+                    guard !waiting.isEmpty else { return }
+                    let url = waiting.removeFirst()
+                    group.addTask {
+                        do { return (url, .success(try await DJSetAgent.parts(url))) } catch { return (url, .failure(error)) }
+                    }
+                }
+                for _ in 0..<3 { start() }
+                for await (url, result) in group {
+                    switch result {
+                    case .success(let found):
+                        var known = parts[url] ?? DJTrackParts()
+                        (known.voice, known.solo, known.searched) = (found.voice, found.solo, true)
+                        parts[url] = known
+                        write(parts, to: partsFolder.appendingPathComponent("DJParts.json"))
+                        parting?.done += 1
+                    case .failure(let error):
+                        if !Task.isCancelled { parting?.problem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Astra could not listen right now. Try again.") }
+                    }
+                    if !Task.isCancelled, parting?.problem == nil { start() }
+                }
+            }
+            if parting?.problem == nil { parting = nil }
+            partTask = nil
+        }
+    }
+
+    func stopParts() {
+        partTask?.cancel()
+        parting = nil
     }
 
     func removeFolder(_ id: UUID) {
@@ -339,8 +433,9 @@ final class DJSignalQueue: ObservableObject {
         for url in tracks {
             if FeatureFlags.trackInfo, labels[url]?.votes == nil, askedLabels.insert(url).inserted { labelWork.append(url) }
             if shapes, askedShapes.insert(url).inserted { shapeWork.append((url, bpm(url))) }
-            if askedQuality.insert(url).inserted { qualityWork.append(url) }
+            if askedQuality.insert(url).inserted { qualityWork.append(url); loudWork.append(url) }
         }
+        nextLoudness()
         nextQuality()
         nextLabel()
         nextShape()
@@ -367,6 +462,49 @@ final class DJSignalQueue: ObservableObject {
             }
             qualityTask = nil
         }
+    }
+
+    private func nextLoudness() {
+        guard loudTask == nil, !loudWork.isEmpty else { return }
+        loudTask = Task {
+            while !loudWork.isEmpty {
+                let batch = Array(loudWork.prefix(6)), known = loudness
+                loudWork.removeFirst(batch.count)
+                let found = await Task.detached(priority: .utility) { () -> [URL: DJLoudness] in
+                    var found: [URL: DJLoudness] = [:]
+                    for url in batch {
+                        if let old = known[url], let now = DJFileQuality.stamp(url), now == (old.bytes, old.modified) { continue }
+                        found[url] = DJLoudness.read(url)
+                    }
+                    return found
+                }.value
+                guard !found.isEmpty else { continue }
+                loudness.merge(found) { $1 }
+                write(loudness, to: loudFile)
+            }
+            loudTask = nil
+        }
+    }
+
+    /// Volume and low end of these tracks, measuring the ones not read yet.
+    func loudness(for tracks: [URL]) async -> [URL: DJLoudness] {
+        let missing = tracks.filter { loudness[$0] == nil }
+        guard !missing.isEmpty else { return loudness }
+        // Three at a time: each one reads a whole track.
+        await withTaskGroup(of: (URL, DJLoudness?).self) { group in
+            var next = missing.makeIterator()
+            func start() {
+                guard !Task.isCancelled, let url = next.next() else { return }
+                group.addTask(priority: .userInitiated) { await Task.detached { (url, DJLoudness.read(url)) }.value }
+            }
+            for _ in 0..<3 { start() }
+            for await (url, level) in group {
+                if let level { loudness[url] = level }
+                start()
+            }
+        }
+        write(loudness, to: loudFile)
+        return loudness
     }
 
     private func nextLabel() {
@@ -422,9 +560,26 @@ final class DJSignalQueue: ObservableObject {
     func shape(_ url: URL, bpm: Int?) async -> DJTrackShape { Self.shape(await analysis(url, bpm: bpm)) }
 
     /// The bars of these tracks, measuring the ones not read yet.
-    func bars(for tracks: [URL], bpm: (URL) -> Int?) async -> [URL: DJBars] {
+    func bars(for tracks: [URL], bpm: (URL) -> Int?, progress: (Int, Int) -> Void = { _, _ in }) async -> [URL: DJBars] {
         var found = bars
-        for url in tracks where found[url] == nil { found[url] = DJBars(await analysis(url, bpm: bpm(url))) }
+        let missing = tracks.filter { found[$0] == nil }.map { (url: $0, bpm: bpm($0)) }
+        guard !missing.isEmpty else { return found }
+        progress(0, missing.count)
+        // Three at a time: each one reads a whole track.
+        await withTaskGroup(of: (URL, DJBars?).self) { group in
+            var next = missing.makeIterator(), done = 0
+            func start() {
+                guard !Task.isCancelled, let track = next.next() else { return }
+                group.addTask { (track.url, DJBars(await self.analysis(track.url, bpm: track.bpm))) }
+            }
+            for _ in 0..<3 { start() }
+            for await (url, bars) in group {
+                found[url] = bars
+                done += 1
+                progress(done, missing.count)
+                start()
+            }
+        }
         return found
     }
 

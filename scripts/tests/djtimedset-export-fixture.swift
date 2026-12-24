@@ -74,6 +74,12 @@ struct Fixture {
         let pads = String(decoding: try DJRekordboxXML.encode(name: "Pads", tracks: padded), as: UTF8.self)
         precondition(pads.contains("Tonality=\"6A\"") && pads.contains("Name=\"IN\" Type=\"0\" Start=\"0.000\" Num=\"0\" Red=\"40\""))
         precondition(pads.contains("Name=\"OUT\" Type=\"0\" Start=\"80.000\" Num=\"7\" Red=\"230\""))
+        // A copy at another volume takes the place of the file, with the same cues.
+        let louder = first.deletingLastPathComponent().appendingPathComponent("copy of one.wav")
+        try Data("copy".utf8).write(to: louder)
+        let copied = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: [:], parts: parts, anchor: nil, impact: 0, copies: [first.standardizedFileURL: louder])
+        precondition(copied.tracks[0].url == louder.standardizedFileURL && copied.tracks[0].title == "One" && copied.tracks[0].cues.map(\.time) == padded[0].cues.map(\.time) && copied.tracks[1].url == padded[1].url)
+        precondition(copied.playlist.contains(louder.standardizedFileURL.path) && !copied.playlist.contains(first.standardizedFileURL.path))
         // Ten at most, and the artist's own are the last to go.
         let own = [first: (1...8).map { Cue(kind: .cue, time: 60 + Double($0), confidence: 1, isManual: true, label: "Mine \($0)") }]
         let crowded = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: own, parts: parts, anchor: nil, impact: 0).tracks[0].cues

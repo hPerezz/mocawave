@@ -74,6 +74,7 @@ def measure(track, stems):
         return decode(files[0])[0] if files else None
     voice, drums = part("vocals"), part("drums")
     if voice is not None:
+        result["searched"] = True
         result["voice"] = spans(level(voice) > np.percentile(level(mix), 90) - QUIET)
     if drums is not None:
         kick, bar = first_kick(drums)

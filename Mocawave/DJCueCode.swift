@@ -56,7 +56,7 @@ nonisolated struct DJHotCue: Equatable, Sendable {
     var label: String? = nil
 }
 
-/// When things play in a track, measured on its separated parts. Seconds of the file.
+/// When things play in a track, heard or measured. Seconds of the file.
 nonisolated struct DJTrackParts: Codable, Equatable, Sendable {
     struct Span: Codable, Equatable, Sendable { let from, to: Double }
     var voice: [Span] = []
@@ -66,6 +66,10 @@ nonisolated struct DJTrackParts: Codable, Equatable, Sendable {
     var kick: Double? = nil
     /// Kick and bass against the whole track, in dB. Two tracks set to the same volume differ by this much below.
     var low: Double? = nil
+
+    /// Someone looked for voices and solos, so none here means it has none.
+    var searched: Bool?
+    var found: Bool { searched == true || !voice.isEmpty || !solo.isEmpty }
 
     /// Seconds per bar, measured on the kick.
     var bar: Double?

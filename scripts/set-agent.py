@@ -72,16 +72,20 @@ timing: do not stop while the anchor is off or the set runs over or short, unles
 then say so.
 
 Sound. Tracks come with notes from someone who listened: traits such as "Soulful Piano Chords" or "No Vocals" and a \
-line about how it moves. Choose with them like a curator. Do not put two busy lead vocals over each other in one mix, let \
-an instrumental breathe between two sung tracks, and let a sound come back later in the night when that tells the story.
+line about how it moves. Choose with them like a curator. Do not put two busy lead vocals over each other in one mix, nor a \
+vocal over a sax or another solo; let an instrumental breathe between two sung tracks, and let a sound come back later in the night when that tells the story.
 
 Anchor. When something must happen at an exact minute (the turn of the year, an entrance), pick the track whose drop \
 delivers it and give it to `set_anchor` or `build_set` with that minute. The app measures the drop inside the track. \
 What comes before the anchor must add up to that minute minus the drop. Keep an existing anchor unless asked.
 
-Order. Neighbours should be within about 4% in tempo (half and double time count as equal) and at most one step apart \
-on the Camelot wheel, unless a deliberate cut or breakdown serves the story. Mind style changes: they need a reason \
-too. Shape energy (E1 calm to E10 peak) across the moments. Avoid the same artist back to back, never use two versions \
+Order. Move the tempo about 2% at a time (half and double time count as equal) and at most one step on the Camelot \
+wheel. A bigger jump in tempo is only for tracks whose keys match, and never together with a key change: that sounds like \
+a mistake. "low end" says how strong kick and bass are once every track has the same volume: a track 2 dB weaker than the \
+one before feels like the floor fell, so go down only into a rest or a breakdown. Change feel in steps, not from a deep \
+rolling groove straight to an indie song. The app reports "Rough mixes" with the reason: fix every one marked "repair" \
+by moving or replacing a track, and keep one only on purpose, to open the peak or to surprise, and then tell the artist \
+which and why. Shape energy (E1 calm to E10 peak) across the moments. Avoid the same artist back to back, never use two versions \
 of one song. A set has 3 to 6 moments with short names in the artist's language. `starts_at` is minutes after \
 midnight, only when the artist told you when the set starts or at which clock time something happens.
 
@@ -137,6 +141,12 @@ the voice comes in and for instruments you are unsure of."""
 ALONE = """You hear the whole track, and your ears are the only evidence: this time nothing was measured, so ignore what follows \
 about measurements."""
 
+PARTS_PROMPT = """You hear one whole track, %d seconds long. A DJ needs to know when things happen, in seconds from the start, as \
+exact as you can.
+voice: every stretch with singing or speech. Pauses under 6 seconds do not split a stretch.
+solo: every stretch where a sax or a trumpet leads.
+Empty lists when there is none."""
+
 TEXT = {"type": "string"}
 NUMBER = {"type": "integer"}
 IDS = {"type": "array", "items": TEXT, "description": "Track ids, like t12"}
@@ -161,7 +171,7 @@ TOOLS = [
          near_key={"type": "string", "description": "Camelot code; keeps what mixes with it"},
          not_in_set={"type": "boolean"}, sort={"type": "string", "enum": ["energy", "bpm", "title"]},
          limit={"type": "integer", "description": "Default 60, at most 200"}),
-    tool("find_replacements", "What could play instead of a track of the set, best first, judged by key, tempo, energy, drums, style and timing against its neighbours.",
+    tool("find_replacements", "What could play instead of a track of the set, best first, judged by key, tempo, energy, drums, style, low end, voices and timing against its neighbours.",
          ["track"], track=TEXT, limit=NUMBER),
     tool("build_set", "Replace the whole set with a new plan. Answers with the measured timing.",
          ["name", "minutes", "moments", "spares"], name=TEXT, minutes=NUMBER, starts_at=NUMBER,
@@ -185,6 +195,8 @@ TOOLS = [
          ["track", "at_minute"], **ANCHOR["properties"]),
     tool("tag_tracks", "Correct the tags of tracks in the artist's library, when they ask for it. The audio files are not touched.",
          ["tracks"], tracks=IDS, add={"type": "array", "items": TEXT}, remove={"type": "array", "items": TEXT}),
+    tool("avoid_tracks", "Remember that the artist does not want these tracks in sets, or wants them back. Use it whenever they say a track is not for them.",
+         ["tracks"], tracks=IDS, avoid={"type": "boolean", "description": "Default true. false suggests them again"}),
     tool("play", "Play a track for the artist. Only when they ask to hear something.",
          ["track"], track=TEXT, from_seconds={"type": "number"}),
     tool("offer_choices", "Ask one question with buttons to press. End your answer right after it: the choice arrives as the next message.",
@@ -400,13 +412,13 @@ def find_ffmpeg():
     return next((path for path in (shutil.which("ffmpeg"), "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if path and os.access(path, os.X_OK)), None)
 
 
-def astra(key, path, row, schema, words):
-    """One track heard from start to end by GPT-6.3 Astra."""
+def ask_astra(key, path, length, instructions, text, schema, effort="low"):
+    """What GPT-6.3 Astra answers after hearing one file from start to end, and what it cost."""
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise Failure("no_ffmpeg", "Astra needs ffmpeg to receive your tracks. Install it with: brew install ffmpeg")
     # A request holds 64 MiB of decoded sound: mono fits 12 minutes at full rate, and 20 at half.
-    rate = "44100" if row["seconds"] < 700 else "24000"
+    rate = "44100" if length < 700 else "24000"
     try:
         sound = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", path, "-t", "1195", "-vn", "-ac", "1", "-ar", rate,
                                 "-b:a", "128k", "-f", "mp3", "-"], capture_output=True, timeout=120)
@@ -414,11 +426,10 @@ def astra(key, path, row, schema, words):
         raise Failure("no_ears", "ffmpeg could not prepare the audio.")
     if sound.returncode or not sound.stdout:
         raise ValueError("ffmpeg could not read the file")
-    body = {"model": ASTRA, "store": False, "reasoning": {"effort": "low"},
-            "instructions": LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
+    body = {"model": ASTRA, "store": False, "reasoning": {"effort": effort}, "instructions": instructions,
             "input": [{"role": "user", "content": [
                 {"type": "input_audio", "audio_url": "data:audio/mpeg;base64," + base64.b64encode(sound.stdout).decode()},
-                {"type": "input_text", "text": json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False)}]}],
+                {"type": "input_text", "text": text}]}],
             "text": {"format": {"type": "json_schema", "name": "notes", "strict": True, "schema": schema}}}
     call = urllib.request.Request(ASTRA_URL, json.dumps(body).encode(),
                                   {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
@@ -446,11 +457,53 @@ def astra(key, path, row, schema, words):
         except (urllib.error.URLError, TimeoutError):
             if attempt == 2:
                 raise Failure("offline", "OpenAI did not answer. Check the internet and try again.")
-    text = "".join(part.get("text", "") for item in result.get("output") or [] for part in item.get("content") or []
+    said = "".join(part.get("text", "") for item in result.get("output") or [] for part in item.get("content") or []
                    if part.get("type") == "output_text")
     used = result.get("usage") or {}
     cost = used.get("input_tokens", 0) * ASTRA_PRICE["in"] + used.get("output_tokens", 0) * ASTRA_PRICE["out"]
-    return {**json.loads(text)["tracks"][0], "id": row["id"], "by": "astra", "cost": round(cost, 4)}
+    return json.loads(said), round(cost, 4)
+
+
+def astra(key, path, row, schema, words):
+    """The notes of one track."""
+    notes, cost = ask_astra(key, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
+                            json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False), schema)
+    return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost}
+
+
+def joined(spans, pause, shortest, length):
+    """Stretches in order, with short silences closed and stray moments left out."""
+    found = []
+    for start, end in sorted((max(0, s["from"]), min(length, s["to"])) for s in spans):
+        if end <= start:
+            continue
+        if found and start - found[-1][1] <= pause:
+            found[-1][1] = max(found[-1][1], end)
+        else:
+            found.append([start, end])
+    return [{"from": round(a, 2), "to": round(b, 2)} for a, b in found if b - a >= shortest]
+
+
+def parts(body):
+    """When the voice sings and when a sax or a trumpet leads. Checked against separated tracks: the voice is within a few
+    seconds, a solo is roughly there and its end is better than its start."""
+    path = body.get("path")
+    if not isinstance(path, str) or Path(path).suffix.lower() not in AUDIO or not Path(path).is_file():
+        raise Failure("bad_request", "This track could not be read.")
+    key = astra_key() if listener() == "astra" else None
+    if not key:
+        raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings and add an OpenAI key.")
+    length = seconds(path)
+    if not length:
+        raise Failure("bad_request", "This track could not be read.")
+    span = {"type": "array", "items": {"type": "object", "properties": {"from": {"type": "number"}, "to": {"type": "number"}},
+                                       "required": ["from", "to"], "additionalProperties": False}}
+    schema = {"type": "object", "properties": {"voice": span, "solo": span}, "required": ["voice", "solo"], "additionalProperties": False}
+    try:
+        heard, cost = ask_astra(key, path, length, PARTS_PROMPT % length, "Return the times.", schema, "medium")
+    except (ValueError, KeyError):
+        raise Failure("failed", "Astra could not listen right now. Try again.")
+    return {"voice": joined(heard["voice"], 6, 1.5, length), "solo": joined(heard["solo"], 12, 5, length), "searched": True, "cost": cost}
 
 
 def measured(body, alone=False):
@@ -650,10 +703,10 @@ class Handler(BaseHTTPRequestHandler):
             route, _, key = self.path[1:].partition("/")
             if route == "chat" and not key:
                 self.chat(body)
-            elif route in ("tags", "folders", "listen", "measure", "settings", "rekordbox") and not key:
+            elif route in ("tags", "folders", "listen", "measure", "parts", "settings", "rekordbox") and not key:
                 started = time.monotonic()
                 try:
-                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "settings": settings, "rekordbox": rekordbox}[route](body))
+                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "settings": settings, "rekordbox": rekordbox}[route](body))
                 except Failure as failure:
                     self.reply(502, {"error": failure.code, "message": str(failure)})
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)

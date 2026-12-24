@@ -44,7 +44,7 @@ struct DJReplaceView: View {
     private func entry(_ url: URL?) -> DJMatch.Track? {
         guard let url, let info = session.queue.results[url] else { return nil }
         return .init(url: url, metadata: info, groove: grooves.results[url],
-                     energy: signals.energy(url, info)?.tenths, style: signals.style(url, info))
+                     energy: signals.energy(url, info)?.tenths, style: signals.style(url, info), pair: signals.pair(url, info))
     }
 
     private var neighbours: (previous: URL?, next: URL?) {
@@ -61,7 +61,7 @@ struct DJReplaceView: View {
     private func gathered() -> [URL] {
         var names = Set(set.order.map { $0.deletingPathExtension().lastPathComponent.lowercased() })
         return ((set.bench ?? []) + session.allTracks + found).filter {
-            names.insert($0.deletingPathExtension().lastPathComponent.lowercased()).inserted
+            !signals.avoids($0) && names.insert($0.deletingPathExtension().lastPathComponent.lowercased()).inserted
         }
     }
 

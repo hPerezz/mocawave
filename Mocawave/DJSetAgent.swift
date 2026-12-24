@@ -133,6 +133,9 @@ nonisolated enum DJSetAgent {
     }
 
     /// What the helper has at hand. The key itself is never told, only that there is one.
+    /// When voices and solos play in one track, heard by Astra. About half a minute.
+    static func parts(_ url: URL) async throws -> DJTrackParts { try await ask("parts", ["path": url.path]) }
+
     struct State: Decodable, Equatable, Sendable {
         /// astra, opus, sonnet or haiku.
         var listener: String

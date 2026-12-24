@@ -62,6 +62,8 @@ private struct DJListening: View {
                 }.controlSize(.small)
             } else if signals.waiting > 0 {
                 Text("Listening to \(signals.waiting) more…").foregroundColor(.secondary)
+            } else if signals.parting != nil {
+                DJPartsButton(session: session, signals: signals, tracks: [])
             } else if signals.astra, !quick.isEmpty {
                 Button("Listen to \(quick.count) with Astra") { signals.hear(quick, again: true, metadata: session.queue.results) }
                     .controlSize(.small)
@@ -143,6 +145,64 @@ struct DJSmartFolders<Row: View>: View {
                 }
                 DJListening(session: session, signals: signals)
             } }
+        }
+    }
+}
+
+/// Turns a track down for sets, or takes it back. It stays in the library.
+struct DJAvoidButton: View {
+    @ObservedObject var signals: DJSignalQueue
+    let url: URL
+
+    var body: some View {
+        if signals.avoids(url) { Button("Suggest for Sets Again") { signals.avoid([url], false) } }
+        else { Button("Don’t Suggest for Sets") { signals.avoid([url]) } }
+    }
+}
+
+/// Finds when voices and solos play, for the cues and for the mixes. Says the price first, then how far it is.
+struct DJPartsButton: View {
+    @ObservedObject var session: DJBrowserSession
+    @ObservedObject var signals: DJSignalQueue
+    let tracks: [URL]
+
+    /// 20 audio tokens a second, and under two cents of thinking and writing.
+    private func price(_ tracks: [URL]) -> String {
+        let seconds = tracks.reduce(0) { $0 + (session.queue.results[$1]?.duration ?? 360) }
+        return String(format: "US$ %.2f", seconds * 20 * 8 / 1e6 + Double(tracks.count) * 0.015)
+    }
+
+    var body: some View {
+        let missing = signals.unheardParts(tracks)
+        VStack(alignment: .leading, spacing: 4) {
+            if let work = signals.parting {
+                if let problem = work.problem {
+                    Text(problem).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        if !missing.isEmpty { Button("Try Again") { signals.stopParts(); signals.findParts(tracks) } }
+                        Button("Close") { signals.stopParts() }
+                    }
+                    .controlSize(.small)
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Finding voices and solos · \(work.done) of \(work.total)")
+                        Spacer(minLength: 4)
+                        Button("Stop") { signals.stopParts() }.controlSize(.small)
+                    }
+                }
+            } else if !missing.isEmpty {
+                Text("\(missing.count) tracks without voice and solo cues").fontWeight(.semibold)
+                if signals.astra {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Button("Find Voices and Solos") { signals.findParts(tracks) }.controlSize(.small)
+                        Text("About \(price(missing)) on your key").font(.system(size: 11)).foregroundColor(.secondary)
+                    }
+                    .help("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI.")
+                } else {
+                    Button("Choose Astra in Settings") { TabStore.shared.openSettings(.analysis) }.controlSize(.small)
+                }
+            }
         }
     }
 }

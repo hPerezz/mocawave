@@ -6,9 +6,14 @@ struct DJSetExportView: View {
     let session: DJBrowserSession
     let store: TabStore
     @ObservedObject var library: DJLiveSetStore
+    @ObservedObject var signals: DJSignalQueue
     let id: UUID
     @State private var result: (folder: URL, library: URL, tracks: Int, cues: Int)?
     @State private var problem: String?
+    @State private var copied: (done: Int, total: Int)?
+    @State private var reading: (done: Int, total: Int)?
+    @State private var round = 0
+    @AppStorage(DJLevelCopy.key) private var level = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -47,14 +52,31 @@ struct DJSetExportView: View {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Try again") { Task { await export() } }
+            } else if let copied {
+                ProgressView(value: Double(copied.done), total: Double(max(1, copied.total))) { Text("Evening the volume · \(copied.done) of \(copied.total)") }
+                    .controlSize(.small)
+            } else if let reading {
+                ProgressView(value: Double(reading.done), total: Double(max(1, reading.total))) { Text("Reading the tracks · \(reading.done) of \(reading.total)") }
+                    .controlSize(.small)
             } else {
                 ProgressView("Writing the set…").controlSize(.small)
+            }
+            Divider()
+            if DJTimedSetExport.Cues.chosen == .all, let set = library.sets.first(where: { $0.id == id }) {
+                DJPartsButton(session: session, signals: signals, tracks: set.order)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Toggle("Same volume on every track", isOn: $level).toggleStyle(.switch).controlSize(.small)
+                Text("Makes copies in Music › Mocawave › Same volume, around 100 MB a track, and mends cut peaks. Your files stay as they are. rekordbox shows the copies as new tracks.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.system(size: 12))
         .padding(16).frame(width: 380, alignment: .leading)
         .solidPopover()
-        .task { await export() }
+        // Again when the volume option changes, and once the voices are found.
+        .task(id: "\(level) \(round)") { await export() }
+        .onChange(of: signals.parting == nil) { if $0 { round += 1 } }
     }
 
     /// The pads read the same on every track.
@@ -95,6 +117,9 @@ struct DJSetExportView: View {
 
     private func export() async {
         problem = nil
+        result = nil
+        copied = nil
+        reading = nil
         guard let current = library.sets.first(where: { $0.id == id }),
               let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath() else {
             problem = String(localized: "The Music folder is unavailable.")
@@ -110,7 +135,11 @@ struct DJSetExportView: View {
         let tracks = Set(sets.flatMap(\.order)).filter { open[$0] == nil }
         // The cues for each mix belong on the beat, also in sets that were not opened today. Measured first, so the
         // sections of tracks last read by an older detector go along too.
-        let bars = await session.signals.bars(for: Array(Set(sets.flatMap(\.order)))) { url in session.queue.results[url]?.bpm }
+        let bars = await session.signals.bars(for: Array(Set(sets.flatMap(\.order)))) { url in session.queue.results[url]?.bpm } progress: { done, total in
+            if !Task.isCancelled { reading = (done, total) }
+        }
+        guard !Task.isCancelled else { return }
+        reading = nil
         let closed = await DJClosedAnalysis.lookupForExport(Array(tracks), metadataDirectory: session.queue.cacheDirectory)
         let sources = open.merging(closed) { first, _ in first }
         let metadata = session.queue.results
@@ -120,22 +149,66 @@ struct DJSetExportView: View {
             return Job(name: set.name, entries: schedule.entries, anchor: set.anchor, impact: schedule.landing ?? 0)
         }
         let cues = sources.mapValues(\.cues), include = DJTimedSetExport.Cues.chosen
-        let parts = DJTrackParts.saved(in: session.queue.cacheDirectory.deletingLastPathComponent())
+        let everything = Array(Set(sets.flatMap(\.order)))
+        let loudness = await signals.loudness(for: everything)
+        let parts = Dictionary(everything.compactMap { url in signals.timeline(url, bars: bars).map { (url.standardizedFileURL, $0) } }) { first, _ in first }
+        guard !Task.isCancelled else { return }
+        var copies: [URL: URL] = [:]
+        if level {
+            let needs = DJLevelCopy.room(current.order, loudness, durations: durations, music: music)
+            let free = (try? music.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+            if let free, needs > 0, Double(free) < needs + 2e9 {
+                problem = String(localized: "The copies need \(ByteCountFormatter.string(fromByteCount: Int64(needs), countStyle: .file)) and this Mac is almost full.")
+                return
+            }
+            // Other sets keep the copies they already have.
+            for url in everything {
+                if let known = loudness[url], case let copy = DJLevelCopy.place(url, known, music: music), FileManager.default.fileExists(atPath: copy.path) { copies[url.standardizedFileURL] = copy }
+            }
+            let missing = current.order.filter { copies[$0.standardizedFileURL] == nil }
+            copied = (0, missing.count)
+            do {
+                // Two at a time: a whole track is in memory while it is written.
+                try await withThrowingTaskGroup(of: (URL, URL).self) { group in
+                    var next = missing.makeIterator()
+                    func start() throws {
+                        guard let url = next.next() else { return }
+                        guard let known = loudness[url] else { throw DJTimedSetExport.ExportError.invalidTrack(url) }
+                        group.addTask(priority: .userInitiated) { (url, try DJLevelCopy.make(url, known, music: music)) }
+                    }
+                    try start()
+                    try start()
+                    for try await (url, copy) in group {
+                        copies[url.standardizedFileURL] = copy
+                        copied?.done += 1
+                        try Task.checkCancellation()
+                        try start()
+                    }
+                }
+            } catch {
+                copied = nil
+                if !Task.isCancelled { problem = error.localizedDescription }
+                return
+            }
+            copied = nil
+        }
+        let files = copies
         do {
             let saved = try await Task.detached(priority: .userInitiated) { () -> (URL, URL, Int, Int) in
                 let first = jobs[0]
                 let folder = try DJTimedSetExport.save(name: first.name, entries: first.entries, metadata: metadata, cues: cues, parts: parts,
-                                                       anchor: first.anchor, impact: first.impact, musicRoot: music, include: include)
+                                                       anchor: first.anchor, impact: first.impact, musicRoot: music, include: include, copies: files)
                 let playlists = try jobs.enumerated().compactMap { index, job -> DJRekordboxXML.Playlist? in
                     do {
                         let tracks = try DJTimedSetExport.prepare(entries: job.entries, metadata: metadata, cues: cues, parts: parts,
-                                                                  anchor: job.anchor, impact: job.impact, include: include).tracks
+                                                                  anchor: job.anchor, impact: job.impact, include: include, copies: files).tracks
                         return .init(name: job.name, tracks: tracks)
                     } catch where index > 0 { return nil }   // an older set with a moved file must not block this one
                 }
                 return (folder, try DJTimedSetExport.saveLibrary(playlists, musicRoot: music),
                         playlists[0].tracks.count, playlists[0].tracks.reduce(0) { $0 + $1.cues.count })
             }.value
+            guard !Task.isCancelled else { return }
             result = saved
             if current.exported != true { library.markExported(id) }
         } catch { problem = error.localizedDescription }

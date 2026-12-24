@@ -112,6 +112,11 @@ final class DJSetTools {
             }
             let what = [add.isEmpty ? nil : "+ " + add.joined(separator: ", "), remove.isEmpty ? nil : "− " + remove.joined(separator: ", ")].compactMap { $0 }
             return Outcome(text: "Done.", note: "Tagged \(names(urls)): \(what.joined(separator: " "))", icon: "tag")
+        case "avoid_tracks":
+            let urls = try tracks(input["tracks"]), on = input["avoid"] as? Bool ?? true
+            session.signals.avoid(urls, on)
+            return Outcome(text: "Done. They stay in this set until you take them out.",
+                           note: on ? String(localized: "Not for sets: \(names(urls))") : String(localized: "Back for sets: \(names(urls))"), icon: on ? "hand.thumbsdown" : "hand.thumbsup")
         case "play":
             let url = try track(input["track"])
             play(url, (input["from_seconds"] as? NSNumber)?.doubleValue)
@@ -185,6 +190,13 @@ final class DJSetTools {
         parts.append(info?.duration.map { "\(Int($0.rounded()))s" } ?? "length ?")
         if let drop = signals.shapes[url]?.mainDrop { parts.append("drop at \(Int(drop.rounded()))s") }
         if signals.files[url]?.isLow == true { parts.append("low quality file") }
+        if let low = signals.pair(url, info).low { parts.append(String(format: "low end %+.1f dB", low)) }
+        if let known = signals.parts[url], known.found {
+            func times(_ spans: [DJTrackParts.Span]) -> String { spans.map { "\(DJSetClock.length($0.from))–\(DJSetClock.length($0.to))" }.joined(separator: ", ") }
+            parts.append(known.voice.isEmpty ? "no voice" : "voice " + times(known.voice))
+            if !known.solo.isEmpty { parts.append("solo " + times(known.solo)) }
+        }
+        if signals.avoids(url) { parts.append("the artist does not want this in sets") }
         if let sound = signals.sounds[url] { parts.append(sound.levels.map { "\($0.name.lowercased()) \($0.value)/5" }.joined(separator: ", ")) }
         if let heard = signals.heard[url] { parts.append("notes: " + heard.traits.joined(separator: ", ") + ". " + heard.about) }
         return parts.joined(separator: " | ")
@@ -197,10 +209,14 @@ final class DJSetTools {
         var text = "Timing: " + (DJSetAgent.complaint(schedule) ?? "everything lands on time") + "."
         let rough = zip(schedule.slots, schedule.slots.dropFirst()).compactMap { a, b -> String? in
             let mix = DJSetTransition(session.queue.results[a.url], session.queue.results[b.url])
-            guard mix.fit == .jump || mix.keySteps.map({ $0 > 2 }) == true else { return nil }
-            return "\(chat.id(of: a.url)) → \(chat.id(of: b.url)) (\(mix.text))"
+            let results = session.queue.results, signals = session.signals
+            let rubs = DJPair.rubs(signals.pair(a.url, results[a.url]), signals.pair(b.url, results[b.url]), mix: b.mix, length: results[a.url]?.duration)
+            let steep = mix.fit == .jump || mix.keySteps.map { $0 > 2 } == true || mix.fit == .stretch
+            guard steep || !rubs.isEmpty else { return nil }
+            let why = (steep ? [mix.text] : []) + rubs.map(\.text)
+            return "\(chat.id(of: a.url)) → \(chat.id(of: b.url)) (\(mix.fit == .jump || rubs.contains(where: \.hard) ? "repair: " : "")\(why.joined(separator: "; ")))"
         }
-        if !rough.isEmpty { text += " Rough mixes: " + rough.prefix(10).joined(separator: "; ") + "." }
+        if !rough.isEmpty { text += " Rough mixes: " + rough.prefix(16).joined(separator: "; ") + "." }
         return text
     }
 
@@ -276,7 +292,10 @@ final class DJSetTools {
         let unread = catalogue.count - ready.count
         let head = "\(found.count) of \(ready.count) tracks" + (unread > 0 ? " (\(unread) more are still being read)" : "")
             + ". Tags: " + counts.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
-        return Outcome(text: ([head] + found.prefix(limit).map(line)).joined(separator: "\n"),
+        // What was turned down says more about taste than any question.
+        let turned = session.allTracks.filter(signals.avoids).prefix(12).map { "\(title($0)) (\(signals.words($0, results[$0]).prefix(5).joined(separator: ", ")))" }
+        let taste = turned.isEmpty ? [] : ["Turned down by the artist, avoid what they share: " + turned.joined(separator: "; ")]
+        return Outcome(text: ([head] + taste + found.prefix(limit).map(line)).joined(separator: "\n"),
                        note: "Searched \(words.isEmpty ? "all your music" : words.joined(separator: ", ")) · \(found.count) found", icon: "magnifyingglass")
     }
 
@@ -285,7 +304,7 @@ final class DJSetTools {
         func entry(_ url: URL?) -> DJMatch.Track? {
             guard let url, let info = session.queue.results[url] else { return nil }
             return .init(url: url, metadata: info, groove: session.grooves.results[url],
-                         energy: session.signals.energy(url, info)?.tenths, style: session.signals.style(url, info))
+                         energy: session.signals.energy(url, info)?.tenths, style: session.signals.style(url, info), pair: session.signals.pair(url, info))
         }
         guard let now = entry(url), let index = order.firstIndex(of: url) else { throw Refusal(text: "This track is still being read.") }
         let place = DJMatch.Place(current: now, previous: index > 0 ? entry(order[index - 1]) : nil,

@@ -230,12 +230,12 @@ struct DJLiveSetView: View {
         guard set.moments != nil, let bench = set.bench, !bench.isEmpty else { places = [:]; return }
         // Readings arrive one by one, and edits come in bursts.
         try? await Task.sleep(nanoseconds: 250_000_000)
-        let metadata = session.queue.results, energies = tenths(set.order + bench), bars = signals.bars
+        let metadata = session.queue.results, energies = tenths(set.order + bench), bars = signals.bars, rubs = signals.rubs(set.order + bench, metadata)
         var found: [URL: DJSetPlace] = [:]
         for track in bench where metadata[track] != nil {
             guard !Task.isCancelled else { return }
             found[track] = await Task.detached(priority: .utility) {
-                DJSetPlace.best(track, in: set, durations: durations, metadata: metadata, energies: energies, bars: bars, limit: 1).first
+                DJSetPlace.best(track, in: set, durations: durations, metadata: metadata, energies: energies, bars: bars, rubs: rubs, limit: 1).first
             }.value
         }
         if !Task.isCancelled, places != found { places = found }
@@ -250,11 +250,11 @@ struct DJLiveSetView: View {
     private func edit(_ change: (inout DJLiveSet) -> Void) { library.edit(id, change) }
 
     private func compose(_ set: DJLiveSet, durations: [URL: Double]) {
-        let metadata = session.queue.results, energies = energies(set), bars = signals.bars
+        let metadata = session.queue.results, energies = energies(set), bars = signals.bars, rubs = signals.rubs(set.order + (set.bench ?? []), metadata)
         composing = true
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                DJSetComposer.compose(set, durations: durations, metadata: metadata, energies: energies, bars: bars)
+                DJSetComposer.compose(set, durations: durations, metadata: metadata, energies: energies, bars: bars, rubs: rubs)
             }.value
             composing = false
             guard self.set == set else { return }
@@ -367,6 +367,8 @@ struct DJLiveSetView: View {
         .disabled(session.folders.isEmpty)
         Button(composing ? "Arranging…" : "Arrange by Energy, Tempo and Key") { compose(set, durations: durations) }
             .disabled(composing || set.order.count + (set.bench?.count ?? 0) < 2 || !session.queue.pending.isEmpty)
+        Button("Find Voices and Solos") { signals.findParts(set.order) }
+            .disabled(!signals.astra || signals.parting != nil && signals.parting?.problem == nil || signals.unheardParts(set.order).isEmpty)
         Divider()
         Button("Undo Last Change", action: undo).disabled(!library.canUndo(id))
     }
@@ -376,7 +378,7 @@ struct DJLiveSetView: View {
             .disabled(set.order.isEmpty || schedule.slots.contains(where: \.estimated))
             .help("Send this set to rekordbox")
             .popover(isPresented: $showExport, arrowEdge: .top) {
-                DJSetExportView(session: session, store: store, library: library, id: id)
+                DJSetExportView(session: session, store: store, library: library, signals: signals, id: id)
             }
     }
 
@@ -403,7 +405,7 @@ struct DJLiveSetView: View {
     private func status(_ set: DJLiveSet, schedule: DJSetSchedule, durations: [URL: Double]) -> some View {
         let reading = schedule.slots.filter(\.estimated).count
         let failed = set.order.filter { session.queue.failed.contains($0) }.count
-        let summary: (text: String, icon: String, color: Color)
+        var summary: (text: String, icon: String, color: Color)
         if set.order.isEmpty {
             summary = (String(localized: "Drag tracks up from the bench, or let Moca compose a first version."), "arrow.up.to.line", .secondary)
         } else if failed > 0 {
@@ -422,9 +424,16 @@ struct DJLiveSetView: View {
                            "exclamationmark.circle.fill", .orange)
             }
         } else if schedule.endDrift == 0 {
-            summary = (String(localized: "Fills \(DJSetClock.length(schedule.end)) with comfortable mixes"), "checkmark.circle.fill", .green)
+            summary = (String(localized: "Fills \(DJSetClock.length(schedule.end)) exactly"), "checkmark.circle.fill", .green)
         } else {
             summary = (ending(schedule), "exclamationmark.circle.fill", .orange)
+        }
+        // The right length is not a good set yet when two neighbours fight.
+        let clashes = failed > 0 || reading > 0 ? 0 : zip(set.order, schedule.slots.dropFirst()).filter { a, b in
+            DJDropFit(side(b.url), after: side(a), before: nil).rubbed(by: rubs(a, b.url, b.mix)).light == .no
+        }.count
+        if clashes > 0 {
+            summary = (summary.text + " · " + (clashes == 1 ? String(localized: "1 mix clashes") : String(localized: "\(clashes) mixes clash")), "exclamationmark.circle.fill", .orange)
         }
         return HStack(spacing: 8) {
             Image(systemName: summary.icon).foregroundStyle(summary.color)
@@ -643,7 +652,7 @@ struct DJLiveSetView: View {
             starts: slot.map { DJSetClock.text($0.start, start: set.startsAt) },
             mix: previous == nil ? nil : slot?.overlap, mixText: slot?.mixText, spot: slot?.mix,
             transition: previous.map { DJSetTransition(session.queue.results[$0], info) },
-            fit: previous.map { DJDropFit(side(url), after: side($0), before: nil) },
+            fit: previous.map { DJDropFit(side(url), after: side($0), before: nil).rubbed(by: rubs($0, url, slot?.mix)) },
             color: slot.map { MocaTheme.energy(set.moments?[$0.moment].energy ?? 3) } ?? .secondary.opacity(0.5),
             anchor: set.anchor == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url,
             selected: session.selection == url, waveforms: session.waveformQueue, wide: wide,
@@ -683,7 +692,7 @@ struct DJLiveSetView: View {
     /// Where nothing mixes, it only shows the closest there is: adding it anyway is the artist's call.
     private func place(_ url: URL, in set: DJLiveSet, moment: UUID? = nil) {
         guard let spot = DJSetPlace.best(url, in: set, durations: durations(set), metadata: session.queue.results, energies: tenths(set.order + [url]),
-                                         bars: signals.bars, within: moment, limit: 1).first else { return }
+                                         bars: signals.bars, rubs: signals.rubs(set.order + [url], session.queue.results), within: moment, limit: 1).first else { return }
         session.selection = url
         if moment == nil, spot.fit.light == .no {
             session.preview = .init(set: id, track: url, place: spot)
@@ -766,8 +775,14 @@ struct DJLiveSetView: View {
     private func landing(in set: DJLiveSet) -> DJDropFit? {
         guard let dragged, let insertion, insertion != .bench,
               let order = moved(dragged, to: insertion, in: set)?.order, let index = order.firstIndex(of: dragged) else { return nil }
-        return DJDropFit(side(dragged), after: index > 0 ? side(order[index - 1]) : nil,
-                         before: index + 1 < order.count ? side(order[index + 1]) : nil)
+        let before = index > 0 ? order[index - 1] : nil, after = index + 1 < order.count ? order[index + 1] : nil
+        return DJDropFit(side(dragged), after: before.map(side), before: after.map(side))
+            .rubbed(by: (before.map { rubs($0, dragged, nil) } ?? []) + (after.map { rubs(dragged, $0, nil) } ?? []))
+    }
+
+    private func rubs(_ a: URL, _ b: URL, _ mix: DJMix?) -> [DJRub] {
+        let results = session.queue.results
+        return DJPair.rubs(signals.pair(a, results[a]), signals.pair(b, results[b]), mix: mix, length: results[a]?.duration)
     }
 
     private func side(_ url: URL) -> DJDropFit.Side {

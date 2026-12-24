@@ -190,5 +190,5 @@ import Foundation
 SWIFT
 swiftc -parse-as-library -module-cache-path "$temp/modules" -swift-version 5 -default-isolation MainActor \
     -target "$(uname -m)-apple-macosx12.0" \
-    "$repo/Mocawave"/{Camelot,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,DJGroove,DJMatch,DJTags,DJTrackName}.swift "$temp/Fixture.swift" -o "$temp/fixture"
+    "$repo/Mocawave"/{Camelot,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,DJGroove,DJMatch,DJTags,DJTrackName,DJPair,DJCueCode,DJSound}.swift "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture"

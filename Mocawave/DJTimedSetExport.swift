@@ -41,11 +41,11 @@ nonisolated enum DJTimedSetExport {
     }
 
     static func save(name: String, entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata],
-                     cues: [URL: [Cue]], parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, musicRoot: URL, include: Cues = .all) throws -> URL {
+                     cues: [URL: [Cue]], parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, musicRoot: URL, include: Cues = .all, copies: [URL: URL] = [:]) throws -> URL {
         guard musicRoot.isFileURL else { throw ExportError.invalidSet }
         let manager = FileManager.default
         let (tracks, paths, schedule) = try prepare(entries: entries, metadata: metadata, cues: cues, parts: parts,
-                                                    anchor: anchor, impact: impact, include: include)
+                                                    anchor: anchor, impact: impact, include: include, copies: copies)
         let xml = try DJRekordboxXML.encode(name: name, tracks: tracks)
         let playlist = Data((paths.joined(separator: "\n") + "\n").utf8)
         let csv = Data((schedule.joined(separator: "\r\n") + "\r\n").utf8)
@@ -78,9 +78,11 @@ nonisolated enum DJTimedSetExport {
         return folder
     }
 
-    /// The tracks of a set with their timing cues, for the package and the shared library.
+    /// The tracks of a set with their timing cues, for the package and the shared library. `copies` are the files to play
+    /// instead of the originals, with every sample in the same place.
     static func prepare(entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata], cues: [URL: [Cue]],
-                        parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, include: Cues = .all) throws
+                        parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, include: Cues = .all,
+                        copies: [URL: URL] = [:]) throws
         -> (tracks: [DJRekordboxXML.Track], playlist: [String], schedule: [String]) {
         guard !entries.isEmpty, impact.isFinite else { throw ExportError.invalidSet }
         let manager = FileManager.default
@@ -103,6 +105,8 @@ nonisolated enum DJTimedSetExport {
                 throw ExportError.invalidSet
             }
 
+            let played = (copies[url] ?? url).standardizedFileURL
+            guard manager.isReadableFile(atPath: played.path) else { throw ExportError.invalidTrack(played) }
             let info = metadata[entry.url] ?? metadata[url]
             let name = DJTrackName(url, title: info?.title, artist: info?.artist)
             let title = name.title
@@ -182,9 +186,9 @@ nonisolated enum DJTimedSetExport {
 
             let caption = (artist.isEmpty ? title : "\(artist) - \(title)").components(separatedBy: .newlines).joined(separator: " ")
             paths.append("#EXTINF:\(Int(duration.rounded())),\(caption)")
-            paths.append(url.path)
-            tracks.append(.init(url: url, title: title, artist: artist, duration: duration, cues: marks,
-                                bytes: try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            paths.append(played.path)
+            tracks.append(.init(url: played, title: title, artist: artist, duration: duration, cues: marks,
+                                bytes: try? played.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                                 key: info?.key.map { KeyNotation.current.text($0) }, hot: include == .none ? [] : hot))
             schedule.append([String(index + 1), csv(title), csv(artist), seconds(entry.start),
                              seconds(entry.start + duration), seconds(duration), seconds(entry.overlap),

@@ -200,9 +200,10 @@ struct DJSetOffer: View {
         var energies: [URL: Int] = [:]
         for url in Set(sets.flatMap(\.order) + [track]) { energies[url] = session.signals.energy(url, metadata[url])?.tenths }
         let (lengths, levels) = (durations, energies)
+        let rubs = session.signals.rubs(Set(sets.flatMap(\.order) + [track]).map { $0 }, metadata)
         let found = await Task.detached(priority: .userInitiated) {
             Dictionary(uniqueKeysWithValues: sets.map {
-                ($0.id, DJSetPlace.best(track, in: $0, durations: lengths, metadata: metadata, energies: levels, bars: bars))
+                ($0.id, DJSetPlace.best(track, in: $0, durations: lengths, metadata: metadata, energies: levels, bars: bars, rubs: rubs))
             })
         }.value
         guard !Task.isCancelled else { return }

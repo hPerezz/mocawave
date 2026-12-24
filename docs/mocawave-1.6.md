@@ -82,7 +82,10 @@ funcionar; o resto do app continua.
 - **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
 - **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
   encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.
-- O **!** laranja avisa que o arquivo tem qualidade baixa. Passe o mouse para ver o motivo.
+- O **!** laranja avisa que o arquivo tem qualidade baixa ou picos cortados. Passe o mouse para ver o motivo.
+- A cor de cada passagem olha BPM, tom, energia, grave mais fraco, mudança de clima e voz em cima de voz ou de solo.
+  Passe o mouse para ver o motivo.
+- **Não sugerir para sets**, no botão direito, tira a faixa das próximas sugestões. Ou diga à Moca que não gostou.
 
 ## 5. Levar para o rekordbox
 
@@ -115,7 +118,14 @@ Nos players, cada letra quer dizer sempre a mesma coisa. Se a faixa não tem aqu
 | H | vermelho | OUT | Entra a próxima |
 
 **IN low -2dB** avisa que, com o volume igualado, o bumbo e o baixo dessa faixa são 2 dB mais fracos que os da anterior.
-KICK, VOX, SOLO e o aviso de grave só aparecem nas faixas já medidas com `scripts/parts.py`, que por enquanto roda à parte.
+KICK e o aviso de grave o app mede sozinho. Para marcar VOX e SOLO, clique em **Achar vozes e solos** na janela de
+exportar: o GPT-6.3 Astra ouve cada faixa (cerca de US$ 0,07 por faixa na sua chave; o áudio vai para a OpenAI). A voz
+costuma ficar a poucos segundos do ponto certo. O solo é menos exato, então confira de ouvido.
+
+**Mesmo volume em todas as faixas**, na mesma janela, cria cópias em **Música › Mocawave › Same volume** com o volume
+igualado e os picos cortados consertados. Seus arquivos não mudam. Cada cópia ocupa cerca de 100 MB, e no rekordbox elas
+aparecem como faixas novas.
+
 O tom também vai no arquivo.
 
 O ponto de saída vai com o nome **OUT 16 bars**, e o de entrada, **IN**. Um **?** no fim avisa que o "1" não é certo.

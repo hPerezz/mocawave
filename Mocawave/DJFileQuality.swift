@@ -117,9 +117,10 @@ nonisolated struct DJFileQuality: Codable, Equatable, Sendable {
 struct DJQualityMark: View {
     let url: URL
     @Environment(\.fileQualities) private var files
+    @Environment(\.fileLoudness) private var loudness
 
     var body: some View {
-        if let warning = files[url]?.warning {
+        if let warning = files[url]?.warning ?? loudness[url]?.warning {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(.orange)
                 .frame(width: 14, height: 16).contentShape(Rectangle())
                 .help(warning).accessibilityLabel(warning)
@@ -133,5 +134,14 @@ extension EnvironmentValues {
     var fileQualities: [URL: DJFileQuality] {
         get { self[DJFileQualityKey.self] }
         set { self[DJFileQualityKey.self] = newValue }
+    }
+}
+
+private struct DJFileLoudnessKey: EnvironmentKey { static let defaultValue: [URL: DJLoudness] = [:] }
+
+extension EnvironmentValues {
+    var fileLoudness: [URL: DJLoudness] {
+        get { self[DJFileLoudnessKey.self] }
+        set { self[DJFileLoudnessKey.self] = newValue }
     }
 }

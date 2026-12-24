@@ -111,6 +111,16 @@
         }
       }
     },
+    "%lld mixes clash": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld passagens brigam"
+          }
+        }
+      }
+    },
     "%lld moved": {
       "localizations": {
         "pt-BR": {
@@ -211,12 +221,32 @@
         }
       }
     },
+    "%lld tracks without voice and solo cues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld faixas sem marcação de voz e solo"
+          }
+        }
+      }
+    },
     "%lld waiting · not in the set": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "%lld esperando · fora do set"
+          }
+        }
+      }
+    },
+    "1 mix clashes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 passagem briga"
           }
         }
       }
@@ -257,6 +287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sobre"
+          }
+        }
+      }
+    },
+    "About %@ on your key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %@ na sua chave"
           }
         }
       }
@@ -761,6 +801,16 @@
         }
       }
     },
+    "Back for sets: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De volta aos sets: %@"
+          }
+        }
+      }
+    },
     "Back to player": {
       "localizations": {
         "pt-BR": {
@@ -957,6 +1007,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conferindo…"
+          }
+        }
+      }
+    },
+    "Choose Astra in Settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher o Astra nos ajustes"
           }
         }
       }
@@ -1431,6 +1491,16 @@
         }
       }
     },
+    "Don’t Suggest for Sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não sugerir para sets"
+          }
+        }
+      }
+    },
     "Double-click a track to play": {
       "localizations": {
         "pt-BR": {
@@ -1581,6 +1651,16 @@
         }
       }
     },
+    "Evening the volume · %lld of %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igualando o volume · %1$lld de %2$lld"
+          }
+        }
+      }
+    },
     "Every time": {
       "localizations": {
         "pt-BR": {
@@ -1641,12 +1721,22 @@
         }
       }
     },
-    "Fills %@ with comfortable mixes": {
+    "Fills %@ exactly": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preenche %@ com mixagens tranquilas"
+            "value": "Preenche %@ certinho"
+          }
+        }
+      }
+    },
+    "Find Voices and Solos": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achar vozes e solos"
           }
         }
       }
@@ -1687,6 +1777,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Procurando o drop"
+          }
+        }
+      }
+    },
+    "Finding voices and solos needs Astra. Choose it in Settings and add an OpenAI key.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para achar vozes e solos é preciso o Astra. Escolha ele nos ajustes e coloque uma chave da OpenAI."
+          }
+        }
+      }
+    },
+    "Finding voices and solos · %lld of %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achando vozes e solos · %1$lld de %2$lld"
           }
         }
       }
@@ -1767,6 +1877,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pastas e playlists"
+          }
+        }
+      }
+    },
+    "GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O GPT-6.3 Astra ouve cada faixa do começo ao fim. O áudio vai para a OpenAI."
           }
         }
       }
@@ -2391,6 +2511,16 @@
         }
       }
     },
+    "Makes copies in Music › Mocawave › Same volume, around 100 MB a track, and mends cut peaks. Your files stay as they are. rekordbox shows the copies as new tracks.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cria cópias em Música › Mocawave › Same volume, cerca de 100 MB por faixa, e conserta picos cortados. Seus arquivos não mudam. No rekordbox as cópias aparecem como faixas novas."
+          }
+        }
+      }
+    },
     "Maybe": {
       "localizations": {
         "pt-BR": {
@@ -2957,6 +3087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nenhuma, opcional"
+          }
+        }
+      }
+    },
+    "Not for sets: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora dos sets: %@"
           }
         }
       }
@@ -3561,6 +3701,16 @@
         }
       }
     },
+    "Reading the tracks · %lld of %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo as faixas · %1$lld de %2$lld"
+          }
+        }
+      }
+    },
     "Reading this track to find its best place…": {
       "localizations": {
         "pt-BR": {
@@ -3787,6 +3937,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Igual ao Mac"
+          }
+        }
+      }
+    },
+    "Same volume on every track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmo volume em todas as faixas"
           }
         }
       }
@@ -4331,6 +4491,16 @@
         }
       }
     },
+    "Suggest for Sets Again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar a sugerir para sets"
+          }
+        }
+      }
+    },
     "Suggested": {
       "localizations": {
         "pt-BR": {
@@ -4471,6 +4641,16 @@
         }
       }
     },
+    "The copies need %@ and this Mac is almost full.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As cópias precisam de %@ e este Mac está quase cheio."
+          }
+        }
+      }
+    },
     "The listening models are not on this Mac. In Terminal: zsh scripts/setup-ears.zsh": {
       "localizations": {
         "pt-BR": {
@@ -4517,6 +4697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "As outras faixas mantêm a ordem"
+          }
+        }
+      }
+    },
+    "The peaks of this file were cut to make it louder, so it can sound harsh on a big system. Same Volume, in the export, softens them.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os picos deste arquivo foram cortados para ele soar mais alto, então ele pode soar áspero num som grande. O mesmo volume, na exportação, suaviza isso."
           }
         }
       }
@@ -4637,6 +4827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este set não existe mais."
+          }
+        }
+      }
+    },
+    "This track could not be read.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para ler esta faixa."
           }
         }
       }
@@ -5051,6 +5251,16 @@
         }
       }
     },
+    "a solo next to a vocal, keep them apart": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "um solo ao lado de uma voz, não deixe tocar junto"
+          }
+        }
+      }
+    },
     "after %@, closing the set": {
       "localizations": {
         "pt-BR": {
@@ -5107,6 +5317,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "mais escura"
+          }
+        }
+      }
+    },
+    "different feel, %@ → %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clima diferente, %1$@ → %2$@"
           }
         }
       }
@@ -5187,6 +5407,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "mantém o set na hora"
+          }
+        }
+      }
+    },
+    "kick and bass drop %@ dB": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kick e grave caem %@ dB"
           }
         }
       }
@@ -5321,6 +5551,16 @@
         }
       }
     },
+    "solo over the vocal": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "solo em cima da voz"
+          }
+        }
+      }
+    },
     "the set ends %@ short": {
       "localizations": {
         "pt-BR": {
@@ -5337,6 +5577,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "o set passa %@"
+          }
+        }
+      }
+    },
+    "two solos at once": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dois solos juntos"
+          }
+        }
+      }
+    },
+    "two vocals at once": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "duas vozes juntas"
+          }
+        }
+      }
+    },
+    "vocal over the solo": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "voz em cima do solo"
           }
         }
       }

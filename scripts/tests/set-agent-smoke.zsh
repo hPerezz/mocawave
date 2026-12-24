@@ -52,10 +52,14 @@ class OpenAI(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         sound, words = body["input"][0]["content"]
         good = self.headers["Authorization"] in ("Bearer sk-good", "Bearer sk-good-one")
-        assert body["store"] is False and body["text"]["format"]["strict"] and "/" not in json.loads(words["text"])["tracks"][0]["title"]
-        assert len(base64.b64decode(sound["audio_url"].split(",", 1)[1])) > 1000 and "path" not in words["text"]
+        if "voice" in body["text"]["format"]["schema"]["properties"]:
+            assert good and "2 seconds long" in body["instructions"] and words["text"] == "Return the times."
+            words = None
+        assert body["store"] is False and body["text"]["format"]["strict"] and (words is None or "/" not in json.loads(words["text"])["tracks"][0]["title"])
+        assert len(base64.b64decode(sound["audio_url"].split(",", 1)[1])) > 1000 and "path" not in str(words)
         note = {"id": "x", "traits": ["No Vocals"], "about": "Calm.", "vocals": "none", "known": False, "genres": [], "moods": [], "moments": [], "sounds": []}
-        answer = {"output": [{"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": json.dumps({"tracks": [note]})}]}],
+        times = {"voice": [{"from": 1.7, "to": 9}, {"from": 0, "to": 0.4}], "solo": [{"from": 0, "to": 1}]}
+        answer = {"output": [{"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": json.dumps(times if words is None else {"tracks": [note]})}]}],
                   "usage": {"input_tokens": 1000, "output_tokens": 100}} if good else {"error": {"code": "invalid_api_key"}}
         data = json.dumps(answer).encode()
         self.send_response(200 if good else 401); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
@@ -104,6 +108,9 @@ assert heard["tracks"][0]["by"] == "local" and heard["unheard"] == ["t2"] and no
 heard = json.load(call("/listen", ask))
 assert json.load(call("/"))["astra"] and heard["tracks"][0]["by"] == "astra" and heard["tracks"][0]["id"] == "t1", heard
 assert heard["tracks"][0]["traits"] == ["No Vocals"] and heard["tracks"][0]["cost"] == 0.012 and heard["unheard"] == ["t2"], heard
+# Voices and solos: short silences are closed, nothing runs past the end, and stray moments are left out.
+assert json.load(call("/parts", {"path": str(temp / "song.wav")})) == {"voice": [{"from": 0, "to": 2}], "solo": [], "searched": True, "cost": 0.012}
+assert status("/parts", {"path": str(temp / "claude")}) == 502 and status("/parts", {}) == 502
 # With no listening models on this Mac the key is enough, and without either it says what to do.
 (temp / "ears").rename(temp / "away")
 heard = json.load(call("/listen", ask))
@@ -126,6 +133,7 @@ assert json.loads(kept)["astra"] and "sk-good" not in kept, kept
 assert (temp / ".env").read_text() == "# mine\nOTHER=1\nOPENAI_API_KEY=sk-good-one\nMOCA_LISTENER=astra\n" and (temp / ".env").stat().st_mode & 0o777 == 0o600
 assert json.load(call("/listen", ask))["tracks"][0]["by"] == "astra"
 state = json.load(call("/settings", {"listener": "haiku"}))
+assert status("/parts", {"path": str(temp / "song.wav")}) == 502   # the artist chose a model that keeps the audio here
 assert state["key"] and not state["astra"] and state["listener"] == "haiku" and json.load(call("/listen", ask))["tracks"][0]["by"] == "local"
 assert "claude-haiku-5-5" in (temp / "models").read_text().splitlines()[-1]
 assert status("/settings", {"listener": "gpt-1"}) == 502 and status("/settings", {"key": "sk\nMOCA=1"}) == 502

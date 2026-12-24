@@ -298,7 +298,7 @@ struct MocawaveRootView: View {
                     DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
                         .accessibilityHidden(store.settings != nil)
                         .disabled(store.settings != nil)
-                        .environment(\.fileQualities, browserSession.signals.files)
+                        .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .overlay {
@@ -319,7 +319,7 @@ struct MocawaveRootView: View {
                     .id(store.selectedID)
                     .environment(\.heardTracks, browserSession.signals.heard)
                     .environment(\.measuredTracks, browserSession.signals.sounds)
-                    .environment(\.fileQualities, browserSession.signals.files)
+                    .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
             }
         }
         .configureWindow { window in

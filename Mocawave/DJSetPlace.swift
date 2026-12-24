@@ -18,7 +18,8 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
 
     /// The best places first, one per gap, in the whole set or in one moment. `energies` go from 1 to 10.
     static func best(_ track: URL, in set: DJLiveSet, durations: [URL: Double], metadata: [URL: DJTrackMetadata],
-                     energies: [URL: Int] = [:], bars: [URL: DJBars] = [:], within only: UUID? = nil, limit: Int = 3) -> [DJSetPlace] {
+                     energies: [URL: Int] = [:], bars: [URL: DJBars] = [:], rubs: DJRub.Between = { _, _ in [] },
+                     within only: UUID? = nil, limit: Int = 3) -> [DJSetPlace] {
         var set = set
         set.adoptMoments(durations: durations)
         guard !set.order.contains(track), let moments = set.moments else { return [] }
@@ -37,7 +38,8 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
                 var changed = set
                 changed.insert(track, moment: moment.id, before: before)
                 let schedule = DJSetSchedule(changed, durations: durations, bars: bars)
-                let fit = DJDropFit(side(track), after: previous.map(side), before: next.map(side))
+                let rubbing = (previous.map { rubs($0, track) } ?? []) + (next.map { rubs(track, $0) } ?? [])
+                let fit = DJDropFit(side(track), after: previous.map(side), before: next.map(side)).rubbed(by: rubbing)
 
                 let mixes = [previous.map { DJSetTransition(metadata[$0], metadata[track]) },
                              next.map { DJSetTransition(metadata[track], metadata[$0]) }].compactMap { $0 }
@@ -49,6 +51,7 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
                 case .no: cost = 1.6
                 case .unknown: cost = 0.5
                 }
+                cost += rubbing.reduce(0) { $0 + $1.cost } / Double(max(1, mixes.count))
                 cost += mixes.isEmpty ? 1 : mixes.map(\.cost).reduce(0, +) / Double(mixes.count)
                 // Slower than both neighbours, or faster, the floor leaves its tempo for one track and has to come back.
                 if let into = mixes.first?.tempoChange, let out = mixes.last?.tempoChange, mixes.count == 2, into * out < 0 {

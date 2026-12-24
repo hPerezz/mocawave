@@ -1132,6 +1132,7 @@ struct DJBrowserView: View {
                 if session.signals.astra, session.signals.heard[url]?.by != "astra" {
                     Button("Listen with Astra") { session.signals.hear([url], again: true, metadata: session.queue.results) }
                 }
+                DJAvoidButton(signals: session.signals, url: url)
                 if !liveSets.sets.isEmpty {
                     Menu("Add to Set") {
                         ForEach(liveSets.sets) { item in
