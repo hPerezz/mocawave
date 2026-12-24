@@ -6,11 +6,19 @@ nonisolated struct DJSound: Codable, Equatable, Sendable {
     var voice, drums, bass, percussion, aggressive, dark: Double
 
     /// 1 to 5. The steps split 126 dance tracks into fairly even groups, except vocals, where 1 is a track with next to none.
-    var levels: [DJLevel] {
-        [DJLevel(name: "Groove", value: Self.step((drums + bass + percussion) / 3, [0.24, 0.31, 0.40, 0.57]),
-                 about: "How much drums, bass and percussion carry the track"),
-         DJLevel(name: "Vocals", value: Self.step(voice, [0.06, 0.2, 0.4, 0.6]), about: "How much of the track has singing"),
-         DJLevel(name: "Dark", value: Self.step(dark + 0.25 * min(aggressive, 0.4), [0.528, 0.547, 0.569, 0.605]), about: "How dark and heavy it feels")]
+    /// `low` is measured in the file itself (`DJLoudness.low`), so bass shows even without the listening models.
+    static func levels(_ sound: DJSound?, low: Double?) -> [DJLevel] {
+        var levels: [DJLevel] = []
+        if let sound {
+            levels = [DJLevel(name: "Groove", value: step((sound.drums + sound.bass + sound.percussion) / 3, [0.24, 0.31, 0.40, 0.57]),
+                              about: "How much drums, bass and percussion carry the track"),
+                      DJLevel(name: "Vocals", value: step(sound.voice, [0.06, 0.2, 0.4, 0.6]), about: "How much of the track has singing")]
+        }
+        // About 1 dB a step: a drop the set warns about (`DJPair.lowDrop`) is always at least one block less.
+        if let low {
+            levels.append(DJLevel(name: "Bass", value: step(low, [-3.5, -2.2, -1.2, -0.3]), about: "How hard kick and bass press in the drops, with every track at the same volume"))
+        }
+        return levels
     }
 
     static func step(_ value: Double, _ stops: [Double]) -> Int { 1 + stops.filter { value >= $0 }.count }

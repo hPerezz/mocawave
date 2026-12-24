@@ -336,6 +336,7 @@ struct MocawaveRootView: View {
                     .id(store.selectedID)
                     .environment(\.heardTracks, browserSession.signals.heard)
                     .environment(\.measuredTracks, browserSession.signals.sounds)
+                    .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
                     .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
             }
         }

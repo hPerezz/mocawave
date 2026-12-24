@@ -197,7 +197,8 @@ final class DJSetTools {
             if !known.solo.isEmpty { parts.append("solo " + times(known.solo)) }
         }
         if signals.avoids(url) { parts.append("the artist does not want this in sets") }
-        if let sound = signals.sounds[url] { parts.append(sound.levels.map { "\($0.name.lowercased()) \($0.value)/5" }.joined(separator: ", ")) }
+        let levels = DJSound.levels(signals.sounds[url], low: signals.loudness[url]?.low)
+        if !levels.isEmpty { parts.append(levels.map { "\($0.name.lowercased()) \($0.value)/5" }.joined(separator: ", ")) }
         if let heard = signals.heard[url] { parts.append("notes: " + heard.traits.joined(separator: ", ") + ". " + heard.about) }
         return parts.joined(separator: " | ")
     }

@@ -841,6 +841,16 @@
         }
       }
     },
+    "Bass": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bass"
+          }
+        }
+      }
+    },
     "Bench": {
       "localizations": {
         "pt-BR": {
@@ -2031,12 +2041,12 @@
         }
       }
     },
-    "How dark and heavy it feels": {
+    "How hard kick and bass press in the drops, with every track at the same volume": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quão escura e pesada ela soa"
+            "value": "Quanta pressão o bumbo e o baixo têm nos drops, com todas as faixas no mesmo volume"
           }
         }
       }

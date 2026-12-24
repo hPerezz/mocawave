@@ -14,6 +14,9 @@ struct TrackInfoFooter: View {
     private var heard: DJHeard? { url.flatMap { heardTracks[$0] } }
     @Environment(\.measuredTracks) private var measuredTracks
     private var sound: DJSound? { url.flatMap { measuredTracks[$0] } }
+    @Environment(\.fileLoudness) private var loudness
+    @Environment(\.measureLoudness) private var measureLoudness
+    private var low: Double? { url.flatMap { loudness[$0]?.low } }
     @Environment(\.fileQualities) private var files
     private var file: DJFileQuality? { url.flatMap { files[$0] } }
     /// Notes from listening stand on their own: the labels engine is optional.
@@ -82,11 +85,13 @@ struct TrackInfoFooter: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(info?.localSources.isEmpty != false && heard == nil && sound == nil)
+        .disabled(info?.localSources.isEmpty != false && heard == nil && sound == nil && low == nil)
         .help(heard?.about ?? String(localized: "Open local analysis"))
         .accessibilityHint("Opens the tags and the analysis")
         .popover(isPresented: $analysisOpen, arrowEdge: .top) {
-            DJTrackNotes(info: info, heard: heard, sound: sound).frame(width: heard == nil ? 240 : 304).padding(16)
+            DJTrackNotes(info: info, heard: heard, sound: sound, low: low).frame(width: heard == nil ? 240 : 304).padding(16)
+                // A track opened from outside the library has not been measured yet. It takes about a second.
+                .task(id: url) { if low == nil, let url { await measureLoudness(url) } }
         }
     }
 

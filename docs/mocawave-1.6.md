@@ -25,7 +25,7 @@ O que é opcional, e o que cada coisa libera:
 | Claude Code | Conversar com a Moca | Instale em claude.com/claude-code, rode `claude` e entre na sua conta |
 | Chave da OpenAI + ffmpeg | Descrição, gêneros, voz e clima de cada faixa, ouvidos por IA | `brew install ffmpeg` e o passo 3 |
 | Leitor do rekordbox | Ver as playlists do rekordbox na lateral | `brew install uv`; o script instala o leitor na próxima vez (cerca de 45 MB) |
-| Modelos de escuta locais | Níveis de groove, voz e clima, sem chave | `brew install uv`, depois `zsh scripts/setup-ears.zsh` (macOS 15+; os modelos não permitem uso comercial) |
+| Modelos de escuta locais | Níveis de groove e voz, sem chave (o de grave é medido no arquivo e não precisa deles) | `brew install uv`, depois `zsh scripts/setup-ears.zsh` (macOS 15+; os modelos não permitem uso comercial) |
 
 Sem nada disso continuam funcionando: BPM, tom, energia, seções, qualidade do arquivo, montar o set à mão e exportar.
 Em **Ajustes › Status** você vê o que está ligado.

@@ -32,6 +32,10 @@ struct DJTrackNotes: View {
     let info: TrackInfo?
     let heard: DJHeard?
     let sound: DJSound?
+    /// Kick and bass against the whole track, in dB.
+    var low: Double? = nil
+
+    private var levels: [DJLevel] { DJSound.levels(sound, low: low) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -46,7 +50,7 @@ struct DJTrackNotes: View {
                     }
                 }
             }
-            if let sound { VStack(spacing: 2) { ForEach(sound.levels) { DJLevelRow(level: $0) } } }
+            if !levels.isEmpty { VStack(spacing: 2) { ForEach(levels) { DJLevelRow(level: $0) } } }
             VStack(alignment: .leading, spacing: 4) {
                 if !words.isEmpty {
                     Text(words.joined(separator: " · ")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -65,7 +69,7 @@ struct DJTrackNotes: View {
             var seen = Set<String>()
             return ([info?.labels.genre?.value.description, info?.labels.style?.value, audio?.style].compactMap { $0 }).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
         }
-        let shown: Set<String> = sound == nil ? [] : ["Groovy", "Dark", "Vocal", "Instrumental"]
+        let shown: Set<String> = sound == nil ? [] : ["Groovy", "Vocal", "Instrumental"]
         return heard.tags.all.filter { !shown.contains($0) }
     }
 

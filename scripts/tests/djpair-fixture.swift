@@ -23,6 +23,12 @@ import Foundation
         precondition(texts(.init(style: "Deep House", sound: rolling), .init(style: "Indie Dance", sound: rolling)).isEmpty)
         precondition(texts(.init(style: "Deep House", sound: rolling), .init(style: "Organic House", sound: song)).isEmpty)
 
+        // The bass blocks tell the same story as the warning, and show without the listening models.
+        func bass(_ low: Double) -> Int { DJSound.levels(nil, low: low)[0].value }
+        precondition(DJSound.levels(rolling, low: -1).map(\.name) == ["Groove", "Vocals", "Bass"] && DJSound.levels(rolling, low: nil).count == 2 && DJSound.levels(nil, low: nil).isEmpty)
+        precondition(bass(-0.5) == 4 && bass(-2.4) == 2 && bass(-9) == 1 && bass(0.4) == 5)
+        for step in 0...50 { let low = 1 - Double(step) / 10; if low >= -3.5 { precondition(bass(low - DJPair.lowDrop) < bass(low), "\(low)") } }
+
         // Heard times decide when they are there; words only warn.
         precondition(texts(.init(vocals: "some", traits: ["Winding Sax Melody"]), .init(vocals: "lead")).map(\.hard) == [false])
         precondition(texts(.init(vocals: "lead"), .init(vocals: "lead")).isEmpty)

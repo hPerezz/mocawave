@@ -138,8 +138,14 @@ extension EnvironmentValues {
 }
 
 private struct DJFileLoudnessKey: EnvironmentKey { static let defaultValue: [URL: DJLoudness] = [:] }
+private struct DJMeasureLoudnessKey: EnvironmentKey { static let defaultValue: (URL) async -> Void = { _ in } }
 
 extension EnvironmentValues {
+    /// Measures one track that nobody asked about yet; the answer arrives in `fileLoudness`.
+    var measureLoudness: (URL) async -> Void {
+        get { self[DJMeasureLoudnessKey.self] }
+        set { self[DJMeasureLoudnessKey.self] = newValue }
+    }
     var fileLoudness: [URL: DJLoudness] {
         get { self[DJFileLoudnessKey.self] }
         set { self[DJFileLoudnessKey.self] = newValue }
