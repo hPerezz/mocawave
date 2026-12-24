@@ -167,6 +167,23 @@ final class TabStore: ObservableObject {
         return target
     }
 
+    /// Puts a track that is already playing in the place of the selected one, which is given back to play out on its own.
+    func handOver(to tab: PlayerTab) -> PlayerTab {
+        let old = selected
+        watchers[old.id] = nil
+        tabs[selectedIndex] = tab
+        selectedID = tab.id
+        watch(tab)
+        return old
+    }
+
+    /// Takes back a track that is still being worked on, out of sight.
+    func keep(_ tab: PlayerTab) {
+        guard !tabs.contains(where: { $0.id == tab.id }) else { return }
+        tabs.append(tab)
+        watch(tab)
+    }
+
     private func dropIdleTabs() {
         for tab in tabs where tab.id != selectedID && !tab.isWorking { close(tab.id) }
     }

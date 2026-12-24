@@ -79,6 +79,9 @@ funcionar; o resto do app continua.
 - **Ponto de mixagem:** cada linha mostra quantos compassos dura a mixagem com a faixa anterior. Passe o mouse para ver
   onde uma entra e a outra está. **1?** em laranja avisa que o "1" do compasso não é certo em uma das duas: ouça antes.
   Para corrigir, toque a faixa, pare em um "1", clique nela com o botão direito e escolha **O "1" é aqui**.
+- **Auto Mix:** ligue o botão acima da lista e toque uma faixa do set. Quando ela chega à linha tracejada, a próxima entra
+  sozinha, na batida, e os graves passam de uma para a outra no meio da mixagem. Com **1?**, a troca é curta, de 2
+  compassos. Com mais de 6% de diferença de BPM, é um corte de 1 compasso. Pausar no meio deixa só a faixa nova.
 - **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
 - **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
   encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.

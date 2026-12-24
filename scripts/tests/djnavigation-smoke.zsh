@@ -72,6 +72,7 @@ struct NavigationSmoke {
     @MainActor
     static func main() {
         oneSongAtATime()
+        handsOver()
         let store = TabStore(usesTabs: true)
         let firstURL = URL(fileURLWithPath: "/fixture/first.wav")
         let secondURL = URL(fileURLWithPath: "/fixture/second.wav")
@@ -113,6 +114,18 @@ struct NavigationSmoke {
 
         print("PASS: one song at a time without tabs")
         print("PASS: browse toggles, selected tab identity, playback continuity, reopening loaded tracks")
+
+        /// Auto Mix puts the next track in the player while the one before plays out.
+        @MainActor
+        func handsOver() {
+            let store = TabStore(usesTabs: false)
+            let first = store.open(URL(fileURLWithPath: "/fixture/one.wav")), next = PlayerTab()
+            next.viewModel.open(url: URL(fileURLWithPath: "/fixture/two.wav"), autoplay: true)
+            precondition(store.handOver(to: next) === first)
+            precondition(store.selected === next && store.tabs.count == 1 && first.viewModel.isPlaying && next.viewModel.isPlaying)
+            store.keep(first)
+            precondition(store.tabs.count == 2 && store.selected === next)
+        }
 
         /// Listening through a library never piles songs up, and never throws running work away.
         @MainActor

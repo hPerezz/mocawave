@@ -5,6 +5,11 @@ import CoreGraphics
 import Foundation
 import UniformTypeIdentifiers
 
+/// The clock every engine shares with the sound card, in seconds.
+nonisolated enum DJDeckClock {
+    static var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
+}
+
 nonisolated enum PlayerLevel {
     enum Band { case quiet, normal, nearLimit, clip }
 
@@ -196,8 +201,83 @@ final class AudioPlayerViewModel: ObservableObject {
     func setPlaybackRate(_ rate: Float) {
         guard rate.isFinite else { return }
         playbackRate = min(2, max(0.5, rate))
+        deckLead = nil
+        applyPitch()
+    }
+
+    private func applyPitch() {
         pitchUnit?.rate = playbackRate
-        pitchUnit?.bypass = playbackRate == 1 && pitchSemitones == 0
+        pitchUnit?.pitch = Float(pitchSemitones * 100) + deckCents          // cents
+        pitchUnit?.bypass = playbackRate == 1 && pitchSemitones == 0 && !deckHoldsKey
+    }
+
+    // MARK: Auto Mix
+
+    /// Set before opening a track that a mix will bring in: only that one can change speed with its beat.
+    var opensAsDeck = false
+    /// Low end and speed of this track in a mix. Neutral, and out of the way, everywhere else.
+    private var deckLow: AVAudioUnitEQ?
+    private var deckSpeed: AVAudioUnitVarispeed?
+    private var deckLevel: Float = 1
+    /// Undoes what the change of speed does to the key.
+    private var deckCents: Float = 0
+    private var deckHoldsKey = false
+    /// The speed unit holds the sound back by 47 samples.
+    private static let deckDelay = 47.0 / 44_100
+
+    /// Changes every time playback starts, stops or moves.
+    var playCount: UInt64 { playGeneration }
+    /// Seconds of the file per second of the room.
+    var deckRate: Double { Double(playbackRate) * Double(deckSpeed?.rate ?? 1) }
+
+    func setDeck(_ side: DJHandover.Side) {
+        deckLevel = side.level
+        applyVolume()
+        guard let deckLow, side.low != 0 || !deckLow.bypass else { return }
+        deckLow.bands[0].gain = side.low
+        deckLow.bypass = false
+    }
+
+    func setDeckSpeed(_ speed: Double) {
+        guard let deckSpeed, speed.isFinite, speed > 0.5, speed < 2, Float(speed) != deckSpeed.rate else { return }
+        deckLead = nil
+        deckSpeed.rate = Float(speed)
+        // Once on, the key unit stays on: switching it off in the middle of a song would be heard.
+        if abs(speed - 1) > 0.003 { deckHoldsKey = true }
+        deckCents = deckHoldsKey ? Float(-1200 * log2(speed)) : 0
+        applyPitch()
+    }
+
+    /// How far the player's own clock runs ahead of the sound card's, at the speed it has now. The key unit takes its
+    /// sound in blocks, so one reading can be ten milliseconds behind: the furthest of several is the true one.
+    private var deckLead: Double?
+
+    @discardableResult
+    func readDeckClock() -> Double? {
+        guard let render = playerNode?.lastRenderTime, render.isHostTimeValid, render.isSampleTimeValid else { return nil }
+        let lead = Double(render.sampleTime) / render.sampleRate - AVAudioTime.seconds(forHostTime: render.hostTime) * deckRate
+        deckLead = deckHoldsKey ? max(lead, deckLead ?? lead) : lead
+        return deckLead
+    }
+
+    /// The second of the file that sounds at a moment of the sound card's clock. Nothing while stopped or looping.
+    func deckTime(at clock: Double) -> Double? {
+        guard isPlaying, loopFrames == nil, let audioFile, let playerNode, let lead = readDeckClock(), let render = playerNode.lastRenderTime,
+              let time = playerNode.playerTime(forNodeTime: render) else { return nil }
+        let began = Double(render.sampleTime - time.sampleTime) / time.sampleRate
+        let heard = clock - (deckSpeed == nil ? 0 : Self.deckDelay)
+        return Double(startingFramePosition) / audioFile.processingFormat.sampleRate + lead + heard * deckRate - began
+    }
+
+    /// Starts at an exact moment of the sound card's clock.
+    func play(atClock clock: Double) {
+        guard let playerNode, let lead = readDeckClock(), let rate = playerNode.lastRenderTime?.sampleRate else { return }
+        // Counted in the player's own samples, which pass faster or slower by the speed. A host time would ignore that.
+        play(at: AVAudioTime(sampleTime: AVAudioFramePosition(((lead + (clock - Self.deckDelay) * deckRate) * rate).rounded()), atRate: rate))
+    }
+
+    private func applyVolume() {
+        audioEngine?.mainMixerNode.outputVolume = PlayerLevel.gain(at: PlayerVolume.shared.position) * deckLevel
     }
 
     /// The analyzed key, transposed for the top bar and Key popover.
@@ -254,8 +334,7 @@ final class AudioPlayerViewModel: ObservableObject {
     func setPitch(_ semitones: Int) {
         let clamped = min(max(semitones, Self.pitchRange.lowerBound), Self.pitchRange.upperBound)
         pitchSemitones = clamped
-        pitchUnit?.pitch = Float(clamped * 100)          // cents
-        pitchUnit?.bypass = clamped == 0 && playbackRate == 1
+        applyPitch()
     }
 
     /// Extra delay the key shift adds before the speakers (0 when bypassed).
@@ -520,7 +599,28 @@ final class AudioPlayerViewModel: ObservableObject {
             let engine = AVAudioEngine()
             let node = AVAudioPlayerNode()
             engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            // What a mix does to this track sits right after it, so its stems and meters stay as they are.
+            deckLevel = 1; deckCents = 0; deckHoldsKey = false; deckLead = nil
+            let low = AVAudioUnitEQ(numberOfBands: 1)
+            low.bands[0].filterType = .lowShelf
+            low.bands[0].frequency = 200
+            low.bands[0].gain = 0
+            low.bands[0].bypass = false
+            low.bypass = true
+            engine.attach(low)
+            engine.connect(node, to: low, format: file.processingFormat)
+            deckLow = low
+            if opensAsDeck {
+                let speed = AVAudioUnitVarispeed()
+                engine.attach(speed)
+                engine.connect(low, to: speed, format: file.processingFormat)
+                engine.connect(speed, to: engine.mainMixerNode, format: file.processingFormat)
+                deckSpeed = speed
+                opensAsDeck = false
+            } else {
+                engine.connect(low, to: engine.mainMixerNode, format: file.processingFormat)
+                deckSpeed = nil
+            }
             // Key shift on the whole mix, so the stems (also into the main mixer) follow it.
             let pitch = AVAudioUnitTimePitch()
             engine.attach(pitch)
@@ -532,8 +632,8 @@ final class AudioPlayerViewModel: ObservableObject {
             setPlaybackRate(1)
             resetKey()
 
-            volumeSubscription = PlayerVolume.shared.$position.sink { [weak engine] position in
-                engine?.mainMixerNode.outputVolume = PlayerLevel.gain(at: position)
+            volumeSubscription = PlayerVolume.shared.$position.sink { [weak self, weak engine] position in
+                engine?.mainMixerNode.outputVolume = PlayerLevel.gain(at: position) * (self?.deckLevel ?? 1)
             }
             try engine.start()
             audioEngine = engine
@@ -621,7 +721,9 @@ final class AudioPlayerViewModel: ObservableObject {
         }
     }
 
-    func play() {
+    func play() { play(at: nil) }
+
+    private func play(at clock: AVAudioTime?) {
         guard let playerNode, let audioFile, let audioEngine else { return }
         if !audioEngine.isRunning {
             do { try audioEngine.start() } catch { return }
@@ -645,7 +747,7 @@ final class AudioPlayerViewModel: ObservableObject {
                 Task { @MainActor in handlePlaybackCompletion() }
             }
         }
-        if isStemMixActive, stemPlayer.isAttached {
+        if clock == nil, isStemMixActive, stemPlayer.isAttached {
             // Resolve every file seek before starting the shared clock.
             if loopFrames == nil {
                 stemPlayer.prepare(from: Double(startFrame) / audioFile.processingFormat.sampleRate)
@@ -656,7 +758,10 @@ final class AudioPlayerViewModel: ObservableObject {
             playerNode.play(at: start)
         } else {
             playerNode.volume = 1
-            playerNode.play()
+            if let clock {
+                playerNode.prepare(withFrameCount: 8192)
+                playerNode.play(at: clock)
+            } else { playerNode.play() }
         }
         isPlaying = true
         startPlaybackLoop()
@@ -2184,6 +2289,11 @@ final class AudioPlayerViewModel: ObservableObject {
         audioEngine = nil
         playerNode = nil
         pitchUnit = nil
+        deckLow = nil
+        deckSpeed = nil
+        deckLevel = 1
+        deckCents = 0
+        deckHoldsKey = false
         resetKey()
         playbackRate = 1
         audioFile = nil

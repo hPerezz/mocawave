@@ -9,6 +9,7 @@ struct DJLiveSetView: View {
     @ObservedObject var store: TabStore
     @ObservedObject var library: DJLiveSetStore
     @ObservedObject var signals: DJSignalQueue
+    @ObservedObject private var mixer = DJAutoMixer.shared
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     let id: UUID
     /// Plays a track, from a given second when the preview asks for one.
@@ -111,7 +112,10 @@ struct DJLiveSetView: View {
                     }
                 }
             }
-            .onAppear { open(set); listen() }
+            .onAppear { open(set); listen(); mixer.follow(schedule.slots, bars: signals.bars, in: store) }
+            .onChange(of: schedule) { mixer.follow($0.slots, bars: signals.bars, in: store) }
+            // The highlight goes along with the music, unless the artist is looking at another track.
+            .onChange(of: mixer.change) { change in if let change, session.selection == change.from { session.selection = change.to } }
             .onChange(of: session.queue.pending.count) { _ in adoptIfReady(); listen() }
             .onChange(of: picking) { session.holdsPlayer = $0 != nil && (session.holdsPlayer || store.selected.viewModel.loadedURL == nil) }
             .onDisappear { session.holdsPlayer = false }
@@ -443,6 +447,8 @@ struct DJLiveSetView: View {
                 Button { edit { $0 = fix.result } } label: { Text(label(fix)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 210) }
                     .help(help(fix, set: set))
             }
+            Toggle(isOn: $mixer.isOn) { Text("Auto Mix").fontWeight(.medium) }.toggleStyle(.switch).controlSize(.mini).fixedSize()
+                .help("The next track comes in by itself at the dashed line, on the beat")
             Text(set.order.count == 1 ? "1 track" : "\(set.order.count) tracks").foregroundStyle(.secondary).fixedSize()
             Menu { byHand(set, durations: durations) } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()

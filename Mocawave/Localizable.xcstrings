@@ -791,6 +791,16 @@
         }
       }
     },
+    "Auto Mix": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto Mix"
+          }
+        }
+      }
+    },
     "BPM, key, energy, sections, file quality, sets by hand and the export to rekordbox work on their own.": {
       "localizations": {
         "pt-BR": {
@@ -4677,6 +4687,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "As músicas que você comprou lá"
+          }
+        }
+      }
+    },
+    "The next track comes in by itself at the dashed line, on the beat": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A próxima faixa entra sozinha na linha tracejada, no tempo da que está tocando"
           }
         }
       }
