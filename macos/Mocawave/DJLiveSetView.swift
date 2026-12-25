@@ -37,6 +37,7 @@ struct DJLiveSetView: View {
     @State private var showExport = false
     /// The mix being asked about, while it is fresh in the ear.
     @State private var asked: DJAutoMixer.Change?
+    @State private var explaining = false
     @State private var fileDrop = false
     @State private var picking: Picking?
     /// A list of tracks open for one row: to take its place, or to go beside it.
@@ -436,7 +437,7 @@ struct DJLiveSetView: View {
         return HStack(spacing: 8) {
             if let asked, set.order.contains(asked.from), set.order.contains(asked.to) {
                 DJMixAsk(from: title(asked.from), to: title(asked.to), said: signals.mixes[asked.from, asked.to],
-                         opine: { signals.opineMix(asked.from, asked.to, $0) }, close: { self.asked = nil })
+                         opine: { signals.opineMix(asked.from, asked.to, $0) }, writing: $explaining, close: { self.asked = nil })
                     .id(asked.to)
             } else {
                 Image(systemName: summary.icon).foregroundStyle(summary.color)
@@ -461,6 +462,7 @@ struct DJLiveSetView: View {
             guard let change = mixer.change, signals.mixes[change.from, change.to] == nil else { return asked = nil }
             asked = change
             try? await Task.sleep(nanoseconds: 90_000_000_000)
+            while explaining, !Task.isCancelled { try? await Task.sleep(nanoseconds: 2_000_000_000) }
             if !Task.isCancelled { asked = nil }
         }
     }
@@ -659,7 +661,7 @@ struct DJLiveSetView: View {
         let style = signals.style(url, info)
         let before = previous.flatMap { signals.style($0, session.queue.results[$0]) }
         return DJSetTrackRow(
-            url: url, title: name.title, artist: name.artist, style: style, styleDetail: signals.reasons(url, info),
+            url: url, position: slot == nil ? nil : set.order.firstIndex(of: url).map { $0 + 1 }, title: name.title, artist: name.artist, style: style, styleDetail: signals.reasons(url, info),
             newStyle: before.flatMap { a in style.map { DJTag.family(a) != DJTag.family($0) } } ?? false, vm: store.selected.viewModel, energy: signals.energy(url, info), bpm: info?.bpm, key: info?.key, duration: info?.duration,
             starts: slot.map { DJSetClock.text($0.start, start: set.startsAt) },
             mix: previous == nil ? nil : slot?.overlap, mixText: slot?.mixText, spot: slot?.mix,
@@ -878,10 +880,10 @@ private struct DJLandingFrame: View {
                         .buttonStyle(.plain).foregroundStyle(.secondary).help("Hide Place").accessibilityLabel("Hide Place")
                     }
                 }
-                .padding(.leading, 114).padding(.trailing, 14)
+                .padding(.leading, 134).padding(.trailing, 14)
             }
             .overlay(alignment: .leading) {
-                if let starts { Text(starts).font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).padding(.leading, 26) }
+                if let starts { Text(starts).font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).padding(.leading, 54) }
             }
             .padding(.horizontal, 6)
             .frame(height: DJSetTrackRow.height)
@@ -937,6 +939,7 @@ private struct DJSetMomentHeader: View {
     var body: some View {
         let color = MocaTheme.energy(moment.energy)
         HStack(spacing: 10) {
+            Color.clear.frame(width: DJSetTrackRow.number, height: 1)
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 18)
             Text(starts ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
             Button(action: fold) {
@@ -993,7 +996,11 @@ private struct DJSetMomentHeader: View {
 
 private struct DJSetTrackRow: View {
     static let height: CGFloat = 26
+    /// Room for the number at the left edge.
+    static let number: CGFloat = 18
     let url: URL
+    /// Its place in the whole set, from 1. nil on the bench.
+    let position: Int?
     let title: String
     let artist: String?
     let style: String?
@@ -1077,6 +1084,8 @@ private struct DJSetTrackRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            Text(position.map(String.init) ?? "").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                .frame(width: Self.number, alignment: .trailing)
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 18)
             Text(starts ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
             DJAlbumCover(url: url, size: 20)

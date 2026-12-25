@@ -167,6 +167,13 @@ def reused(body, paths, **recipes):
     return found
 
 
+def waves(body):
+    """The small waves of the lists, only from the cloud: the app reads by itself the ones nobody read yet."""
+    paths = [p for p in (body.get("tracks") or [])[:40] if isinstance(p, str) and Path(p).suffix.lower() in AUDIO and Path(p).is_file()]
+    found = reused(body, paths, waveform=[f"mocawave-waveform/{int(body.get('version') or 0)}"])
+    return {"waves": {path: kinds["waveform"]["data"] for path, kinds in found.items() if isinstance(kinds["waveform"]["data"].get("bars"), list)}}
+
+
 def files(body):
     """The tracks of a request that are really here: id -> path."""
     return {t["id"]: t["path"] for t in (body.get("tracks") or [])[:12] if isinstance(t, dict) and isinstance(t.get("path"), str)

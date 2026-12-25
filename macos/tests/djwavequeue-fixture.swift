@@ -85,6 +85,38 @@ private nonisolated final class SlowReader: @unchecked Sendable {
         try await waitFor { upgraded.results[visible]?.hasBands == true }
         upgraded.release(visible)
 
+        // Seen a moment ago: the row that comes back has it at once.
+        upgraded.request(visible)
+        precondition(upgraded.results[visible]?.hasBands == true)
+        upgraded.release(visible)
+
+        // Somebody already read these: one question for all, nothing is decoded, and the disk keeps them.
+        let others = try (0..<5).map { index -> URL in
+            let file = root.appendingPathComponent("shared-\(index).wav"); try Data([1]).write(to: file); return file.standardizedFileURL
+        }
+        let shared = root.appendingPathComponent("shared-cache")
+        let reuse = DJWaveformQueue(cacheDirectory: shared, reader: { _ in fatalError("Decoded what was already known") })
+        var questions = 0
+        reuse.fetch = { files in questions += 1; return Dictionary(uniqueKeysWithValues: files.map { ($0, bars(0.4)) }) }
+        others.forEach(reuse.request)
+        try await waitFor { others.allSatisfy { reuse.results[$0] == bars(0.4) } }
+        precondition(questions == 1, "\(questions)")
+        let offline = DJWaveformQueue(cacheDirectory: shared, reader: { _ in fatalError("Not kept on disk") })
+        offline.request(others[4])
+        try await waitFor { offline.results[others[4]] == bars(0.4) }
+
+        // Nobody answers, or answers nonsense: the file is read here, and nobody is asked again for a while.
+        for wrong in [nil, .init(levels: [2]) as DJWaveformBars?] {
+            let alone = DJWaveformQueue(cacheDirectory: root.appendingPathComponent(UUID().uuidString), reader: { _ in bars(0.7) })
+            var asked = 0
+            alone.fetch = { files in asked += 1; return wrong.map { bad in Dictionary(uniqueKeysWithValues: files.map { ($0, bad) }) } }
+            alone.request(others[0])
+            try await waitFor { alone.results[others[0]] == bars(0.7) }
+            alone.request(others[1])
+            try await waitFor { alone.results[others[1]] == bars(0.7) }
+            precondition(asked == (wrong == nil ? 1 : 2), "\(asked)")
+        }
+
         try Data([3, 4]).write(to: visible)
         let replacement = Array(repeating: Float(0.25), count: 96)
         let refreshed = DJWaveformQueue(cacheDirectory: cache, reader: { _ in bars(0.25) })

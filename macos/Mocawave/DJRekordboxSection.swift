@@ -125,7 +125,7 @@ struct DJRekordboxNotice: View {
 struct DJRekordboxMissingRow: View {
     let track: DJRekordboxBook.Track
     let reach: DJRekordboxReach
-    let showWaveform: Bool
+    let columns: DJColumns
     let query: String
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
 
@@ -149,11 +149,12 @@ struct DJRekordboxMissingRow: View {
                     reason.font(.system(size: 11)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(verbatim: track.artist ?? "—").lineLimit(1).frame(width: 140, alignment: .leading)
-                if showWaveform { Color.clear.frame(width: 124, height: 20) }
-                Text(verbatim: track.seconds.map { String(format: "%d:%02d", Int($0) / 60, Int($0) % 60) } ?? "—").monospacedDigit().frame(width: 58, alignment: .trailing)
-                Text(verbatim: track.bpm.map(String.init) ?? "—").frame(width: 62, alignment: .trailing)
-                Text(verbatim: key ?? "—").lineLimit(1).frame(width: 72, alignment: .trailing)
+                Text(verbatim: track.artist ?? "—").lineLimit(1).frame(width: DJColumns.artist, alignment: .leading)
+                if columns.genre { Text(verbatim: "—").foregroundColor(.secondary).frame(width: DJColumns.style, alignment: .leading) }
+                if columns.waveform { Color.clear.frame(width: 124, height: 20) }
+                Text(verbatim: track.seconds.map { String(format: "%d:%02d", Int($0) / 60, Int($0) % 60) } ?? "—").monospacedDigit().frame(width: DJColumns.time, alignment: .trailing)
+                Text(verbatim: track.bpm.map(String.init) ?? "—").frame(width: DJColumns.bpm, alignment: .trailing)
+                Text(verbatim: key ?? "—").lineLimit(1).frame(width: DJColumns.key, alignment: .trailing)
             }
             .font(.system(size: 12)).foregroundStyle(.secondary).opacity(0.75)
             .padding(.horizontal, 18).frame(height: DJBrowserTrackRow.height)

@@ -15,6 +15,8 @@ them: a request streams events to the app, and the app posts each tool's result 
                             "traits", "about", "vocals", "genres", "moods", "moments", "sounds"}], "unheard": [ids],
                             "sounds": {id: measurements}}
     POST /measure           {"tracks": [{"id", "path"}]} -> {"sounds": {id: measurements}}, made here and sent to nobody
+    POST /waves             {"tracks": [paths], "version", "cloud"} -> {"waves": {path: {"bars", "low", "mid", "high"}}}, the
+                            small waves of the lists the cloud already has
     POST /rekordbox         {} -> {"playlists": [{"id", "parent", "name", "folder", "smart", "tracks": [ids]}], "tracks": {id:
                             {"path", "title", "artist", "seconds", "bpm", "key", "exists"}}}, read from a copy and sent to nobody
     POST /cloud/enter       {"email", "password"} -> the state, or why not. The password is used once and never kept
@@ -47,7 +49,7 @@ from claude import Failure, environment, find_claude  # noqa: E402
 from cloud import Problem as CloudProblem  # noqa: E402
 from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, MODEL, PORT, READER, TIMEOUT, astra_key, listener,  # noqa: E402
                              save)
-from listening import CLOUD, find_ffmpeg, folders, has_ears, listen, measure, parts, tags  # noqa: E402
+from listening import CLOUD, find_ffmpeg, folders, has_ears, listen, measure, parts, tags, waves  # noqa: E402
 from prompts import PROMPT  # noqa: E402
 from tools import INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
 
@@ -208,10 +210,10 @@ class Handler(BaseHTTPRequestHandler):
             route, _, key = self.path[1:].partition("/")
             if route == "chat" and not key:
                 self.chat(body)
-            elif route in ("tags", "folders", "listen", "measure", "parts", "settings", "chats", "rekordbox") and not key:
+            elif route in ("tags", "folders", "listen", "measure", "parts", "waves", "settings", "chats", "rekordbox") and not key:
                 started = time.monotonic()
                 try:
-                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "settings": settings, "chats": chats.change, "rekordbox": rekordbox}[route](body))
+                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "waves": waves, "settings": settings, "chats": chats.change, "rekordbox": rekordbox}[route](body))
                 except Failure as failure:
                     self.reply(502, {"error": failure.code, "message": str(failure)})
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)

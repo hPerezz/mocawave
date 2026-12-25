@@ -36,46 +36,127 @@ extension EnvironmentValues {
     }
 }
 
-/// Five stars to press and a bubble for the comment, for the players.
+/// Five stars to press, for the players. Resting on them after rating opens a small menu with the comment.
 struct DJOpinionControl: View {
     let url: URL
-    var size: CGFloat = 13
+    let size: CGFloat
+    /// The side the menu opens on.
+    let edge: Edge
     @Environment(\.opinions) private var opinions
     @Environment(\.opine) private var opine
     @State private var hovered: Int?
+    @State private var inside = false
+    @State private var open = false
     @State private var writing = false
+    @State private var stars = DJPointerSpot()
+    @State private var menu = DJPointerSpot()
+
+    init(url: URL, size: CGFloat = 13, edge: Edge = .top) {
+        self.url = url
+        self.size = size
+        self.edge = edge
+    }
 
     private var opinion: DJOpinion { opinions[url.path] ?? DJOpinion() }
 
     var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 0) {
-                ForEach(1...DJOpinion.top, id: \.self) { star in
-                    let lit = star <= (hovered ?? opinion.stars ?? 0)
-                    Button { opine(url) { $0.stars = $0.stars == star ? nil : star } } label: {
-                        Image(systemName: lit ? "star.fill" : "star").font(.system(size: size))
-                            .foregroundStyle(lit ? Color.primary : Color.secondary.opacity(0.7))
-                            .frame(width: size + 5, height: size + 9).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { hovered = $0 ? star : hovered == star ? nil : hovered }
-                    .help(opinion.stars == star ? "Click again to clear the rating" : "Rate \(star) of 5")
-                    .accessibilityLabel("Rate \(star) of 5")
-                    .accessibilityAddTraits(opinion.stars == star ? .isSelected : [])
+        HStack(spacing: 0) {
+            ForEach(1...DJOpinion.top, id: \.self) { star in
+                let lit = star <= (hovered ?? opinion.stars ?? 0)
+                Button {
+                    let rating = opinion.stars == star ? nil : star
+                    opine(url) { $0.stars = rating }
+                    writing = false
+                    open = rating != nil
+                } label: {
+                    Image(systemName: lit ? "star.fill" : "star").font(.system(size: size))
+                        .foregroundStyle(lit ? Color.primary : Color.secondary.opacity(0.7))
+                        .frame(width: size + 5, height: size + 9).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovered = $0 ? star : hovered == star ? nil : hovered }
+                .help(opinion.stars == star ? "Click again to clear the rating" : "Rate \(star) of 5")
+                .accessibilityLabel("Rate \(star) of 5")
+                .accessibilityAddTraits(opinion.stars == star ? .isSelected : [])
+            }
+        }
+        .fixedSize().contentShape(Rectangle())
+        .background(stars)
+        .onHover { inside = $0 }
+        .task(id: inside) {
+            // Only passing by does not open it.
+            guard inside, !open, !opinion.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if !Task.isCancelled { writing = false; open = true }
+        }
+        .task(id: open) {
+            // The pointer goes from the stars to the menu across a gap, so it is looked at rather than waited for.
+            var away = 0
+            while open, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                away = writing || stars.holdsPointer || menu.holdsPointer ? 0 : away + 1
+                if away >= 3, !Task.isCancelled { open = false }
+            }
+        }
+        .popover(isPresented: $open, arrowEdge: edge) {
+            Group {
+                if writing { DJCommentEditor(url: url, opinions: opinions, opine: opine) { open = false }.id(url) } else {
+                    DJCommentMenu(comment: opinion.comment) { writing = true }
                 }
             }
-            Button { writing = true } label: {
-                Image(systemName: opinion.comment == nil ? "text.bubble" : "text.bubble.fill").font(.system(size: size))
-                    .foregroundStyle(opinion.comment == nil ? Color.secondary : Color.primary)
-                    .frame(width: size + 11, height: size + 9).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(opinion.comment ?? String(localized: "Write a comment"))
-            .accessibilityLabel("Comment").accessibilityValue(opinion.comment ?? "")
-            .popover(isPresented: $writing, arrowEdge: .top) { DJCommentEditor(url: url, opinions: opinions, opine: opine) { writing = false }.id(url) }
+            .background(menu)
         }
-        .fixedSize()
+        .onChange(of: url) { _ in open = false }
+        .accessibilityAction(named: Text("Comment")) { writing = true; open = true }
     }
+}
+
+/// What rests under the stars: the comment there is, and the way to write one.
+struct DJCommentMenu: View {
+    let comment: String?
+    let write: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let comment {
+                Text(comment).font(.system(size: 12)).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 220, alignment: .leading).padding(.horizontal, 8).padding(.top, 4)
+            }
+            Button(action: write) {
+                Label(comment == nil ? "Write a Comment…" : "Edit Comment…", systemImage: comment == nil ? "text.bubble" : "pencil")
+                    .font(.system(size: 12)).padding(.horizontal, 8).frame(height: 26)
+                    .frame(maxWidth: comment == nil ? nil : .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(hovered ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).onHover { hovered = $0 }
+        }
+        .padding(6).fixedSize()
+    }
+}
+
+/// Knows whether the pointer is over the place it is drawn behind, in whichever window that is.
+struct DJPointerSpot: NSViewRepresentable {
+    private final class Place {
+        weak var view: NSView?
+        nonisolated deinit {}
+    }
+    private let place = Place()
+    /// Tests say where the pointer is.
+    static var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+
+    var holdsPointer: Bool {
+        guard let view = place.view, let window = view.window, window.isVisible else { return false }
+        return window.convertToScreen(view.convert(view.bounds, to: nil)).insetBy(dx: -6, dy: -6).contains(Self.pointer())
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        place.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { place.view = view }
 }
 
 /// Writes the comment as it is typed, so closing the window any way keeps it.

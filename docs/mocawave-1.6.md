@@ -96,14 +96,19 @@ funcionar; o resto do app continua.
 - O **!** laranja avisa que o arquivo tem qualidade baixa ou picos cortados. Passe o mouse para ver o motivo.
 - A cor de cada passagem olha BPM, tom, energia, grave mais fraco, mudança de clima e voz em cima de voz ou de solo.
   Passe o mouse para ver o motivo.
-- **Estrelas e comentário:** no player, dê de 1 a 5 estrelas e clique no balão para escrever o que pensa da faixa.
+- **Estrelas e comentário:** no player, dê de 1 a 5 estrelas. Com a nota dada, deixe o mouse nas estrelas: abre um menu com o
+  comentário e a opção de escrever ou editar.
   Clicar na mesma estrela limpa a nota. Também dá pelo botão direito, em **Nota** e **Escrever comentário…**. As faixas com
   4 e 5 estrelas ficam em **Favoritas**, na lateral. Quando o chat monta um set, ele vê primeiro as mais bem avaliadas e lê os
   comentários. Em **Trocar**, a nota desempata entre faixas que combinam parecido. O arquivo de áudio não muda.
 - **Passagens:** no set, clique na coluna da passagem (o sinal ao lado de "32 bars") para dizer se ela **funciona** ou **não
   funciona** e escrever por quê. **Ouvir** toca a partir de um pouco antes da passagem, com o Auto Mix ligado. Tocando com
-  Auto Mix, a pergunta aparece sozinha embaixo do set assim que a passagem começa. A resposta vale só naquela ordem (A para B),
+  Auto Mix, a pergunta aparece sozinha embaixo do set assim que a passagem começa. Depois do voto, escreva o motivo na mesma linha. A resposta vale só naquela ordem (A para B),
   em qualquer set, e passa por cima dos números: aprovada fica verde e ganha preferência, reprovada fica vermelha e é evitada.
+- **Gênero:** a lista tem uma coluna **Gênero** quando a janela tem espaço. No player, clique no gênero ao lado do artista para
+  ver a visão geral da faixa: o que se ouve nela, os níveis e as tags.
+- **Ondas das listas:** com a cópia na nuvem ligada, o app busca primeiro as ondas que alguém já leu da mesma gravação e só
+  lê o arquivo quando não acha. Elas ficam guardadas no Mac, em números; o desenho é feito uma vez e reaproveitado.
 - **Não sugerir para sets**, no botão direito, tira a faixa das próximas sugestões. Ou diga no chat que não gostou.
 
 ## 5. Levar para o rekordbox

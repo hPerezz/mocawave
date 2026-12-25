@@ -316,6 +316,8 @@ struct MocawaveRootView: View {
                         .accessibilityHidden(store.settings != nil)
                         .disabled(store.settings != nil)
                         .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
+                        .environment(\.heardTracks, browserSession.signals.heard).environment(\.measuredTracks, browserSession.signals.sounds)
+                        .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
                         .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -342,6 +344,7 @@ struct MocawaveRootView: View {
                         .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
             }
         }
+        .onAppear { browserSession.waveformQueue.fetch = { await DJSetAgent.waves($0) } }
         .task { await DJCloudCopy.shared.watch() }
         .task { await DJToolDesk(session: browserSession, store: store).wait() }
         .configureWindow { window in

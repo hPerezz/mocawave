@@ -3024,6 +3024,16 @@
         }
       }
     },
+    "Notes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notas"
+          }
+        }
+      }
+    },
     "Notes (Am)": {
       "localizations": {
         "pt-BR": {

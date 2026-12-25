@@ -3,7 +3,7 @@ import AVFoundation
 import Foundation
 
 /// The small wave of a list: how loud each part is, and how much of it is lows, mids and highs.
-nonisolated struct DJWaveformBars: Codable, Equatable, Sendable {
+nonisolated struct DJWaveformBars: Codable, Hashable, Sendable {
     /// 0–1 against the loudest part.
     var levels: [Float]
     /// 0–255 against the loudest part of the same band. nil in files from before bands.

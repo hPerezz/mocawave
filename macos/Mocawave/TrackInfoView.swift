@@ -9,14 +9,8 @@ struct TrackInfoFooter: View {
     let onRetry: () -> Void
     var engine: EngineStartState = .idle
     var onStartEngine: () -> Void = {}
-    @State private var analysisOpen = false
     @Environment(\.heardTracks) private var heardTracks
     private var heard: DJHeard? { url.flatMap { heardTracks[$0] } }
-    @Environment(\.measuredTracks) private var measuredTracks
-    private var sound: DJSound? { url.flatMap { measuredTracks[$0] } }
-    @Environment(\.fileLoudness) private var loudness
-    @Environment(\.measureLoudness) private var measureLoudness
-    private var low: Double? { url.flatMap { loudness[$0]?.low } }
     @Environment(\.fileQualities) private var files
     private var file: DJFileQuality? { url.flatMap { files[$0] } }
     /// Notes from listening stand on their own: the labels engine is optional.
@@ -27,7 +21,7 @@ struct TrackInfoFooter: View {
 
     var body: some View {
         HStack(spacing: MocaSpace.s) {
-            if alone { notes(nil) } else { switch state {
+            if alone { DJTrackNotesButton(info: nil, url: url) } else { switch state {
             case .idle:
                 note("tag", "Genre and labels load once the track has played for a second")
             case .queued(let position):
@@ -50,7 +44,7 @@ struct TrackInfoFooter: View {
                 note("exclamationmark.triangle", "No labels: \(reason)")
                 retry
             case .ready(let info):
-                notes(info)
+                DJTrackNotesButton(info: info, url: url)
             } }
             Rectangle().fill(Color.ink.opacity(0.12)).frame(width: 1, height: 11).accessibilityHidden(true)
             HStack(spacing: 5) {
@@ -61,39 +55,12 @@ struct TrackInfoFooter: View {
             .fixedSize()
             .accessibilityElement(children: .combine)
             .help(file.map { $0.warning ?? "\($0.format) with its full range of sound" } ?? "Estimated audio quality from the file spectrum")
-            if let url { DJOpinionControl(url: url, size: 11) }
+            if let url { DJOpinionControl(url: url, size: 11, edge: .bottom) }
             Spacer(minLength: MocaSpace.m)
             if case .ready(let info) = state { releaseCredit(info) }
         }
         .frame(height: 18)
         .animation(MocaMotion.state, value: state)
-        .onChange(of: state) { newState in
-            if case .ready = newState { return }
-            if heard != nil { return }
-            analysisOpen = false
-        }
-    }
-
-    @ViewBuilder
-    private func notes(_ info: TrackInfo?) -> some View {
-        Button { analysisOpen.toggle() } label: {
-            HStack(spacing: MocaSpace.m) {
-                item("tag", info.map(genre) ?? heard?.tags.genres.first ?? "Notes", help: "genre · \(info?.labels.genre?.source ?? (info == nil ? "Moca" : "consensus"))", emphasis: true)
-                if let energy = info?.labels.energy, case .number(let e) = energy.value {
-                    EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(info?.localSources.isEmpty != false && heard == nil && sound == nil && low == nil)
-        .help(heard?.about ?? String(localized: "Open local analysis"))
-        .accessibilityHint("Opens the tags and the analysis")
-        .popover(isPresented: $analysisOpen, arrowEdge: .top) {
-            DJTrackNotes(info: info, heard: heard, sound: sound, low: low).frame(width: heard == nil ? 240 : 304).padding(16)
-                // A track opened from outside the library has not been measured yet. It takes about a second.
-                .task(id: url) { if low == nil, let url { await measureLoudness(url) } }
-        }
     }
 
     private func releaseCredit(_ info: TrackInfo) -> some View {
@@ -121,27 +88,6 @@ struct TrackInfoFooter: View {
         }
     }
 
-    /// Most specific genre a store gives (e.g. "Organic House"), else our consensus style.
-    private func genre(_ info: TrackInfo) -> String {
-        info.labels.genre?.value.description ?? info.labels.style?.value ?? "Unclear"
-    }
-
-    /// Icon + value, the same type as the header values (monospaced 10 pt semibold).
-    private func item(_ icon: String, _ value: String, help: String, emphasis: Bool = false) -> some View {
-        HStack(spacing: MocaSpace.xs) {
-            Image(systemName: icon).font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
-                .accessibilityHidden(true)
-            Text(value)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.ink.opacity(emphasis ? 0.95 : 0.8))
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .help(help)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(help.components(separatedBy: " · ").first.map { "\($0) \(value)" } ?? value)
-    }
-
     private var retry: some View {
         Button("Retry", action: onRetry).buttonStyle(.borderless).font(.system(size: 10, weight: .semibold))
     }
@@ -152,6 +98,56 @@ struct TrackInfoFooter: View {
             Text(text).font(.system(size: 10, weight: .medium)).lineLimit(1)
         }
         .foregroundColor(.secondary)
+    }
+}
+
+/// Genre and energy of the track that plays. A click opens everything known about how it sounds. In both players.
+struct DJTrackNotesButton: View {
+    let info: TrackInfo?
+    let url: URL?
+    /// Said by the list; otherwise the stores decide.
+    var genre: String? = nil
+    var edge: Edge = .top
+    @State private var open = false
+    @Environment(\.heardTracks) private var heardTracks
+    @Environment(\.measuredTracks) private var measuredTracks
+    @Environment(\.fileLoudness) private var loudness
+    @Environment(\.measureLoudness) private var measureLoudness
+    private var heard: DJHeard? { url.flatMap { heardTracks[$0] } }
+    private var sound: DJSound? { url.flatMap { measuredTracks[$0] } }
+    private var low: Double? { url.flatMap { loudness[$0]?.low } }
+    private var knowsNothing: Bool { info?.localSources.isEmpty != false && heard == nil && sound == nil && low == nil }
+
+    /// Most specific genre a store gives (e.g. "Organic House"), else our consensus style.
+    private var name: String {
+        genre ?? info.map { $0.labels.genre?.value.description ?? $0.labels.style?.value ?? "Unclear" } ?? heard?.tags.genres.first ?? String(localized: "Notes")
+    }
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: MocaSpace.m) {
+                HStack(spacing: MocaSpace.xs) {
+                    Image(systemName: "tag").font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary).accessibilityHidden(true)
+                    Text(name).font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundColor(.ink.opacity(0.95)).lineLimit(1).truncationMode(.tail)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("genre \(name)")
+                if let energy = info?.labels.energy, case .number(let e) = energy.value {
+                    EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(knowsNothing)
+        .help(heard?.about ?? String(localized: "Open local analysis"))
+        .accessibilityHint("Opens the tags and the analysis")
+        .popover(isPresented: $open, arrowEdge: edge) {
+            DJTrackNotes(info: info, heard: heard, sound: sound, low: low).frame(width: heard == nil ? 240 : 304).padding(16)
+                // A track opened from outside the library has not been measured yet. It takes about a second.
+                .task(id: url) { if low == nil, let url { await measureLoudness(url) } }
+        }
+        .onChange(of: knowsNothing) { if $0 { open = false } }
     }
 }
 

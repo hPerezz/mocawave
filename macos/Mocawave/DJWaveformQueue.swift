@@ -7,6 +7,16 @@ import Darwin
 final class DJWaveformQueue: ObservableObject {
     @Published private(set) var results: [URL: DJWaveformBars] = [:]
 
+    /// Changes with what the numbers mean. The same number names them in the cloud (api/src/cloud_bundle.py).
+    nonisolated static let version = 3
+    /// Waves somebody already read from the same recording. nil when nobody answered.
+    var fetch: (([URL]) async -> [URL: DJWaveformBars]?)?
+    private static let together = 30
+    private var asked: Set<URL> = []
+    private var quiet = Date.distantPast
+    /// Seen since the app opened, so a row that comes back has its wave at once.
+    private var kept: [URL: DJWaveformBars] = [:]
+
     private let directory: URL
     private let reader: @Sendable (URL) -> DJWaveformBars?
     private var references: [URL: Int] = [:]
@@ -27,6 +37,7 @@ final class DJWaveformQueue: ObservableObject {
         let url = incoming.standardizedFileURL
         references[url, default: 0] += 1
         guard references[url] == 1 else { return }
+        if let bars = kept[url] { results[url] = bars }
         waiting.append(url)
         startNext()
     }
@@ -59,31 +70,60 @@ final class DJWaveformQueue: ObservableObject {
         guard current == nil, !waiting.isEmpty else { return }
         let url = waiting.removeFirst()
         current = url
-        let directory = directory
-        let read = reader
-        let show: @Sendable (DJWaveformBars) -> Void = { [weak self] plain in
-            guard let self else { return }
-            Task { @MainActor in
-                if self.references[url] != nil, self.results[url] == nil { self.results[url] = plain }
-            }
-        }
-        let task = Task.detached(priority: .utility) {
-            Self.cachedBars(url, directory: directory, reader: read) { plain in
-                // Saved before there were bands: worth showing while they are read.
-                show(plain)
-            }
+        let directory = directory, read = reader
+        let task = Task.detached(priority: .utility) { [weak self] () -> DJWaveformBars? in
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let saved = Self.saved(url, directory)
+            if let saved, saved.fresh { return saved.bars }
+            // Saved before there were bands: worth showing while they are read.
+            if let saved { await self?.show(saved.bars, url) }
+            if let made = await self?.fetched(url) { return made }
+            return Self.decoded(url, directory, read) ?? saved?.bars
         }
         decoding = task
         Task { [weak self] in
             let bars = await task.value
             guard let self else { return }
-            if !task.isCancelled, self.references[url] != nil, self.results[url] != bars {
-                self.results[url] = bars
+            if !task.isCancelled {
+                self.kept[url] = bars
+                if self.references[url] != nil, self.results[url] != bars { self.results[url] = bars }
             }
             self.current = nil
             self.decoding = nil
             self.startNext()
         }
+    }
+
+    private func show(_ bars: DJWaveformBars, _ url: URL) {
+        if references[url] != nil, results[url] == nil { results[url] = bars }
+    }
+
+    // MARK: Already worked out
+
+    /// Asks once for each file, with the ones next in line in the same question. What comes is kept on disk like any other.
+    private func fetched(_ url: URL) async -> DJWaveformBars? {
+        guard let fetch, !asked.contains(url), Date() >= quiet else { return nil }
+        let some = [url] + waiting.filter { $0 != url && !asked.contains($0) && kept[$0] == nil }.prefix(Self.together - 1)
+        let directory = directory
+        let missing = await Task.detached(priority: .utility) {
+            some.compactMap { file in Self.saved(file, directory)?.fresh == true ? nil : Self.stamp(file).map { (file, $0) } }
+        }.value
+        guard !missing.isEmpty else { return nil }
+        asked.formUnion(missing.map(\.0))
+        guard let found = await fetch(missing.map(\.0)) else {
+            // Nobody answered: the files are here, so nothing waits for it again for a while.
+            quiet = Date().addingTimeInterval(600)
+            return nil
+        }
+        let good = await Task.detached(priority: .utility) {
+            missing.compactMap { file, before -> (URL, DJWaveformBars)? in
+                guard let bars = found[file], bars.hasBands, Self.valid(bars), Self.stamp(file) == before else { return nil }
+                Self.save(bars, file, before, directory)
+                return (file, bars)
+            }
+        }.value
+        return good.first { $0.0 == url }?.1
     }
 
     private nonisolated struct FileStamp: Codable, Equatable, Sendable {
@@ -124,36 +164,30 @@ final class DJWaveformQueue: ObservableObject {
             && [bars.low, bars.mid, bars.high].allSatisfy { $0.map { $0.count == 96 } ?? true }
     }
 
-    nonisolated private static func cachedBars(
-        _ url: URL, directory: URL, reader: @Sendable (URL) -> DJWaveformBars?, early: @Sendable (DJWaveformBars) -> Void
-    ) -> DJWaveformBars? {
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        guard !Task.isCancelled, let before = stamp(url) else { return nil }
-        let version = 3
-        var plain: DJWaveformBars?
-        let digest = SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
-        let file = directory.appendingPathComponent(digest + ".json")
-        if let data = try? Data(contentsOf: file),
-           let entry = try? JSONDecoder().decode(Entry.self, from: data),
-           [2, version].contains(entry.version), entry.path == url.path, entry.stamp == before, stamp(url) == before {
-            let saved = DJWaveformBars(levels: entry.bars, low: entry.low, mid: entry.mid, high: entry.high)
-            if valid(saved) {
-                if entry.version == version { return saved }
-                plain = saved
-                early(saved)
-            }
-        }
+    nonisolated private static func place(_ url: URL, _ directory: URL) -> URL {
+        directory.appendingPathComponent(SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+    }
 
-        guard !Task.isCancelled, let bars = reader(url), !Task.isCancelled,
-              valid(bars), stamp(url) == before else { return plain }
-        let entry = Entry(version: version, path: url.path, stamp: before, bars: bars.levels, low: bars.low, mid: bars.mid, high: bars.high)
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try JSONEncoder().encode(entry).write(to: file, options: .atomic)
-        } catch {
-            // The visible row can still use the waveform without a disk cache.
-        }
+    /// What is on disk for the file as it is now. Not fresh when it was made before this version.
+    nonisolated private static func saved(_ url: URL, _ directory: URL) -> (bars: DJWaveformBars, fresh: Bool)? {
+        guard let now = stamp(url), let data = try? Data(contentsOf: place(url, directory)),
+              let entry = try? JSONDecoder().decode(Entry.self, from: data),
+              [2, version].contains(entry.version), entry.path == url.path, entry.stamp == now else { return nil }
+        let bars = DJWaveformBars(levels: entry.bars, low: entry.low, mid: entry.mid, high: entry.high)
+        return valid(bars) ? (bars, entry.version == version) : nil
+    }
+
+    nonisolated private static func save(_ bars: DJWaveformBars, _ url: URL, _ stamp: FileStamp, _ directory: URL) {
+        let entry = Entry(version: version, path: url.path, stamp: stamp, bars: bars.levels, low: bars.low, mid: bars.mid, high: bars.high)
+        // The visible row can still use the waveform without a disk cache.
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(entry).write(to: place(url, directory), options: .atomic)
+    }
+
+    nonisolated private static func decoded(_ url: URL, _ directory: URL, _ reader: @Sendable (URL) -> DJWaveformBars?) -> DJWaveformBars? {
+        guard !Task.isCancelled, let before = stamp(url), let bars = reader(url), !Task.isCancelled,
+              valid(bars), stamp(url) == before else { return nil }
+        save(bars, url, before, directory)
         return bars
     }
 }

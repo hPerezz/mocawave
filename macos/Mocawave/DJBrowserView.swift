@@ -509,7 +509,7 @@ struct DJBrowserView: View {
                 DJBrowserPlayer(vm: store.selected.viewModel, held: session.holdsPlayer, around: around, showsMixes: showsMixes, name: { url in
                     let info = session.queue.results[url]
                     return DJTrackName(url, title: info?.title, artist: info?.artist).title
-                }, go: go, onAnalyze: onAnalyze)
+                }, genre: { session.signals.style($0, session.queue.results[$0]) }, go: go, onAnalyze: onAnalyze)
                 .task(id: [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next]) {
                     // A set reads the beats of all its tracks; a playlist only of the ones about to meet.
                     guard showsMixes, liveSetID == nil else { return }
@@ -829,11 +829,11 @@ struct DJBrowserView: View {
 
     private var trackList: some View {
         GeometryReader { geometry in
-            trackList(showWaveform: geometry.size.width >= (reorderFolder == nil ? 660 : 700))
+            trackList(columns: DJColumns(width: geometry.size.width - (reorderFolder == nil ? 0 : 28)))
         }
     }
 
-    private func trackList(showWaveform: Bool) -> some View {
+    private func trackList(columns: DJColumns) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 if reorderFolder != nil {
@@ -854,13 +854,14 @@ struct DJBrowserView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Artist").frame(width: 140, alignment: .leading)
-                if showWaveform {
+                Text("Artist").frame(width: DJColumns.artist, alignment: .leading)
+                if columns.genre { Text("Genre").frame(width: DJColumns.style, alignment: .leading) }
+                if columns.waveform {
                     Text("Waveform").frame(width: 124, alignment: .leading)
                 }
-                Text("Time").frame(width: 58, alignment: .trailing)
-                Text("BPM").frame(width: 62, alignment: .trailing)
-                Text("Key").frame(width: 72, alignment: .trailing)
+                Text("Time").frame(width: DJColumns.time, alignment: .trailing)
+                Text("BPM").frame(width: DJColumns.bpm, alignment: .trailing)
+                Text("Key").frame(width: DJColumns.key, alignment: .trailing)
             }
             .font(.caption.weight(.semibold))
             .foregroundColor(.secondary)
@@ -889,14 +890,14 @@ struct DJBrowserView: View {
                             if let id = rekordboxID {
                                 ForEach(session.rekordboxLines(id)) { line in
                                     switch line {
-                                    case .track(let url): trackRow(url, showWaveform: showWaveform).id(url)
+                                    case .track(let url): trackRow(url, columns: columns).id(url)
                                     case .missing(_, let track, let reach):
-                                        DJRekordboxMissingRow(track: track, reach: reach, showWaveform: showWaveform, query: session.query)
+                                        DJRekordboxMissingRow(track: track, reach: reach, columns: columns, query: session.query)
                                     }
                                 }
                             } else {
                                 ForEach(tracks, id: \.self) { url in
-                                    trackRow(url, showWaveform: showWaveform)
+                                    trackRow(url, columns: columns)
                                         .id(url)
                                 }
                             }
@@ -992,9 +993,9 @@ struct DJBrowserView: View {
     }
 
     @ViewBuilder
-    private func trackRow(_ url: URL, showWaveform: Bool) -> some View {
+    private func trackRow(_ url: URL, columns: DJColumns) -> some View {
         if let folder = reorderFolder {
-            row(url, showWaveform: showWaveform, grip: {
+            row(url, columns: columns, grip: {
                 draggedTrack = url
                 insertion = nil
                 let provider = NSItemProvider()
@@ -1020,17 +1021,17 @@ struct DJBrowserView: View {
                     return session.moveTrack(folder: folder, source: source, target: url, after: after)
                 }))
         } else {
-            row(url, showWaveform: showWaveform, grip: nil)
+            row(url, columns: columns, grip: nil)
         }
     }
 
-    private func row(_ url: URL, showWaveform: Bool, grip: (() -> NSItemProvider)?) -> some View {
+    private func row(_ url: URL, columns: DJColumns, grip: (() -> NSItemProvider)?) -> some View {
         DJBrowserTrackRow(
             url: url,
-            tags: session.signals.words(url, session.queue.results[url]), tagHelp: session.signals.reasons(url, session.queue.results[url]),
+            tags: session.signals.words(url, session.queue.results[url]), main: session.signals.style(url, session.queue.results[url]), tagHelp: session.signals.reasons(url, session.queue.results[url]),
             vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
             metadata: session.queue.results[url],
-            waveformQueue: session.waveformQueue, showWaveform: showWaveform,
+            waveformQueue: session.waveformQueue, columns: columns,
             query: session.query, selected: session.selection == url, grip: grip)
             .onTapGesture(count: 2) {
                 searchFocused = false
@@ -1324,7 +1325,7 @@ private struct PlaylistRowDrop: DropDelegate {
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard validateDrop(info: info) else { return DropProposal(operation: .cancel) }
-        insertion = PlaylistInsertion(target: target, after: info.location.y >= 17.5)
+        insertion = PlaylistInsertion(target: target, after: info.location.y >= DJBrowserTrackRow.height / 2)
         return DropProposal(operation: .move)
     }
 
@@ -1338,7 +1339,19 @@ private struct PlaylistRowDrop: DropDelegate {
             insertion = nil
         }
         guard validateDrop(info: info), let dragged else { return false }
-        return move(dragged, info.location.y >= 17.5)
+        return move(dragged, info.location.y >= DJBrowserTrackRow.height / 2)
+    }
+}
+
+/// The columns of a list of tracks, and which ones fit.
+struct DJColumns {
+    static let artist: CGFloat = 130, style: CGFloat = 116, time: CGFloat = 44, bpm: CGFloat = 40, key: CGFloat = 46
+    let waveform: Bool
+    let genre: Bool
+
+    init(width: CGFloat) {
+        waveform = width >= 640
+        genre = width >= 780
     }
 }
 
@@ -1347,21 +1360,23 @@ struct DJBrowserTrackRow: View {
     static let height: CGFloat = 26
     let url: URL
     let tags: [String]
+    /// The genre that says most about it.
+    let main: String?
     let tagHelp: String
     let vm: AudioPlayerViewModel?
     let metadata: DJTrackMetadata?
     let waveformQueue: DJWaveformQueue
-    let showWaveform: Bool
+    let columns: DJColumns
     let query: String
     let selected: Bool
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, tagHelp: tagHelp, metadata: metadata, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, tagHelp: tagHelp, metadata: metadata, waveformQueue: waveformQueue, columns: columns, query: query, selected: selected, grip: grip)
         } else {
-            DJBrowserTrackCells(url: url, tags: tags, tagHelp: tagHelp, title: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).title,
-                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+            DJBrowserTrackCells(url: url, tags: tags, main: main, tagHelp: tagHelp, title: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).title,
+                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, query: query, selected: selected, grip: grip)
         }
     }
 }
@@ -1370,24 +1385,28 @@ private struct DJBrowserLoadedRow: View {
     @ObservedObject var vm: AudioPlayerViewModel
     let url: URL
     let tags: [String]
+    /// The genre that says most about it.
+    let main: String?
     let tagHelp: String
     let metadata: DJTrackMetadata?
     let waveformQueue: DJWaveformQueue
-    let showWaveform: Bool
+    let columns: DJColumns
     let query: String
     let selected: Bool
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
-        DJBrowserTrackCells(url: url, tags: tags, tagHelp: tagHelp, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
+        DJBrowserTrackCells(url: url, tags: tags, main: main, tagHelp: tagHelp, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
-                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, showWaveform: showWaveform, query: query, selected: selected, grip: grip)
+                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, query: query, selected: selected, grip: grip)
     }
 }
 
 private struct DJBrowserTrackCells: View {
     let url: URL
     let tags: [String]
+    /// The genre that says most about it.
+    let main: String?
     let tagHelp: String
     let title: String
     let artist: String?
@@ -1397,7 +1416,7 @@ private struct DJBrowserTrackCells: View {
     let genre: String?
     let profile: DJVerifiedProfile?
     let waveformQueue: DJWaveformQueue
-    let showWaveform: Bool
+    let columns: DJColumns
     let query: String
     let selected: Bool
     let grip: (() -> NSItemProvider)?
@@ -1411,6 +1430,9 @@ private struct DJBrowserTrackCells: View {
     }
 
     private var style: (label: String?, source: String) { DJGenre.resolve(genre, url, profile: profile) }
+    private var genreText: String? { main ?? style.label }
+    /// What has its own column is not said twice.
+    private var words: [String] { columns.genre ? tags.filter { $0 != genreText } : tags }
     private var energy: String? { profile?.energy.map { "Energy \($0)" } }
     private var humanTags: [String] { (profile?.tags ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }
     private var fields: [String] {
@@ -1445,22 +1467,33 @@ private struct DJBrowserTrackCells: View {
                     Text(title).lineLimit(1).layoutPriority(1)
                     DJOpinionMark(url: url).layoutPriority(2)
                     DJQualityMark(url: url).layoutPriority(2)
-                    if !tags.isEmpty {
-                        Text(tags.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(tagHelp)
-                    } else if let label = style.label {
+                    if !words.isEmpty {
+                        GeometryReader { room in
+                            // Half a letter says nothing.
+                            if room.size.width >= 44 {
+                                Text(words.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(tagHelp)
+                                    .frame(height: room.size.height)
+                            }
+                        }
+                        .frame(height: 16)
+                    } else if !columns.genre, let label = style.label {
                         Text(label).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(styleHelp)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(artist ?? "—").lineLimit(1).frame(width: 140, alignment: .leading)
-                if showWaveform {
+                Text(artist ?? "—").lineLimit(1).frame(width: DJColumns.artist, alignment: .leading)
+                if columns.genre {
+                    Text(genreText ?? "—").foregroundStyle(genreText == nil ? .secondary : .primary).lineLimit(1)
+                        .frame(width: DJColumns.style, alignment: .leading).help(tagHelp.isEmpty ? styleHelp : tagHelp)
+                }
+                if columns.waveform {
                     DJWaveformThumbnail(queue: waveformQueue, url: url)
                         .frame(width: 124, height: 20)
                         .id(url)
                 }
-                Text(durationText).monospacedDigit().frame(width: 58, alignment: .trailing)
-                Text(bpm.map(String.init) ?? "—").frame(width: 62, alignment: .trailing)
-                Text(key.map { notation.text($0) } ?? "—").lineLimit(1).frame(width: 72, alignment: .trailing)
+                Text(durationText).monospacedDigit().frame(width: DJColumns.time, alignment: .trailing)
+                Text(bpm.map(String.init) ?? "—").frame(width: DJColumns.bpm, alignment: .trailing)
+                Text(key.map { notation.text($0) } ?? "—").lineLimit(1).frame(width: DJColumns.key, alignment: .trailing)
             }
             .font(.system(size: 12))
             .padding(.horizontal, 18)
@@ -1479,6 +1512,8 @@ private struct DJBrowserPlayer: View {
     let around: DJMixPoints
     let showsMixes: Bool
     let name: (URL) -> String
+    /// The genre the list shows for it.
+    let genre: (URL) -> String?
     let go: (URL) -> Void
     let onAnalyze: () -> Void
 
@@ -1552,8 +1587,12 @@ private struct DJBrowserPlayer: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(vm.embeddedTitle ?? url.deletingPathExtension().lastPathComponent)
                             .font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                        if let artist = vm.embeddedArtist {
-                            Text(artist).foregroundColor(.secondary).lineLimit(1)
+                        HStack(spacing: 10) {
+                            if let artist = vm.embeddedArtist {
+                                Text(artist).foregroundColor(.secondary).lineLimit(1)
+                            }
+                            DJTrackNotesButton(info: vm.trackInfo.info, url: url.standardizedFileURL, genre: genre(url.standardizedFileURL), edge: .bottom)
+                                .id(url).layoutPriority(1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -1589,77 +1628,6 @@ private struct DJBrowserPlayer: View {
         .background(Color.primary.opacity(0.025))
     }
 }
-
-// Each on-screen thumbnail holds a demand reference independently of its row.
-struct DJWaveformThumbnail: View {
-    @ObservedObject var queue: DJWaveformQueue
-    let url: URL
-    var progress: Double? = nil
-    var playhead: Color = .primary.opacity(0.9)
-    @AppStorage(WaveLook.key) private var look = WaveLook.bands
-
-    private func bar(_ index: Int, _ level: CGFloat, _ size: CGSize) -> CGRect {
-        let step = size.width / CGFloat(DJWaveformReader.binCount), height = max(1, level * size.height)
-        return CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: step * 0.74, height: height)
-    }
-
-    /// The wave of the player, small: what has played is faded, as there.
-    private func bands(_ bars: DJWaveformBars, _ context: GraphicsContext, _ size: CGSize, _ played: CGFloat?) {
-        let (low, mid, high) = (bars.low ?? [], bars.mid ?? [], bars.high ?? []), played = played ?? 0
-        for (part, opacity) in [(CGRect(x: 0, y: 0, width: played, height: size.height), 0.42),
-                                (CGRect(x: played, y: 0, width: size.width - played, height: size.height), 1.0)] where part.width > 0 {
-            var side = context
-            side.clip(to: Path(part))
-            side.opacity = opacity
-            side.drawLayer { layer in
-                if look == .rgb {
-                    for (index, level) in bars.levels.enumerated() {
-                        let (r, g, b) = (Double(low[index]), Double(mid[index]), Double(high[index])), top = max(1, r, g, b)
-                        layer.fill(Path(bar(index, CGFloat(level), size)), with: .color(Color(.sRGB, red: r / top, green: g / top * 0.7, blue: b / top)))
-                    }
-                } else {
-                    for (levels, share, color) in [(low, CGFloat(1), MocaTheme.Band.low), (mid, 0.72, MocaTheme.Band.mid), (high, 0.38, MocaTheme.Band.high)] {
-                        var shape = Path()
-                        for (index, level) in levels.enumerated() { shape.addRect(bar(index, CGFloat(level) / 255 * share, size)) }
-                        layer.fill(shape, with: .color(color))
-                    }
-                }
-            }
-        }
-    }
-
-    private func plain(_ samples: [Float], _ context: GraphicsContext, _ size: CGSize, _ played: CGFloat?) {
-        context.fill(Path(CGRect(x: 0, y: size.height / 2, width: size.width, height: 1)), with: .color(Color.primary.opacity(0.12)))
-        for (index, sample) in samples.enumerated() {
-            let rect = bar(index, CGFloat(min(max(sample, 0), 1)), size)
-            context.fill(Path(roundedRect: rect, cornerRadius: rect.width / 2), with: .color(Color.primary.opacity(played.map { rect.midX <= $0 } == true ? 0.85 : 0.36)))
-        }
-    }
-
-    var body: some View {
-        let bars = queue.results[url]
-        let position = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
-        Canvas { context, size in
-            let playedWidth = position.map { CGFloat($0) * size.width }
-            if look != .plain, let bars, bars.hasBands {
-                bands(bars, context, size, playedWidth)
-            } else {
-                plain(bars?.levels ?? [], context, size, playedWidth)
-            }
-
-            if let playedWidth {
-                let x = min(max(playedWidth, 0.5), size.width - 0.5)
-                let line = CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)
-                context.fill(Path(line), with: .color(playhead))
-            }
-        }
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
-        .onAppear { queue.request(url) }
-        .onDisappear { queue.release(url) }
-    }
-}
-
 
 private struct DJRekordboxPreviewContext: Hashable {
     let folder: URL

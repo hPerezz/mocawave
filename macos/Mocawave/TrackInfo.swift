@@ -107,6 +107,11 @@ enum TrackInfoState: Equatable, Sendable {
     case ready(TrackInfo)
     case offline
     case failed(String)
+
+    var info: TrackInfo? {
+        if case .ready(let info) = self { return info }
+        return nil
+    }
 }
 
 /// Talks to the local agent. Requests go out one at a time (the agent itself analyses in order); a request

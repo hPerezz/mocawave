@@ -49,7 +49,7 @@ nonisolated enum DJSetAgent {
         }
     }
 
-    private static func request(_ path: String, _ body: [String: Any], timeout: TimeInterval) throws -> URLRequest {
+    static func request(_ path: String, _ body: [String: Any], timeout: TimeInterval) throws -> URLRequest {
         var call = URLRequest(url: base.appendingPathComponent(path))
         call.httpMethod = "POST"
         call.timeoutInterval = timeout

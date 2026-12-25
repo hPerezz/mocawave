@@ -155,6 +155,11 @@ try:
         assert (note["about"], note["by"], note["recipe"], note["at"]) == ("From A.", "astra", "gpt-6.3-astra/listen-1", "2026-12-01T10:00:00Z") and got["unheard"] == [], got
         assert got["sounds"]["t1"]["bass"] == 0.5 and note["genres"] == ["Deep House"] and ask("measure", wanted)["sounds"]["t1"]["recipe"] == "mocawave-ears/1"
         spans = ask("parts", {"path": one, "cloud": True}); assert spans["voice"] == [{"from": 1, "to": 2}] and spans["cost"] == 0 and "kick" not in spans, spans
+    # The small waves too, only of the version the app reads, and only when a copy in the cloud was asked for.
+    wave = {"bars": [0.5] * 96, "low": [9] * 96, "mid": [8] * 96, "high": [7] * 96}
+    add("220", "waveform", "mocawave-waveform/3", wave); add("330", "waveform", "mocawave-waveform/2", {"bars": [0.5] * 96})
+    drawn = lambda **more: ask("waves", {"tracks": [one, two, "/etc/hosts"], "version": 3, "cloud": True, **more})["waves"]
+    assert drawn() == {one: wave} and drawn(cloud=False) == {} and drawn(version=9) == {}, drawn()
     # Stems and MIDI, once for everybody. A's went up whole; the same audio under another name gets them, ready to open.
     def raw(path):
         try:

@@ -58,35 +58,74 @@ struct DJMixCard: View {
                         .help("Plays from just before the mix, with Auto Mix on")
                 }
             }
-            DJCommentField(text: said?.comment ?? "", hint: "Why, and what to do in this mix…") { text in opine { $0.comment = text } }
+            // The answer first, then why.
+            if said != nil {
+                DJCommentField(text: said?.comment ?? "", hint: "Why, and what to do in this mix…") { text in opine { $0.comment = text } }
+            }
         }
         .padding(14).frame(width: 340)
     }
 }
 
-/// Asked while a mix is heard, in the line under the set.
+/// Asked while a mix is heard, in the line under the set. Once answered, the same line takes the reason.
 struct DJMixAsk: View {
     let from: String
     let to: String
     let said: DJMixOpinion?
     let opine: ((inout DJMixOpinion) -> Void) -> Void
+    /// The line stays while the artist writes.
+    @Binding var writing: Bool
     let close: () -> Void
-    @State private var writing = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("Did this mix work?").fontWeight(.medium).fixedSize()
+            if said == nil { Text("Did this mix work?").fontWeight(.medium).fixedSize() }
             Text(verbatim: "\(from) → \(to)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             DJMixVote(said: said, opine: opine).fixedSize()
-            Button { writing = true } label: {
-                Image(systemName: said?.comment == nil ? "text.bubble" : "text.bubble.fill").frame(width: 24, height: 20).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help(said?.comment ?? String(localized: "Write a comment")).accessibilityLabel("Comment")
-            .popover(isPresented: $writing, arrowEdge: .top) {
-                DJCommentField(text: said?.comment ?? "", hint: "Why, and what to do in this mix…") { text in opine { $0.comment = text } }.padding(14).frame(width: 340)
+            if said != nil {
+                DJMixReason(text: said?.comment ?? "", writing: $writing, save: { text in opine { $0.comment = text } }, done: close)
+                    .frame(minWidth: 160, idealWidth: 300, maxWidth: 360).layoutPriority(1)
             }
             Button(action: close) { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
-                .buttonStyle(.plain).foregroundStyle(.secondary).help("Not now").accessibilityLabel("Not now")
+                .buttonStyle(.plain).foregroundStyle(.secondary).help(said == nil ? "Not now" : "Close").accessibilityLabel(said == nil ? "Not now" : "Close")
         }
+    }
+}
+
+/// One line for the reason. Kept as it is typed; Return closes the question.
+private struct DJMixReason: View {
+    @Binding var writing: Bool
+    let save: (String) -> Void
+    let done: () -> Void
+    @State private var text: String
+    @State private var saved: String
+    @FocusState private var focused: Bool
+
+    init(text: String, writing: Binding<Bool>, save: @escaping (String) -> Void, done: @escaping () -> Void) {
+        _writing = writing
+        self.save = save
+        self.done = done
+        _text = State(initialValue: text)
+        _saved = State(initialValue: text)
+    }
+
+    private func keep() {
+        guard text != saved else { return }
+        saved = text
+        save(text)
+    }
+
+    var body: some View {
+        TextField("Why, and what to do in this mix…", text: $text)
+            .textFieldStyle(.plain).font(.system(size: 12)).focused($focused)
+            .padding(.horizontal, 10).frame(height: 22).background(Color.primary.opacity(0.08), in: Capsule())
+            .accessibilityLabel("Comment")
+            .onSubmit { keep(); done() }
+            .onChange(of: focused) { writing = $0 }
+            .task(id: text) {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                if !Task.isCancelled { keep() }
+            }
+            .onDisappear { keep(); writing = false }
     }
 }
