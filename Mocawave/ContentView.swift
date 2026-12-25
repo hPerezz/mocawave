@@ -134,11 +134,8 @@ struct DebugWindow: View {
 class FixedHeightWindowDelegate: NSObject, NSWindowDelegate {
     static var associatedKey = 0
     var fixedHeight: CGFloat
-    private let viewModel: AudioPlayerViewModel
-
-    init(fixedHeight: CGFloat, viewModel: AudioPlayerViewModel) {
+    init(fixedHeight: CGFloat) {
         self.fixedHeight = fixedHeight
-        self.viewModel = viewModel
     }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
@@ -151,8 +148,7 @@ class FixedHeightWindowDelegate: NSObject, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         MainActor.assumeIsolated {
-            viewModel.stopAndReset()
-            AudioOpenCoordinator.shared.unregister(window: sender)
+            TabStore.shared.closeAll()   // the red button closes the window and every tab in it
         }
         return true
     }
@@ -169,6 +165,8 @@ struct VolumeFaceView: View {
     let isAngry: Bool
     /// Drop moment: the whole mascot turns the drop red.
     var isDropping: Bool = false
+    /// Without them only the glass is left, which sits better in a round frame.
+    var showsArms: Bool = true
 
     static func normalizedActivity(for expression: Double) -> Double {
         let clampedExpression = min(max(expression, -1), 1)
@@ -203,12 +201,12 @@ struct VolumeFaceView: View {
 
     private var strokeColor: Color {
         if isDropping { return MocaTheme.Cue.drop }
-        return Color.white.opacity(isDisabled ? 0.26 : 0.72)
+        return Color.ink.opacity(isDisabled ? 0.26 : 0.72)
     }
 
     private var accentColor: Color {
         if isDropping { return MocaTheme.Cue.drop }
-        return Color.white.opacity(isDisabled ? 0.20 : 0.88)
+        return Color.ink.opacity(isDisabled ? 0.20 : 0.88)
     }
 
     var body: some View {
@@ -272,9 +270,10 @@ struct VolumeFaceView: View {
                     )
                     path.addLine(to: CGPoint(x: mugRect.minX + mugWallInset, y: rimY))
                 }
-                .fill(isDropping ? MocaTheme.Cue.drop.opacity(0.35) : Color.white.opacity(isDisabled ? 0.05 : 0.08))
+                .fill(isDropping ? MocaTheme.Cue.drop.opacity(0.35) : Color.ink.opacity(isDisabled ? 0.05 : 0.08))
 
                 Path { path in
+                    guard showsArms else { return }
                     path.move(to: leftShoulder)
                     path.addLine(to: leftHand)
                     path.move(to: rightShoulder)
@@ -414,6 +413,7 @@ struct VolumeFaceView: View {
                 }
                 .stroke(accentColor, style: StrokeStyle(lineWidth: smileLineWidth, lineCap: .round))
 
+                if showsArms { Group {
                 Circle()
                     .fill(accentColor)
                     .frame(width: handSize, height: handSize)
@@ -423,6 +423,7 @@ struct VolumeFaceView: View {
                     .fill(accentColor)
                     .frame(width: handSize, height: handSize)
                     .position(rightHand)
+                } }
             }
         }
         .aspectRatio(Self.preferredWidth / Self.preferredHeight, contentMode: .fit)
@@ -632,20 +633,20 @@ struct CoffeeMessageArrowView: View {
                     .overlay(
                         CoffeeMessageArrowShape()
                             .stroke(
-                                Color.black.opacity(0.96),
+                                Color.paper.opacity(0.96),
                                 style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round)
                             )
                     )
             }
 
             Capsule()
-                .fill(Color.white.opacity(0.08))
+                .fill(Color.ink.opacity(0.08))
                 .frame(width: 108, height: 10)
                 .offset(x: 20, y: -11)
 
             Text("FEED ME WITH MUSIC,\nYOU MONSTER!!")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.ink.opacity(0.92))
                 .multilineTextAlignment(.center)
                 .lineSpacing(1)
                 .frame(width: 164)
@@ -673,7 +674,7 @@ struct PlayPauseButton: View {
                 .frame(width: Self.size, height: Self.size)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(isHovered ? 0.05: 0))
+                        .fill(Color.ink.opacity(isHovered ? 0.05: 0))
                 )
                 .contentShape(Rectangle())
         }
@@ -688,7 +689,7 @@ struct PlayPauseButton: View {
 struct TopBarDividerView: View {
     var body: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.08))
+            .fill(Color.ink.opacity(0.08))
             .frame(width: 1)
             .padding(.vertical, 4)
     }
@@ -707,7 +708,7 @@ struct TopBarValueCell: View {
 
             Text(value)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.92))
+                .foregroundColor(.ink.opacity(0.92))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -716,74 +717,78 @@ struct TopBarValueCell: View {
     }
 }
 
-struct TopBarMeterCell: View {
-    let label: String
-    let value: String
-    let normalizedLevel: Double?
+private struct OutputMeter<Cup: View>: View {
+    @ViewBuilder let cup: () -> Cup
+    let showDetails: Bool
+    @ObservedObject var model: AudioPlayerViewModel
+    @ObservedObject private var volume = PlayerVolume.shared
+    @State private var hovering = false
+    @State private var dragging = false
 
-    private var displayLevel: Double {
-        guard let normalizedLevel else { return 0 }
-        return min(max(normalizedLevel, 0), 1)
+    private func tint(_ peak: Float) -> Color {
+        switch PlayerLevel.band(peak) {
+        case .quiet: return Color.tone(0.67)
+        case .normal: return Color(red: 0.51, green: 0.78, blue: 0.65)
+        case .nearLimit: return Color(red: 0.92, green: 0.71, blue: 0.41)
+        case .clip: return MocaTheme.Cue.drop
+        }
+    }
+
+    private func reading(_ value: Float?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return String(format: "%.1f", value)
     }
 
     var body: some View {
-        HStack {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.black.opacity(0.26))
-
-                GeometryReader { proxy in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.white.opacity(0.52))
-                        .frame(width: proxy.size.width * displayLevel)
-                }
-
-                HStack(spacing: 4) {
-                    Text(label)
-                        .font(.system(size: 7, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.72))
-                        .lineLimit(1)
-
-                    Spacer(minLength: 0)
-
-                    Text(value)
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.68)
-                }
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let peak = model.isPlaying ? model.realtimeAmplitudeDB ?? -.infinity : -.infinity
+        let level = min(1, max(0, (Double(peak) + 48) / 48))
+        let gain = PlayerLevel.gain(at: volume.position)
+        let gainText = gain > 0 ? reading(20 * log10f(gain)) + " dB" : "Mute"
+        HStack(spacing: 0) {
+            cup()
+            ZStack(alignment: .bottom) {
+                Capsule().fill(Color.paper.opacity(0.38)).frame(width: 7)
+                Capsule().fill(tint(peak))
+                    .frame(width: 7, height: 52 * level)
+                    .animation(MocaMotion.reduceMotion || peak >= 0 ? nil : .easeOut(duration: 0.12), value: level)
+                Capsule().fill(Color.ink).frame(width: 15, height: 3)
+                    .shadow(radius: 1).offset(y: -49 * volume.position)
             }
-            .frame(height: 14)
-            .overlay(
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
-            )
+            .frame(width: 26, height: 52)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                dragging = true
+                volume.position = min(1, max(0, 1 - (Double(drag.location.y) - 1.5) / 49))
+            }.onEnded { _ in dragging = false })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Player volume")
+            .accessibilityValue(gainText)
+            .accessibilityAdjustableAction { direction in
+                volume.position = min(1, max(0, volume.position + (direction == .increment ? 0.05 : -0.05)))
+            }
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-}
-
-struct TopBarQualityCell: View {
-    let value: String
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Text("REAL QUALITY")
-                .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-
-            Text(value)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.9))
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .frame(height: 90)
+        .overlay(alignment: .topTrailing) {
+            if showDetails && (hovering || dragging) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Volume   \(gainText)")
+                    Divider()
+                    Text("Peak     \(reading(model.realtimeAmplitudeDB)) dBFS")
+                    Text("3 s      \(reading(model.realtimeLUFS)) LUFS")
+                }
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .padding(12).frame(width: 170)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .fixedSize()
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                // Keep the entire drag path free, even beyond the lower end of the fader.
+                .offset(x: -34, y: 98)
+                .allowsHitTesting(false)
+            }
         }
-        .padding(.horizontal, 8)
-        .frame(minWidth: 155, maxHeight: .infinity, alignment: .leading)
+
     }
 }
 
@@ -802,14 +807,14 @@ struct TopBarWaveformToggleCell: View {
 
                 Text("RGB WAVE")
                     .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.86))
+                    .foregroundColor(.ink.opacity(0.86))
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(
                 Rectangle()
-                    .fill(Color.white.opacity(isHovered ? 0.05 : 0))
+                    .fill(Color.ink.opacity(isHovered ? 0.05 : 0))
             )
             .contentShape(Rectangle())
         }
@@ -821,34 +826,20 @@ struct TopBarWaveformToggleCell: View {
     }
 
     private var iconColor: Color {
-        isOn ? Color.accentColor : Color.white.opacity(0.72)
+        isOn ? Color.accentColor : Color.ink.opacity(0.72)
     }
 }
 
-struct TopBarInstagramCell: View {
-    private let url = URL(string: "https://instagram.com/perezdjj")!
-
-    var body: some View {
-        Button {
-            NSWorkspace.shared.open(url)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "camera")
-                    .font(.system(size: 7, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.92))
-
-                Text("@PEREZDJJ")
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Open instagram.com/perezdjj")
+@MainActor
+enum PlaybackSpaceShortcut {
+    static func accepts(_ event: NSEvent, in window: NSWindow?) -> Bool {
+        guard event.keyCode == 49,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock).isEmpty,
+              let window, event.window === window, window.isKeyWindow,
+              !((window is NSPanel) || window.attachedSheet != nil || NSApp.modalWindow != nil),
+              !(window.firstResponder is NSTextView),
+              !(window.firstResponder is NSTextField) else { return false }
+        return true
     }
 }
 
@@ -860,223 +851,244 @@ struct ContentView: View {
     @State private var windowRef: NSWindow?
     @State private var showDebugWindow = false
     @State private var openDrawers: Set<InspectorDrawer> = []
-    @State private var camelotSelection: CamelotKey?
-    private let seekStep: TimeInterval = 5
-    private static let controlRowSpacing: CGFloat = 12
-    private static let topBarHeight: CGFloat = 22
-    private static let mainControlHeight: CGFloat = 84
-    private static let coffeeScale: CGFloat = 1.72
-    private static let coffeeWidth: CGFloat = VolumeFaceView.preferredWidth * coffeeScale
-    private static let coffeeHeight: CGFloat = VolumeFaceView.preferredHeight * coffeeScale
-    private static let coffeeSlotWidth: CGFloat = coffeeWidth - 14
-    private static let windowContentHeight: CGFloat = 172
-    private static let minimumWindowWidth: CGFloat = 806
-    private static let supportedAudioContentTypes = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"].compactMap { UTType(filenameExtension: $0) }
-
-    @MainActor
-    init(viewModel: AudioPlayerViewModel? = nil) {
-        _viewModel = StateObject(wrappedValue: viewModel ?? AudioPlayerViewModel())
+    @ObservedObject private var tabStore: TabStore
+    private var showTabs: Bool { tabStore.usesTabs && tabStore.tabs.count > 1 }
+    private enum Adjustment { case key, tempo, speed }
+    @State private var adjustment: Adjustment?
+    /// Applied stems panel height: follows the content (state, collapsed lanes) a beat later, together with
+    /// the window, so quick state hops (idle → loading → ready on a cached track) resize once.
+    @State private var stemsLayout: StemsLayout
+    private var stemsPanelHeight: CGFloat { stemsLayout.height }
+    private var stripHeight: CGFloat {
+        let header = Self.topBarHeight + (showTabs ? TabStripMetrics.height : 0)
+        return openDrawers.contains(.stems) ? header : header + Self.mainControlHeight + 40
     }
 
-    var body: some View {
-        let isSleepMode = viewModel.duration > 0 && !viewModel.isPlaying
+    // Apply the transport and the lanes together, including a cached tab's first layout.
+    private struct StemsLayout: Equatable {
+        let height: CGFloat
 
-        VStack(spacing: 0) {
-        VStack(alignment: .leading, spacing: 8) {
-            topBar
+        init(state: StemsState, lanes: [StemLane], hasGrid: Bool, folded: Set<StemKind> = []) {
+            let count = state == .ready ? lanes.filter { folded.contains($0.kind) }.count : 0
+            height = StemLanesView.panelHeight(state: state, lanes: lanes, hasGrid: hasGrid)
+                - CGFloat(count) * (StemLaneMetrics.laneHeight - StemLaneMetrics.foldedHeight)
+        }
+    }
+    @State private var stemsResizeTask: Task<Void, Never>?
+    /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
+    @State private var midiViewer: StemKind?
+    @State private var baseline: MidiSet?
+    @State private var revision: MidiSet?
+    @State private var revisedLab = false
+    private var labSet: MidiSet? { revisedLab ? (revision ?? baseline) : (baseline ?? revision) }
+    @State private var preferLab = true
+    @State private var autoGuide = true
+    @State private var showSavedStudio = false
+    @State private var pendingStudioGuideSelection = false
+    @State private var viewport = StemViewport()
+    @State private var folded: Set<StemKind> = []
+    @State private var selectedStems: Set<StemKind> = []
+    @State private var selection: Range<Double>?
+    @State private var timelineSource: URL?
+    @State private var selectionLoop: Range<Double>?
 
-            HStack(spacing: Self.controlRowSpacing) {
-                PlayPauseButton(isPlaying: viewModel.isPlaying, isDisabled: viewModel.duration == 0) {
-                    viewModel.togglePlay()
+    private var displayedMidi: MidiState {
+        if (showSavedStudio || autoGuide), let saved = viewModel.studioGuide { return .ready(saved) }
+        if preferLab, let labSet { return .ready(labSet) }
+        return viewModel.midiState
+    }
+
+    private let seekStep: TimeInterval = 5
+    private static let footerHeight: CGFloat = FeatureFlags.trackInfo ? 34 : 0
+    private static let topBarHeight: CGFloat = 90
+    private static let mainControlHeight: CGFloat = 78
+    private static let stripHorizontalPadding: CGFloat = 14
+    // Dev builds carry the STEMS cell in the top bar.
+    private static let minimumWindowWidth: CGFloat = FeatureFlags.trackInfo ? 806 + TopBarStemsCell.width + 1 : 806
+    private static let drawerInnerPadding: CGFloat = 12
+    /// Lanes in the stems drawer use the strip's columns: under the play button / waveform box / mascot.
+    /// DAW layout: track headers (name, M/S, fader) on the left, lanes to the drawer's right edge.
+    private static let stemColumns = StemLaneColumns(leading: StemLaneMetrics.headerWidth, trailing: 0)
+    private static let supportedAudioContentTypes = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"].compactMap { UTType(filenameExtension: $0) }
+
+    /// The tab this view shows; open drawers are kept on it across tab switches.
+    @ObservedObject private var tab: PlayerTab
+
+    @MainActor
+    init(tab: PlayerTab) {
+        self.tab = tab
+        _tabStore = ObservedObject(wrappedValue: TabStore.shared)
+        _viewModel = StateObject(wrappedValue: tab.viewModel)
+        // One drawer at a time (a tab may remember two from before that rule): keep the first in stacking order.
+        _openDrawers = State(initialValue: Set(InspectorDrawer.allCases.first { tab.openDrawers.contains($0) }.map { [$0] } ?? []))
+        _stemsLayout = State(initialValue: StemsLayout(
+            state: tab.viewModel.stemsState, lanes: tab.viewModel.visibleStemLanes,
+            hasGrid: FeatureFlags.barRuler && tab.viewModel.beatGrid != nil && tab.viewModel.duration > 0
+        ))
+    }
+
+    private var mixControls: some View {
+        ZStack {
+            if viewModel.showSpectrogram {
+                SpectrogramView(
+                    image: viewModel.spectrogramImage,
+                    progress: viewModel.progress,
+                    onSeek: { fraction in
+                        viewModel.seekToFraction(fraction)
+                    }
+                )
+                if viewModel.spectrogramImage == nil && viewModel.isAnalyzingSpectrogram {
+                    LoadingWaveformView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(width: PlayPauseButton.size, height: Self.mainControlHeight)
-
-                ZStack {
-                    if viewModel.showSpectrogram {
-                        SpectrogramView(
-                            image: viewModel.spectrogramImage,
+            } else {
+                if viewModel.waveformSamples.isEmpty, !viewModel.waveformPreviewSamples.isEmpty {
+                    WaveformView(
+                        samples: viewModel.waveformPreviewSamples,
+                        progress: viewModel.progress,
+                        onSeek: { fraction in
+                            viewModel.seekToFraction(fraction)
+                        }
+                    )
+                } else if viewModel.shouldRenderColoredWaveform {
+                    if let coloredWaveform = viewModel.coloredWaveformData {
+                        ColoredWaveformView(
+                            samples: viewModel.waveformSamples,
+                            data: coloredWaveform,
                             progress: viewModel.progress,
                             onSeek: { fraction in
                                 viewModel.seekToFraction(fraction)
                             }
                         )
-                        if viewModel.spectrogramImage == nil && viewModel.isAnalyzingSpectrogram {
-                            LoadingWaveformView()
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    } else {
-                        if viewModel.shouldRenderColoredWaveform {
-                            if let coloredWaveform = viewModel.coloredWaveformData {
-                                ColoredWaveformView(
-                                    samples: viewModel.waveformSamples,
-                                    data: coloredWaveform,
-                                    progress: viewModel.progress,
-                                    onSeek: { fraction in
-                                        viewModel.seekToFraction(fraction)
-                                    }
-                                )
-                            } else if viewModel.isAnalyzingColoredWaveform && !viewModel.waveformSamples.isEmpty {
-                                PendingColoredWaveformView(
-                                    samples: viewModel.waveformSamples,
-                                    progress: viewModel.progress,
-                                    onSeek: { fraction in
-                                        viewModel.seekToFraction(fraction)
-                                    }
-                                )
-                            } else {
-                                WaveformView(
-                                    samples: viewModel.waveformSamples,
-                                    progress: viewModel.progress,
-                                    onSeek: { fraction in
-                                        viewModel.seekToFraction(fraction)
-                                    }
-                                )
+                    } else if viewModel.isAnalyzingColoredWaveform && !viewModel.waveformSamples.isEmpty {
+                        PendingColoredWaveformView(
+                            samples: viewModel.waveformSamples,
+                            progress: viewModel.progress,
+                            onSeek: { fraction in
+                                viewModel.seekToFraction(fraction)
                             }
-                        } else {
-                            WaveformView(
-                                samples: viewModel.waveformSamples,
+                        )
+                    } else {
+                        WaveformView(
+                            samples: viewModel.waveformSamples,
+                            progress: viewModel.progress,
+                            onSeek: { fraction in
+                                viewModel.seekToFraction(fraction)
+                            }
+                        )
+                    }
+                } else {
+                    WaveformView(
+                        samples: viewModel.waveformSamples,
+                        progress: viewModel.progress,
+                        onSeek: { fraction in
+                            viewModel.seekToFraction(fraction)
+                        },
+                        sections: waveformSections
+                    )
+                }
+                if viewModel.waveformSamples.isEmpty && viewModel.waveformPreviewSamples.isEmpty {
+                    if viewModel.duration > 0 {
+                        ZStack {
+                            PendingWaveformView(
                                 progress: viewModel.progress,
                                 onSeek: { fraction in
                                     viewModel.seekToFraction(fraction)
-                                },
-                                sections: waveformSections
-                            )
-                        }
-                        if viewModel.waveformSamples.isEmpty {
-                            if viewModel.duration > 0 {
-                                ZStack {
-                                    PendingWaveformView(
-                                        progress: viewModel.progress,
-                                        onSeek: { fraction in
-                                            viewModel.seekToFraction(fraction)
-                                        }
-                                    )
-
-                                    LoadingWaveformView()
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                                        .allowsHitTesting(false)
                                 }
-                            } else {
-                                Text("Drop an audio or click to open")
-                                    .foregroundColor(.secondary)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        requestAudioImport()
-                                    }
-                            }
+                            )
+
+                            LoadingWaveformView()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                                .allowsHitTesting(false)
                         }
+                    } else if viewModel.isPreparingAudio {
+                        // One-time decode (Opus .m4a and other files Core Audio can't read directly).
+                        ZStack {
+                            LoadingWaveformView()
+                            Text("Preparing audio · first open only")
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .foregroundColor(.ink.opacity(0.6))
+                                .offset(y: 22)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Text("Drop an audio or click to open")
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                requestAudioImport()
+                            }
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: Self.mainControlHeight, maxHeight: Self.mainControlHeight)
-                .overlay {
-                    if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty {
-                        CueFlagsOverlay(
-                            cues: viewModel.cues,
-                            duration: viewModel.duration,
-                            grid: viewModel.beatGrid,
-                            animateIn: viewModel.cuesJustDetected,
-                            selectedID: $viewModel.selectedCueID,
-                            onSeek: { viewModel.seek(to: $0) },
-                            onMove: { id, time, snap in viewModel.moveCue(id: id, to: time, snap: snap) }
-                        )
-                    }
-                }
-                .background(MocaTheme.panelBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(
-                            isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.3),
-                            style: StrokeStyle(
-                                lineWidth: isDropTargeted ? 2 : 1,
-                                dash: isDropTargeted ? [6, 4] : []
-                            )
-                        )
-                )
-                .overlay(alignment: viewModel.progress > 0.5 ? .bottomLeading : .bottomTrailing) {
-                    if let playbackTimeText = playbackTimeText(viewModel: viewModel) {
-                        Text(playbackTimeText)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.86))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .fill(Color.black.opacity(0.72))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
-                            )
-                            .padding(viewModel.progress > 0.5 ? .leading : .trailing, 8)
-                            .padding(.bottom, 8)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .overlay(alignment: .trailing) {
-                    if viewModel.duration == 0 {
-                        CoffeeMessageArrowView()
-                            .padding(.trailing, 10)
-                            .offset(x: 20, y: -1)
-                    }
-                }
-
-                ZStack(alignment: .bottom) {
-                    if viewModel.duration > 0 {
-                        CoffeeSteamView(
-                            expression: viewModel.isDropMoment ? 1 : viewModel.faceExpression,
-                            isDisabled: false,
-                            cupHeight: Self.coffeeHeight,
-                            // Reduce Motion: the colour change alone marks the drop.
-                            style: viewModel.isDropMoment && !MocaMotion.reduceMotion ? .co2 : (viewModel.isPlaying ? .steam : .sleep)
-                        )
-                        .frame(width: Self.coffeeWidth, height: Self.mainControlHeight)
-                    }
-
-                    VolumeFaceView(
-                        expression: viewModel.isDropMoment ? 1 : viewModel.faceExpression,
-                        isDisabled: false,
-                        isSleeping: isSleepMode,
-                        isAngry: viewModel.duration == 0,
-                        isDropping: viewModel.isDropMoment
-                    )
-                    // In fast (120 ms), out slower (400 ms).
-                    .animation(viewModel.isDropMoment ? .easeOut(duration: 0.12) : .easeOut(duration: 0.4),
-                               value: viewModel.isDropMoment)
-                    .frame(width: Self.coffeeWidth, height: Self.coffeeHeight)
-                }
-                .frame(width: Self.coffeeSlotWidth, height: Self.mainControlHeight, alignment: .bottom)
-            }
-
-            if let errorMessage = viewModel.errorMessage {
-                Text(errorMessage)
-                    .foregroundColor(.red)
             }
         }
-        .frame(height: Self.windowContentHeight)
-        // The strip never inherits the drawer's spring: without this the waveform bars re-laid out with
-        // the drawer animation every time the Camelot opened or closed.
-        .transaction { $0.animation = nil }
-
-            ForEach(orderedOpenDrawers) { drawer in
-                DrawerPanel(drawer: drawer, onClose: { toggleDrawer(drawer) }) {
-                    drawerContent(drawer)
-                }
-                .padding(.top, InspectorDrawer.gap)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: -12)),
-                    removal: .opacity.combined(with: .offset(y: -6))
-                ))
+        .frame(maxWidth: .infinity, minHeight: Self.mainControlHeight, maxHeight: Self.mainControlHeight)
+        .overlay {
+            if viewModel.duration > 0, !viewModel.waveformSamples.isEmpty {
+                CueFlagsOverlay(
+                    cues: viewModel.cues,
+                    duration: viewModel.duration,
+                    grid: viewModel.beatGrid,
+                    animateIn: viewModel.cuesJustDetected,
+                    selectedID: $viewModel.selectedCueID,
+                    onSeek: { viewModel.seek(to: $0) },
+                    onMove: { id, time, snap in viewModel.moveCue(id: id, to: time, snap: snap) }
+                )
             }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: MocaTheme.panelRadius)
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            }
+        }
+        .contextMenu { waveformOptions }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 20)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // The transport lives outside the changing Mix / Stems layout.
+            Color.clear.frame(height: Self.topBarHeight + (showTabs ? TabStripMetrics.height : 0))
+            // Only the incoming surface fades. Never animate window geometry or transport.
+            ZStack(alignment: .top) {
+                if !openDrawers.contains(.stems) {
+                    mixControls.frame(height: Self.mainControlHeight + 40)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
+                ForEach(orderedOpenDrawers) { drawer in
+                    drawerPanel(drawer)
+                        .padding(.top, InspectorDrawer.gap)
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
+            }
+            .animation(MocaMotion.reduceMotion ? nil : .easeOut(duration: 0.14), value: openDrawers)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Self.stripHorizontalPadding)
+        .background(MocaTheme.canvas)
+        .overlay(alignment: .bottom) {
+            playerFooter.allowsHitTesting(!inspectorOpen).accessibilityHidden(inspectorOpen)
+        }
+        .overlay(alignment: .bottom) {
+            if inspectorOpen {
+                inspector.transition(MocaMotion.reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+        }
+        .overlay(alignment: .top) {
+            VStack(spacing: 0) {
+                if showTabs { TabStrip(store: tabStore, showsBrowserToggle: true) }
+                transportHeader
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .onChange(of: showTabs) { _ in
+            resizeWindowForDrawers()
+        }
         .background(
             Group {
-                Button("") { requestAudioImport() }
-                    .keyboardShortcut("o", modifiers: [.command])
-                    .hidden()
                 Button("") { showDebugWindow.toggle() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
                     .hidden()
@@ -1085,27 +1097,89 @@ struct ContentView: View {
         .configureWindow { window in
             windowRef = window
             applyWindowStyle(window)
-            AudioOpenCoordinator.shared.register(window: window, viewModel: viewModel)
         }
-        .preferredColorScheme(.dark)
+        .mocaLook()
         .ignoresSafeArea()
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
-            viewModel.handleDrop(providers)
+            TabStore.shared.handleDrop(providers)   // see TabStore.open(urls:)
         }
         .onAppear {
             installKeyMonitor()
         }
         .onDisappear {
+            selectedStems = []
+            viewModel.endAudition()
             removeKeyMonitor()
-            if let windowRef {
-                AudioOpenCoordinator.shared.unregister(window: windowRef)
-            }
+            tab.timelineURL = timelineSource
+            tab.viewport = viewport
+            tab.folded = folded
+            tab.selection = selection
+            tab.selectionLoop = selectionLoop
+            tab.autoGuide = autoGuide
+            tab.showSavedStudio = showSavedStudio
+            tab.preferLab = preferLab
+            tab.revisedLab = revisedLab
+            viewModel.setAnalyzer([])   // another tab is in front: no tap, no timer
         }
         .onChange(of: viewModel.fileName) { newName in
             windowRef?.title = newName
+            adjustment = nil
+            viewModel.setAnalyzer([])
+            midiViewer = nil
         }
-        .onChange(of: viewModel.keyAnalysisResult) { result in
-            camelotSelection = TrackCamelot(result).primary
+        .task(id: viewModel.loadedURL) {
+            selectedStems = []
+            pendingStudioGuideSelection = false
+            baseline = nil
+            revision = nil
+            let restoring = tab.timelineURL == viewModel.loadedURL
+            autoGuide = restoring ? tab.autoGuide : true
+            showSavedStudio = restoring && tab.showSavedStudio
+            preferLab = restoring ? tab.preferLab : true
+            revisedLab = restoring && tab.revisedLab
+            viewport = restoring ? tab.viewport : StemViewport()
+            folded = restoring ? tab.folded : []
+            timelineSource = viewModel.loadedURL
+            selectionLoop = viewModel.studioLoop
+            selection = PlayerTabSelection.restore(saved: tab.selection, savedLoop: tab.selectionLoop,
+                                                   sameTrack: restoring, loop: selectionLoop,
+                                                   duration: viewModel.duration)
+            if let selection { PlayerTabSelection.reveal(selection, viewport: &viewport) }
+            midiViewer = nil
+            #if MOCA_LIVE_DEV
+            if let url = viewModel.loadedURL {
+                let original = await MidiClient.lab(for: url, version: 24)
+                guard !Task.isCancelled, url == viewModel.loadedURL else { return }
+                let candidate = await MidiClient.lab(for: url, version: 25)
+                if !Task.isCancelled, url == viewModel.loadedURL {
+                    baseline = original
+                    revision = candidate
+                }
+            }
+            #endif
+        }
+        .onChange(of: viewModel.studioLoop) { loop in
+            guard timelineSource == viewModel.loadedURL else { return }
+            selectionLoop = loop
+            if let loop, viewModel.duration > 0 { selectSeconds(loop, loop: false) }
+        }
+        .onChange(of: midiViewer) { _ in viewModel.endAudition() }
+        .onChange(of: displayedMidi) { state in
+            if viewModel.studioMidiPhase != nil { return }
+            if viewModel.auditioningProposal != nil { viewModel.endAudition() }
+            if state.set == nil, midiViewer != nil { toggleMidiViewer(nil) }
+        }
+        .onChange(of: viewModel.midiState) { state in
+            guard pendingStudioGuideSelection, !state.isWorking else { return }
+            pendingStudioGuideSelection = false
+            if case .ready = state { chooseGuide(0) }
+        }
+        .onChange(of: openDrawers) { drawers in
+            tab.openDrawers = drawers
+            if !drawers.contains(.stems) { selectedStems = [] }
+        }
+        .onChange(of: targetStemsLayout) { layout in
+            scheduleStemsResize(to: layout)
         }
         .fileImporter(
             isPresented: $isImportingAudio,
@@ -1118,64 +1192,263 @@ struct ContentView: View {
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 0) {
-            TopBarMeterCell(
-                label: "LUFS",
-                value: lufsDisplayText(viewModel: viewModel),
-                normalizedLevel: normalizedLUFSLevel(viewModel: viewModel)
-            )
-            .frame(width: 112)
-            TopBarDividerView()
-            TopBarMeterCell(
-                label: "dB",
-                value: volumeDisplayText(viewModel: viewModel),
-                normalizedLevel: normalizedVolumeLevel(viewModel: viewModel)
-            )
-            .frame(width: 104)
-            TopBarDividerView()
-            TopBarQualityCell(value: qualityDisplayText(viewModel: viewModel))
-            TopBarDividerView()
-            TopBarWaveformToggleCell(
-                isOn: viewModel.showColoredWaveform,
-                action: { viewModel.toggleColoredWaveform() }
-            )
-            .frame(minWidth: 103)
-            TopBarDividerView()
-            TopBarValueCell(title: "BPM", value: bpmDisplayText(viewModel: viewModel))
-                .frame(width: 68)
-            TopBarDividerView()
-            TopBarKeyCell(
-                value: keyCamelotDisplayText(viewModel: viewModel),
-                isOpen: openDrawers.contains(.camelot),
-                action: { toggleDrawer(.camelot) }
-            )
-            .frame(width: 148)
-            Spacer(minLength: 0)
-            TopBarDividerView()
-            TopBarInstagramCell()
-                .frame(width: 83)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.topBarHeight)
-        .background(MocaTheme.barBackground)
-        .overlay(
-            Rectangle()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .clipShape(Rectangle())
+    private var trackIdentity: (title: String, artist: String) {
+        guard let url = viewModel.loadedURL else { return ("Mocawave", "Open audio") }
+        let filename = viewModel.embeddedTitle ?? url.deletingPathExtension().lastPathComponent
+        let format = viewModel.embeddedArtist ?? url.pathExtension.uppercased()
+        guard case let .ready(info) = viewModel.trackInfo else { return (filename, format) }
+        let title = info.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let artist = info.artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (title.isEmpty ? filename : title, artist.isEmpty ? format : artist)
     }
 
+    @ViewBuilder
+    private var trackButton: some View {
+        if viewModel.loadedURL == nil {
+            Button(action: requestAudioImport) { trackIdentityLabel }
+                .buttonStyle(.plain)
+                .help(viewModel.errorMessage ?? "Open audio")
+        } else {
+            trackIdentityLabel.help(viewModel.errorMessage ?? viewModel.fileName)
+        }
+    }
+
+    private var trackIdentityLabel: some View {
+        let identity = trackIdentity
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(identity.title)
+                .font(.system(size: 19, weight: .semibold))
+                .minimumScaleFactor(0.82)
+                .truncationMode(.tail)
+            HStack(spacing: 7) {
+                Text(viewModel.errorMessage ?? identity.artist)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(viewModel.errorMessage == nil ? MocaTheme.secondaryText : MocaTheme.Cue.drop)
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var animatedCup: some View {
+        if viewModel.loadedURL == nil {
+            Button(action: requestAudioImport) { cupArtwork }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open audio")
+        } else {
+            cupArtwork.accessibilityHidden(true)
+        }
+    }
+
+    private var cupArtwork: some View {
+        let expression = viewModel.isDropMoment ? 1 : viewModel.faceExpression
+        let cupHeight = VolumeFaceView.preferredHeight * 1.6
+        return ZStack(alignment: .bottom) {
+            if viewModel.duration > 0 && !MocaMotion.reduceMotion {
+                CoffeeSteamView(expression: expression, isDisabled: false, cupHeight: cupHeight,
+                                style: viewModel.isDropMoment ? .co2 : (viewModel.isPlaying ? .steam : .sleep))
+                    .frame(height: 78)
+            }
+            VolumeFaceView(expression: expression, isDisabled: false,
+                           isSleeping: viewModel.duration > 0 && !viewModel.isPlaying,
+                           isAngry: viewModel.duration == 0, isDropping: viewModel.isDropMoment)
+                .frame(height: cupHeight)
+                .animation(MocaMotion.reduceMotion ? nil : .easeOut(duration: viewModel.isDropMoment ? 0.12 : 0.4),
+                           value: viewModel.isDropMoment)
+        }
+        .frame(width: VolumeFaceView.preferredWidth * 1.6, height: 78, alignment: .bottom)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var waveformOptions: some View {
+        if viewModel.loadedURL != nil {
+            Toggle("RGB waveform", isOn: Binding(get: { viewModel.showColoredWaveform },
+                                                 set: { _ in viewModel.toggleColoredWaveform() }))
+            Toggle("Spectrogram", isOn: Binding(get: { viewModel.showSpectrogram },
+                                                set: { _ in viewModel.toggleSpectrogram() }))
+            if FeatureFlags.freqAnalyzer {
+                Button(viewModel.analyzerTargets == [.mix] ? "Close spectrum" : "Mix spectrum") {
+                    adjustment = nil
+                    toggleStemsAnalyzer(.mix, adding: false)
+                }
+            }
+            Divider()
+            Button("Previous marker") { viewModel.jumpToCue(forward: false) }
+                .disabled(!viewModel.cues.contains { $0.time < viewModel.currentTime - 0.6 })
+            Button("Next marker") { viewModel.jumpToCue(forward: true) }
+                .disabled(!viewModel.cues.contains { $0.time > viewModel.currentTime + 0.05 })
+            if let grid = viewModel.beatGrid {
+                Text("Bar \(grid.displayBar(at: viewModel.currentTime))")
+            }
+        }
+    }
+
+    private var playbackButton: some View {
+        Button { viewModel.togglePlay() } label: {
+            ZStack {
+                Circle().fill(Color.ink)
+                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.paper)
+                    .offset(x: viewModel.isPlaying ? 0 : 1)
+                    .id(viewModel.isPlaying)
+                    .transition(.opacity)
+            }
+            .frame(width: 46, height: 46)
+            .animation(.easeOut(duration: MocaMotion.reduceMotion ? 0 : 0.15), value: viewModel.isPlaying)
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.duration <= 0)
+        .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
+        .help(viewModel.isPlaying ? "Pause (Space)" : "Play (Space)")
+    }
+
+    private func modeButton(_ name: String, stems: Bool) -> some View {
+        let selected = openDrawers.contains(.stems) == stems
+        return Button {
+            if !selected { toggleDrawer(.stems) }
+        } label: {
+            Text(name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected ? .ink : MocaTheme.secondaryText)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(stems ? "Stems (M)" : "Mix (M)")
+    }
+
+    private var modeSelector: some View {
+        let stems = openDrawers.contains(.stems)
+        return HStack(spacing: 4) {
+            modeButton("Mix", stems: false)
+            modeButton("Stems", stems: true)
+        }
+        .background {
+            GeometryReader { proxy in
+                Capsule().fill(MocaTheme.segmentSelected)
+                    .frame(width: (proxy.size.width - 4) / 2)
+                    .offset(x: stems ? (proxy.size.width + 4) / 2 : 0)
+                    .animation(.easeOut(duration: MocaMotion.reduceMotion ? 0 : 0.26), value: stems)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(MocaTheme.segmentWell))
+        .frame(height: 42)
+    }
+
+    private func transportValues(tight: Bool) -> some View {
+        HStack(spacing: 0) {
+            TopBarAdjustmentCell(title: "TEMPO", value: bpmDisplayText(viewModel: viewModel),
+                                 hint: "Playback tempo (T)", isOpen: adjustment == .tempo,
+                                 modified: viewModel.playbackRate != 1) { toggleAdjustment(.tempo) }
+                .frame(width: tight ? 90 : 109)
+                .popover(isPresented: adjustmentBinding(.tempo), arrowEdge: .bottom) {
+                    TempoPopover(viewModel: viewModel)
+                }
+            TopBarAdjustmentCell(title: "KEY", value: keyCamelotDisplayText(viewModel: viewModel),
+                                 hint: "Transpose key (K)", isOpen: adjustment == .key,
+                                 modified: viewModel.keyAdjusted) { toggleAdjustment(.key) }
+                .frame(width: tight ? 88 : 104)
+                .popover(isPresented: adjustmentBinding(.key), arrowEdge: .bottom) {
+                    KeyPopover(viewModel: viewModel)
+                }
+            TopBarAdjustmentCell(title: "SPEED", value: String(format: "%.2f×", viewModel.playbackRate),
+                                 hint: "Playback speed", isOpen: adjustment == .speed,
+                                 modified: viewModel.playbackRate != 1) { toggleAdjustment(.speed) }
+                .frame(width: tight ? 62 : 78)
+                .popover(isPresented: adjustmentBinding(.speed), arrowEdge: .bottom) {
+                    TempoPopover(viewModel: viewModel)
+                }
+        }
+        .frame(height: 48)
+        .disabled(viewModel.duration <= 0)
+    }
+
+    @ViewBuilder
+    private var playerFooter: some View {
+        if FeatureFlags.trackInfo, viewModel.loadedURL != nil {
+            HStack(spacing: 14) {
+                TrackInfoFooter(state: viewModel.trackInfo, url: viewModel.loadedURL?.standardizedFileURL, quality: qualityDisplayText(viewModel: viewModel),
+                            onRetry: { viewModel.retryTrackInfo() },
+                            engine: viewModel.engineStart, onStartEngine: { viewModel.startLocalEngine() })
+                    .id(viewModel.loadedURL)
+            }
+                .padding(.horizontal, 24)
+                .frame(height: Self.footerHeight)
+        }
+    }
+
+    private var transportHeader: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            // With the way back to the library in front, the roomy spacing needs a wider window.
+            let tight = width < (showTabs ? 1040 : 1180)
+            let leading: CGFloat = showTabs ? 24 : 16
+            HStack(spacing: 0) {
+                if !showTabs {
+                    DJBrowserToggle(store: tabStore)
+                        .padding(.trailing, 12).frame(minWidth: 84, alignment: .leading)   // the play button stays clear of the traffic lights
+                }
+                playbackButton
+                trackButton
+                    .frame(width: max(116, width * 0.34 - (showTabs ? 104 : 192)))
+                    .padding(.leading, tight ? 14 : 20)
+                if viewModel.loadedURL == nil && !viewModel.isPreparingAudio {
+                    Spacer(minLength: 6)
+                    CoffeeMessageArrowView()
+                        .padding(.trailing, 6)
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(viewModel.formattedCurrentTime)
+                        Text(viewModel.formattedDuration).foregroundColor(MocaTheme.secondaryText)
+                    }
+                    .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .accessibilityElement(children: .combine)
+                    .fixedSize()
+                    .padding(.leading, tight ? 12 : 17)
+                    .frame(minWidth: tight ? 70 : 103, alignment: .leading)
+                    Rectangle().fill(Color.ink.opacity(0.14)).frame(width: 1, height: 36)
+                    transportValues(tight: tight).padding(.leading, tight ? 12 : 24)
+                    Spacer(minLength: 6)
+                    if viewModel.stemsState != .unavailable {
+                        modeSelector.frame(width: tight ? 148 : 186)
+                    }
+                }
+                OutputMeter(cup: { animatedCup }, showDetails: adjustment == nil, model: viewModel)
+                    .padding(.leading, tight ? 6 : 14)
+                    .zIndex(1)
+            }
+            .padding(.leading, leading)
+            .padding(.trailing, tight ? 16 : 24)
+            .frame(width: width, height: Self.topBarHeight)
+            .background(WindowDragArea())
+        }
+        .frame(height: Self.topBarHeight)
+        .background(MocaTheme.chrome)
+    }
+
+    /// Window chrome is set up once (first tab); every tab switch only fits the height to this tab's drawers.
     private func applyWindowStyle(_ window: NSWindow) {
-        window.titleVisibility = .visible
+        window.title = viewModel.loadedURL == nil ? "Mocawave" : viewModel.fileName
+        if window.delegate is FixedHeightWindowDelegate {
+            resizeWindowForDrawers()
+            return
+        }
+        window.titleVisibility = .hidden   // the tab strip is the title
+        window.tabbingMode = .disallowed
         window.titlebarAppearsTransparent = true
         window.styleMask.insert(.fullSizeContentView)
-        window.isMovableByWindowBackground = true
+        // Moved by the tab strip's empty space (like a browser), not the background: with background
+        // moves on, dragging a stem fader (or any SwiftUI drag) dragged the whole window instead.
+        window.isMovableByWindowBackground = false
         window.isOpaque = false
         window.backgroundColor = .clear
         GlassBackdrop.install(in: window)   // frosted, blurs what is behind the window
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.title = viewModel.fileName
 
         let contentHeight = currentContentHeight
         let currentContentWidth = window.contentRect(forFrameRect: window.frame).width
@@ -1187,7 +1460,7 @@ struct ContentView: View {
         window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: contentHeight)
 
         // Lock vertical resize
-        let resizeDelegate = FixedHeightWindowDelegate(fixedHeight: contentHeight, viewModel: viewModel)
+        let resizeDelegate = FixedHeightWindowDelegate(fixedHeight: contentHeight)
         objc_setAssociatedObject(window, &FixedHeightWindowDelegate.associatedKey, resizeDelegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         window.delegate = resizeDelegate
 
@@ -1208,7 +1481,7 @@ struct ContentView: View {
     private var waveformSections: [WaveformSection] {
         guard viewModel.duration > 0 else { return [] }
         return viewModel.cues.filter { $0.kind != .cue }.sorted { $0.time < $1.time }
-            .map { WaveformSection(start: $0.time / viewModel.duration, color: $0.kind.color) }
+            .map { WaveformSection(start: $0.time / viewModel.duration, color: $0.kind.color, label: $0.kind.letter) }
     }
 
     // MARK: Drawers
@@ -1218,31 +1491,437 @@ struct ContentView: View {
     }
 
     private var currentContentHeight: CGFloat {
-        Self.windowContentHeight + InspectorDrawer.extraHeight(for: orderedOpenDrawers)
+        stripHeight + Self.footerHeight + InspectorDrawer.extraHeight(for: orderedOpenDrawers, stemsHeight: stemsPanelHeight)
     }
 
     @ViewBuilder
-    private func drawerContent(_ drawer: InspectorDrawer) -> some View {
+    private func drawerPanel(_ drawer: InspectorDrawer) -> some View {
         switch drawer {
-        case .camelot:
-            CamelotWheelView(track: TrackCamelot(viewModel.keyAnalysisResult), selection: $camelotSelection)
+        case .stems:
+            DrawerPanel(drawer: drawer, height: stemsPanelHeight,
+                        inline: !viewModel.stemsState.showsLanes,
+                        onClose: { toggleDrawer(drawer) }) { compact in
+                StemsHeaderAccessory(
+                    state: viewModel.stemsState,
+                    modelName: viewModel.stemsModelName,
+                    isMixDirty: viewModel.isStemMixDirty,
+                    audition: viewModel.audition,
+                    proposalAudition: viewModel.auditioningProposal,
+                    studioPhase: viewModel.studioStemsPhase,
+                    trailingWidth: Self.stemColumns.trailing,
+                    onCancel: { viewModel.cancelStems() },
+                    onReset: { withAnimation(MocaMotion.state) { viewModel.resetStemMix() } }
+                )
+                if viewModel.stemsState == .ready {
+                    Spacer(minLength: 0)
+                    timelineTools()
+                }
+            } content: {
+                StemLanesView(
+                    state: viewModel.stemsState,
+                    lanes: viewModel.visibleStemLanes,
+                    progress: viewModel.progress,
+                    hasTrack: viewModel.duration > 0,
+                    columns: Self.stemColumns,
+                    actions: StemLaneActions(
+                        openTrack: requestAudioImport,
+                        separate: { viewModel.separateStems() },
+                        cancel: { viewModel.cancelStems() },
+                        seek: { viewModel.seekToFraction($0) },
+                        toggleMute: { viewModel.toggleStemMute($0) },
+                        toggleSolo: { viewModel.toggleStemSolo($0, exclusive: $1) },
+                        setVolume: { viewModel.setStemVolume($0, $1) },
+                        resetMix: { viewModel.resetStemMix() },
+                        startEngine: { viewModel.startLocalEngine() },
+                        muteAll: { viewModel.toggleMuteAllStems() },
+                        clearSolo: { viewModel.clearStemSolos() },
+                        makeMidi: generateMidi,
+                        exportFile: { kind in
+                            guard let request = viewModel.stemExportRequest(kind) else { return nil }
+                            do { return try StemExport.file(for: request) } catch {
+                                viewModel.addDebugLog("Stem export failed: \(error.localizedDescription)")
+                                return nil
+                            }
+                        },
+                        toggleAnalyzer: { toggleStemsAnalyzer($0, adding: $1) },
+                        toggleMidiViewer: { toggleMidiViewer(midiViewer == $0 ? nil : $0) },
+                        fold: { kind in
+                            if folded.contains(kind) { folded.remove(kind) } else { folded.insert(kind) }
+                        },
+                        selectRange: { range in
+                            let active = viewModel.studioLoop != nil
+                            selection = range
+                            if active { applyLoop() }
+                        },
+                        loopRange: toggleRange,
+                        loopLengths: loopLengths,
+                        setLoopLength: setLoopLength,
+                        looping: viewModel.studioLoop != nil
+                    ),
+                    engine: viewModel.engineStart,
+                    sections: waveformSections,
+                    grid: viewModel.beatGrid,
+                    duration: viewModel.duration,
+                    midi: displayedMidi,
+                    midiPhase: viewModel.studioMidiPhase,
+                    midiFailure: midiFailure,
+                    analyzerTargets: viewModel.analyzerTargets,
+                    analyzerFeed: FeatureFlags.freqAnalyzer ? viewModel.analyzerFeed : nil,
+                    midiViewer: midiViewer, viewport: viewport, folded: folded, selection: selection,
+                    activeLoop: viewModel.duration > 0
+                        ? viewModel.studioLoop.map { ($0.lowerBound / viewModel.duration)..<($0.upperBound / viewModel.duration) }
+                        : nil,
+                    selectedKinds: $selectedStems
+                )
+                .stemTimelineScroll(viewport: $viewport, leading: Self.stemColumns.leading,
+                                    trailing: Self.stemColumns.trailing,
+                                    enabled: viewModel.stemsState == .ready && !viewModel.visibleStemLanes.isEmpty && !inspectorOpen)
+                .overlay(alignment: .bottomTrailing) {
+                    if viewModel.stemsState == .ready && !inspectorOpen {
+                        StemGridZoom(viewport: $viewport,
+                                     center: selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress)
+                            .padding(6)
+                    }
+                }
+            }
         }
     }
 
-    /// Opens with a spring and grows the window downward; closes faster than it opened (exit < enter).
+    private var targetStemsLayout: StemsLayout {
+        StemsLayout(state: viewModel.stemsState, lanes: viewModel.visibleStemLanes,
+                    hasGrid: FeatureFlags.barRuler && viewModel.beatGrid != nil && viewModel.duration > 0, folded: folded)
+    }
+
+    /// The stems panel changed size (separation started, lanes arrived, track changed): resize once things
+    /// settle, panel and window together, top edge fixed like every drawer.
+    private func scheduleStemsResize(to layout: StemsLayout) {
+        stemsResizeTask?.cancel()
+        guard openDrawers.contains(.stems) else {
+            stemsLayout = layout
+            return
+        }
+        stemsResizeTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled, openDrawers.contains(.stems), stemsLayout != layout else { return }
+            // Cached lanes can arrive after the initial mode switch.
+            stemsLayout = layout
+            resizeWindowForDrawers()
+        }
+    }
+
+    private func applyLoop() {
+        guard let selection, (selection.upperBound - selection.lowerBound) * viewModel.duration >= 0.25 else {
+            viewModel.setStudioLoop(nil)
+            return
+        }
+        viewModel.setStudioLoop((selection.lowerBound * viewModel.duration)..<(selection.upperBound * viewModel.duration))
+    }
+
+    private func chooseGuide(_ version: Int) {
+        viewModel.endAudition()
+        if version == 0 && midiViewer == .vocals { midiViewer = nil }
+        autoGuide = false
+        showSavedStudio = version == 26
+        preferLab = version == 24 || version == 25
+        revisedLab = version == 25
+    }
+
+    private func generateMidi() {
+        guard !viewModel.midiState.isWorking else { return }
+        viewModel.makeMidi()
+        pendingStudioGuideSelection = viewModel.studioMidiPhase != nil
+        if !pendingStudioGuideSelection { chooseGuide(0) }
+    }
+
+    private func cancelMidiPreparation() {
+        pendingStudioGuideSelection = false
+        viewModel.cancelStudioMidiPreparation()
+    }
+
+    private func planner(_ count: Int) -> StemLoopPlanner? {
+        StemLoopPlanner(grid: viewModel.beatGrid, duration: viewModel.duration, count: count)
+    }
+
+    private func selectSeconds(_ range: Range<Double>, loop: Bool) {
+        let duration = viewModel.duration
+        selection = (range.lowerBound / duration)..<(range.upperBound / duration)
+        if loop { viewModel.setStudioLoop(range) }
+        let center = (range.lowerBound + range.upperBound) / (2 * duration)
+        if viewport.local(center) < 0 || viewport.local(center) > 1 {
+            viewport.zoom(1, around: center)
+        }
+    }
+
+    private func toggleRange(_ range: Range<Double>) {
+        let seconds = (range.lowerBound * viewModel.duration)..<(range.upperBound * viewModel.duration)
+        guard seconds.upperBound - seconds.lowerBound >= 0.25 else { return }
+        if let active = viewModel.studioLoop,
+           abs(active.lowerBound - seconds.lowerBound) < 0.001,
+           abs(active.upperBound - seconds.upperBound) < 0.001 {
+            viewModel.setStudioLoop(nil)
+        } else {
+            selectSeconds(seconds, loop: true)
+        }
+    }
+
+    private var loopLengths: [Int: Range<Double>] {
+        let duration = viewModel.duration
+        let selected = selection.map { ($0.lowerBound * duration)..<($0.upperBound * duration) }
+        return Dictionary(uniqueKeysWithValues: [4, 8, 16].compactMap { bars in
+            StemTimelineLoop.length(bars, grid: viewModel.beatGrid, duration: duration,
+                                    active: viewModel.studioLoop, selection: selected,
+                                    playhead: viewModel.currentTime).map { (bars, $0) }
+        })
+    }
+
+    private func setLoopLength(_ bars: Int) {
+        guard let range = loopLengths[bars] else { return }
+        selectSeconds(range, loop: true)
+    }
+
+    private func toggleLoop() {
+        if viewModel.studioLoop != nil {
+            viewModel.setStudioLoop(nil)
+        } else if selection != nil {
+            applyLoop()
+        } else if let section = playheadSection {
+            selectSeconds(section, loop: true)
+        } else if let planner = planner(8) {
+            selectSeconds(planner.at(viewModel.currentTime), loop: true)
+        }
+    }
+
+    private var playheadSection: Range<Double>? {
+        StemTimelineLoop.section(at: viewModel.currentTime,
+                                 markers: viewModel.cues.filter { $0.kind != .cue }.map(\.time),
+                                 duration: viewModel.duration)
+    }
+
+    #if MOCA_LIVE_DEV
+    @State private var reviewAnchor: ReviewAnchor?
+    @State private var reviewNote = ""
+    private var reviews: URL { MidiClient.root.appendingPathComponent("Review", isDirectory: true) }
+
+    private func beginReview() {
+        guard let url = viewModel.loadedURL else { return }
+        reviewAnchor = ReviewAnchor(source: url, seconds: viewModel.currentTime, selection: selection,
+                                    duration: viewModel.duration, guideSet: displayedMidi.set,
+                                    grid: viewModel.beatGrid)
+    }
+    #endif
+
+    private var midiFailure: String? {
+        if case .failed(let reason) = viewModel.midiState { return reason }
+        return nil
+    }
+
+    private func timelineTools() -> some View {
+        let center = selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress
+        let active = viewModel.studioLoop != nil
+        let length = selection.map { ($0.upperBound - $0.lowerBound) * viewModel.duration }
+        let plan = planner(8)
+        return StemTimelineTools(
+            peakEnabled: plan != nil, loopActive: active,
+            loopEnabled: active || (length.map { $0 >= 0.25 } ?? (playheadSection != nil || plan != nil)),
+            onPeak: {
+                if let peak = plan?.peak(envelopes: viewModel.stemLanes.map(\.peaks)) {
+                    selectSeconds(peak, loop: true)
+                }
+            }, onLoop: toggleLoop, loopLengths: loopLengths, onLoopLength: setLoopLength, midi: {
+            Menu {
+                if displayedMidi.set?.manifest.version == 26 {
+                    Text("Current guide · Studio 26")
+                } else if preferLab, let labSet {
+                    Text("Current guide · Lab " + String(labSet.manifest.version))
+                } else {
+                    Text(viewModel.midiState.set == nil ? "Current guide · None" : "Current guide · Legacy")
+                }
+                Divider()
+                #if MOCA_LIVE_DEV
+                Button("Ask Brisa…", action: beginReview)
+                Divider()
+                #endif
+                if viewModel.studioFallback {
+                    Text("Studio unavailable · Legacy fallback")
+                }
+                if let route = viewModel.midiRoute {
+                    Text(route == "Legacy" ? "Legacy · MIDI" : "Studio 26 · MIDI")
+                }
+                if let phase = viewModel.studioMidiPhase {
+                    Text(phase)
+                    Button("Cancel preparation", action: cancelMidiPreparation)
+                }
+                if let failure = midiFailure {
+                    Text(failure)
+                }
+                Button(midiFailure == nil ? "Generate MIDI" : "Retry MIDI", action: generateMidi)
+                    .disabled(viewModel.midiState.isWorking || viewModel.studioMidiPhase != nil)
+                if labSet != nil || viewModel.studioGuide != nil {
+                    Divider()
+                    if viewModel.studioGuide != nil {
+                        Button("Studio 26 · MIDI") { chooseGuide(26) }
+                    }
+                    if baseline != nil { Button("Lab 24 · Baseline") { chooseGuide(24) } }
+                    if revision != nil { Button("Lab 25 · Revised + vocal bends") { chooseGuide(25) } }
+                    if let set = viewModel.midiState.set, set.manifest.version != 26 {
+                        Button("Legacy · Track MIDI") { chooseGuide(0) }
+                    }
+                }
+                Divider()
+                Button("Clear selection and loop") {
+                    selection = nil
+                    viewModel.setStudioLoop(nil)
+                }
+                .disabled(selection == nil && !active)
+                Button("Previous page") { viewport.pan(-0.75) }
+                    .disabled(viewport.start <= 0)
+                Button("Zoom out") { viewport.zoom(0.5, around: center) }
+                    .disabled(viewport.scale <= 1)
+                Button("Fit track") { viewport = .init() }
+                Button("Zoom in") { viewport.zoom(2, around: center) }
+                    .disabled(viewport.scale >= 16)
+                Button("Next page") { viewport.pan(0.75) }
+                    .disabled(viewport.source(1) >= 1)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundColor(.secondary)
+                    .frame(minWidth: 20, minHeight: 22)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Stem timeline actions")
+            #if MOCA_LIVE_DEV
+            .popover(item: $reviewAnchor, arrowEdge: .bottom) { anchor in
+                ReviewForm(anchor: anchor, directory: reviews, note: $reviewNote)
+                    .onAppear { tab.reviewOpen = true }
+                    .onDisappear { tab.reviewOpen = false }
+            }
+            .onChange(of: viewModel.loadedURL) { _ in
+                reviewAnchor = nil
+                reviewNote = ""
+            }
+            #endif
+            .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI for tracks in Music. Offline fallback generates legacy MIDI.")
+        })
+    }
+
+    @ViewBuilder private var auditionControls: some View {
+        if let kind = midiViewer, preferLab, let set = labSet, displayedMidi.set == set, viewModel.isStemMixActive,
+           viewModel.auditioningProposal == nil {
+            HStack(spacing: 8) {
+                ForEach([false, true], id: \.self) { synth in
+                    let selected = viewModel.audition == (synth ? .midi(kind) : .stem(kind))
+                    Button(synth ? "Lab B · MIDI" : "Lab A · Stem") {
+                        viewModel.auditionPart(kind, set: set, midi: synth)
+                    }
+                    .foregroundColor(selected ? kind.color : .secondary)
+                    .help("Solo " + kind.title + (synth ? " reconstruction" : " stem") + ". Click again to restore mix.")
+                }
+                if viewModel.previewUnavailable { Text("No preview").foregroundColor(.secondary) }
+            }
+            .font(.system(size: 10, weight: .semibold)).buttonStyle(.plain)
+        }
+    }
+
+    private var inspectorOpen: Bool {
+        (midiViewer != nil && displayedMidi.set != nil) || !viewModel.analyzerTargets.isEmpty
+    }
+
+    private var inspector: some View {
+        let available = Self.footerHeight + (openDrawers.contains(.stems) ? max(0, stemsPanelHeight - 32) : Self.mainControlHeight + 40)
+        let spectrum = !viewModel.analyzerTargets.isEmpty
+        let label = midiViewer == .vocals ? "Pitch" : "MIDI"
+        let title = midiViewer == nil ? "Spectrum" : (spectrum ? label + " + Spectrum" : label)
+        return FloatingInspector(available: available, title: title, close: closeInspector) { height in
+            HStack(spacing: 8) {
+                if let kind = midiViewer, let set = displayedMidi.set {
+                    if kind == .vocals {
+                        VocalViewer24(url: set.directory.appendingPathComponent("vocals.json"),
+                                      time: viewModel.currentTime, panelHeight: height)
+                    } else {
+                        #if MOCA_LIVE_DEV
+                        let source = viewModel.loadedURL
+                        let auditionRoute = viewModel.auditionRouteGeneration
+                        let canAudition = viewModel.isStemMixActive && viewModel.stemsState == .ready
+                            && set.manifest.source.path == source?.path
+                            && viewModel.stemLanes.contains { $0.kind == kind }
+                        MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height,
+                                        source: source, canAudition: canAudition,
+                                        auditioningProposal: viewModel.auditioningProposal,
+                                        previewUnavailable: viewModel.previewUnavailable,
+                                        onAuditionPair: { pair, proposed in
+                                            guard midiViewer == kind, displayedMidi.set == set,
+                                                  viewModel.loadedURL == source,
+                                                  viewModel.auditionRouteGeneration == auditionRoute else { return }
+                                            viewModel.auditionPair(kind, set: set, pair: pair, proposed: proposed)
+                                        }, onEndPair: {
+                                            if viewModel.auditionRouteGeneration == auditionRoute,
+                                               viewModel.auditioningProposal != nil { viewModel.endAudition() }
+                                        }, trackDuration: viewModel.duration, onLoopReview: { proposal in
+                                            guard tabStore.selectedID == tab.id,
+                                                  midiViewer == kind, displayedMidi.set == set,
+                                                  let source, timelineSource == source, viewModel.loadedURL == source,
+                                                  set.manifest.source.path == source.path,
+                                                  viewModel.auditionRouteGeneration == auditionRoute else { return }
+                                            ReviewLoopCommand.apply(proposal: proposal, player: viewModel,
+                                                                    selection: &selection, selectionLoop: &selectionLoop,
+                                                                    viewport: &viewport)
+                                        })
+                        #else
+                        MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
+                        #endif
+                    }
+                }
+                if spectrum {
+                    AnalyzerPanel(panelHeight: height, targets: viewModel.analyzerTargets, feed: viewModel.analyzerFeed,
+                                  headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap,
+                                  compact: midiViewer != nil)
+                }
+            }
+            // Recreate the canvases at their final widths, including while playback is paused.
+            .id([title, midiViewer?.rawValue ?? "", displayedMidi.set?.directory.path ?? ""])
+            .transition(.identity)
+            .transaction { $0.animation = nil }
+        }
+        .overlay(alignment: .topTrailing) {
+            auditionControls.padding(.trailing, 62).frame(height: 24)
+        }
+    }
+
+    private func closeInspector() {
+        withAnimation(MocaMotion.drawerOut) {
+            midiViewer = nil
+            viewModel.setAnalyzer([])
+        }
+    }
+
+    private func toggleStemsAnalyzer(_ target: AnalyzerTarget, adding: Bool) {
+        withAnimation(midiViewer != nil ? nil : (inspectorOpen ? MocaMotion.drawerOut : MocaMotion.drawerIn)) {
+            viewModel.toggleAnalyzer(target, adding: adding)
+        }
+    }
+
+    private func toggleMidiViewer(_ kind: StemKind?) {
+        withAnimation(!viewModel.analyzerTargets.isEmpty ? nil : (kind == nil ? MocaMotion.drawerOut : MocaMotion.drawerIn)) {
+            midiViewer = kind
+        }
+    }
+
     private func toggleDrawer(_ drawer: InspectorDrawer) {
         let opening = !openDrawers.contains(drawer)
-        if opening, drawer == .camelot, camelotSelection == nil {
-            camelotSelection = TrackCamelot(viewModel.keyAnalysisResult).primary
-        }
-        withAnimation(opening ? MocaMotion.drawerIn : MocaMotion.drawerOut) {
-            if opening { openDrawers.insert(drawer) } else { openDrawers.remove(drawer) }
-        }
-        resizeWindowForDrawers(opening: opening)
+        stemsResizeTask?.cancel()
+        if opening { stemsLayout = targetStemsLayout }
+        if !opening { viewModel.setStudioLoop(nil) }
+        midiViewer = nil
+        viewModel.setAnalyzer([])
+        openDrawers = opening ? [drawer] : []
+        resizeWindowForDrawers()
+        viewModel.setStemMixActive(opening)
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
-    private func resizeWindowForDrawers(opening: Bool) {
+    private func resizeWindowForDrawers() {
         guard let window = windowRef else { return }
         let contentHeight = currentContentHeight
         let width = window.contentRect(forFrameRect: window.frame).width
@@ -1251,34 +1930,27 @@ struct ContentView: View {
         frame.origin.y = frame.maxY - frameHeight
         frame.size.height = frameHeight
 
-        window.contentMinSize = NSSize(width: Self.minimumWindowWidth, height: contentHeight)
-        window.contentMaxSize = NSSize(width: .greatestFiniteMagnitude, height: contentHeight)
+        // Change the frame once. Animating its origin and size separately while
+        // pinning the new height causes AppKit to slide the title bar on screen.
+        (window.delegate as? FixedHeightWindowDelegate)?.fixedHeight = contentHeight
+        window.contentMinSize = NSSize(width: Self.minimumWindowWidth, height: 0)
+        window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        window.minSize = NSSize(width: Self.minimumWindowWidth, height: min(window.frame.height, frameHeight))
+        window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: max(window.frame.height, frameHeight))
+        window.setFrame(frame, display: true, animate: false)
         window.minSize = NSSize(width: Self.minimumWindowWidth, height: frameHeight)
         window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
-        (window.delegate as? FixedHeightWindowDelegate)?.fixedHeight = contentHeight
-
-        let duration = opening ? MocaMotion.windowInDuration : MocaMotion.windowOutDuration
-        guard duration > 0 else {
-            window.setFrame(frame, display: true)
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: opening ? .easeOut : .easeIn)
-            context.allowsImplicitAnimation = true
-            window.animator().setFrame(frame, display: true)
-        }
     }
 
-    private func rotateCamelotSelection(by steps: Int) {
-        guard let current = camelotSelection ?? TrackCamelot(viewModel.keyAnalysisResult).primary else { return }
-        withAnimation(MocaMotion.state) { camelotSelection = current.shifted(by: steps) }
+    private func toggleAdjustment(_ target: Adjustment) {
+        adjustment = adjustment == target ? nil : target
     }
 
-    private func setCamelotRing(major: Bool) {
-        guard let current = camelotSelection ?? TrackCamelot(viewModel.keyAnalysisResult).primary,
-              current.isMajor != major else { return }
-        withAnimation(MocaMotion.state) { camelotSelection = current.otherRing }
+    private func adjustmentBinding(_ target: Adjustment) -> Binding<Bool> {
+        Binding(get: { adjustment == target }, set: { presented in
+            if presented { adjustment = target }
+            else if adjustment == target { adjustment = nil }
+        })
     }
 
     private func handleImportedAudio(_ result: Result<[URL], Error>) {
@@ -1316,14 +1988,9 @@ struct ContentView: View {
         return fullKey
     }
 
-    private func playbackTimeText(viewModel: AudioPlayerViewModel) -> String? {
-        guard viewModel.duration > 0 else { return nil }
-        return "\(viewModel.formattedCurrentTime) / \(viewModel.formattedDuration)"
-    }
-
     private func bpmDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        if let bpm = viewModel.displayBPM {
-            return "\(bpm)"
+        if let bpm = viewModel.displayBPM, bpm > 0 {
+            return TempoPopover.number(Float(bpm) * viewModel.playbackRate) + " BPM"
         }
         return viewModel.isAnalyzingBPM ? "..." : "--"
     }
@@ -1338,43 +2005,13 @@ struct ContentView: View {
         return viewModel.isAnalyzingKey ? "..." : "--"
     }
 
-    private func camelotDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        if let keyResult = viewModel.keyAnalysisResult {
-            if keyResult.isResolved, let analyzedCamelot = keyResult.camelot {
-                return analyzedCamelot
-            }
-            return "--"
-        }
-        return viewModel.isAnalyzingKey ? "..." : "--"
-    }
-
     private func keyCamelotDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        if let keyResult = viewModel.keyAnalysisResult, !keyResult.isResolved {
-            return "UNCERTAIN"
+        if let key = viewModel.selectedKey {
+            let shift = viewModel.pitchSemitones == 0 ? "" : " " + TransposeControl.label(viewModel.pitchSemitones).replacingOccurrences(of: " st", with: "")
+            return "\(key.shortName) · \(key.code)" + shift
         }
-        return "\(keyDisplayText(viewModel: viewModel)) (\(camelotDisplayText(viewModel: viewModel)))"
-    }
-
-    private func lufsDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        guard let lufs = viewModel.realtimeLUFS else { return "--" }
-        return String(format: "%.1f", lufs)
-    }
-
-    private func volumeDisplayText(viewModel: AudioPlayerViewModel) -> String {
-        guard let ampDB = viewModel.realtimeAmplitudeDB, ampDB.isFinite else { return "--" }
-        return String(format: "%.1f", ampDB)
-    }
-
-    private func normalizedLUFSLevel(viewModel: AudioPlayerViewModel) -> Double? {
-        guard let lufs = viewModel.realtimeLUFS else { return nil }
-        let clamped = min(max(Double(lufs), -36), 0)
-        return (clamped + 36) / 36
-    }
-
-    private func normalizedVolumeLevel(viewModel: AudioPlayerViewModel) -> Double? {
-        guard let ampDB = viewModel.realtimeAmplitudeDB, ampDB.isFinite else { return nil }
-        let clamped = min(max(Double(ampDB), -48), 0)
-        return (clamped + 48) / 48
+        if let result = viewModel.keyAnalysisResult, !result.isResolved { return "UNCERTAIN" }
+        return keyDisplayText(viewModel: viewModel)
     }
 
     private func qualityDisplayText(viewModel: AudioPlayerViewModel) -> String {
@@ -1398,37 +2035,88 @@ struct ContentView: View {
     }
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
-        // Don't intercept events destined for panels (like file dialogs)
-        if event.window is NSPanel {
-            return false
-        }
-
+        guard !tabStore.showingDJBrowser, tabStore.selectedID == tab.id else { return false }
+        #if MOCA_LIVE_DEV
+        if reviewAnchor != nil { return false }
+        #endif
+        // Numeric tempo entry must never trigger mute, delete-cue or seek shortcuts.
+        if event.window?.firstResponder is NSTextView { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let camelotOpen = openDrawers.contains(.camelot)
-        if flags.isEmpty, event.keyCode == 40 { // 'k'
-            toggleDrawer(.camelot)
+        if adjustment != nil, event.keyCode == 53 {
+            adjustment = nil
             return true
         }
-        if camelotOpen, flags.subtracting([.numericPad, .function]) == [.option] { // arrows carry numericPad/function
+        if adjustment == .key, flags.isEmpty, [27, 24, 29].contains(Int(event.keyCode)) {
             switch event.keyCode {
-            case 123: rotateCamelotSelection(by: -1); return true
-            case 124: rotateCamelotSelection(by: 1); return true
-            case 126: setCamelotRing(major: true); return true
-            case 125: setCamelotRing(major: false); return true
-            default: break
+            case 27: viewModel.transpose(by: -1)
+            case 24: viewModel.transpose(by: 1)
+            default: viewModel.resetKey()
+            }
+            return true
+        }
+        if event.window is NSPanel { return false }
+        if viewModel.duration > 0, flags.isEmpty, event.keyCode == 40 || event.keyCode == 17 {
+            toggleAdjustment(event.keyCode == 40 ? .key : .tempo)
+            return true
+        }
+        let stemsOpen = openDrawers.contains(.stems)
+        if stemsOpen, flags.isEmpty, adjustment == nil {
+            let targets = selectedStems.intersection(viewModel.visibleStemLanes.map(\.kind))
+            if viewModel.stemsState == .ready, !targets.isEmpty,
+               timelineSource == viewModel.loadedURL, tabStore.selectedID == tab.id,
+               event.keyCode == 1 || event.keyCode == 46 {
+                if !event.isARepeat {
+                    viewModel.stemLanes = StemSelection.toggled(
+                        viewModel.stemLanes, selected: targets,
+                        property: event.keyCode == 1 ? \.isSoloed : \.isMuted)
+                }
+                return true
+            }
+            let parts: [UInt16: StemKind] = [35: .vocals, 11: .bass, 2: .drums]
+            if let kind = parts[event.keyCode], displayedMidi.set?.manifest.parts[kind.rawValue] != nil,
+               viewModel.visibleStemLanes.contains(where: { $0.kind == kind }) {
+                toggleMidiViewer(midiViewer == kind ? nil : kind)
+                return true
+            }
+            if event.keyCode == 15, baseline != nil, revision != nil {
+                chooseGuide(revisedLab ? 24 : 25)
+                return true
+            }
+            if event.keyCode == 9, let kind = midiViewer, preferLab, let set = labSet, displayedMidi.set == set,
+               viewModel.auditioningProposal == nil {
+                viewModel.auditionPart(kind, set: set, midi: viewModel.audition != .midi(kind))
+                return true
+            }
+            if event.keyCode == 37, viewModel.stemsState == .ready,
+               selection != nil || viewModel.studioLoop != nil || playheadSection != nil || planner(8) != nil {
+                toggleLoop()
+                return true
             }
         }
-        if !camelotOpen, event.keyCode == 53, viewModel.selectedCueID != nil { // esc deselects a cue
+        if flags.isEmpty, event.keyCode == 46, viewModel.stemsState != .unavailable { // 'm'
+            toggleDrawer(.stems)
+            return true
+        }
+        if FeatureFlags.freqAnalyzer, flags.isEmpty, event.keyCode == 0 { // 'a': mix analyzer
+            toggleStemsAnalyzer(.mix, adding: false)
+            return true
+        }
+        if inspectorOpen, event.keyCode == 53 {
+            closeInspector()
+            return true
+        }
+        // 1–6 mute the lanes while the mixer is open (top row digits; nothing else uses them).
+        if stemsOpen, flags.isEmpty, viewModel.stemsState == .ready,
+           let lane = [18, 19, 20, 21, 23, 22].firstIndex(of: Int(event.keyCode)), lane < viewModel.visibleStemLanes.count {
+            viewModel.toggleStemMute(viewModel.visibleStemLanes[lane].kind)
+            return true
+        }
+        if event.keyCode == 53, viewModel.selectedCueID != nil {
             viewModel.selectedCueID = nil
             return true
         }
-        if camelotOpen, event.keyCode == 53 { // esc
-            let trackKey = TrackCamelot(viewModel.keyAnalysisResult).primary
-            if let trackKey, camelotSelection != trackKey {
-                withAnimation(MocaMotion.state) { camelotSelection = trackKey }
-            } else {
-                toggleDrawer(.camelot)
-            }
+        if stemsOpen, event.keyCode == 53 { // esc closes the mixer (after a selected cue)
+            toggleDrawer(.stems)
             return true
         }
 
@@ -1453,7 +2141,8 @@ struct ContentView: View {
 
         switch event.keyCode {
         case 49: // space
-            viewModel.togglePlay()
+            guard PlaybackSpaceShortcut.accepts(event, in: windowRef) else { return false }
+            if !event.isARepeat { viewModel.togglePlay() }
             return true
         case 123: // left arrow
             viewModel.seek(to: viewModel.currentTime - seekStep)

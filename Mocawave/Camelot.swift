@@ -1,7 +1,7 @@
 import Foundation
 
 /// A position on the Camelot wheel: 1–12 plus ring (A = minor, inner; B = major, outer).
-struct CamelotKey: Hashable, Sendable {
+nonisolated struct CamelotKey: Hashable, Sendable {
     let number: Int
     let isMajor: Bool
 
@@ -29,11 +29,29 @@ struct CamelotKey: Hashable, Sendable {
         }
     }
 
+    /// Parses a key as files carry it: "8A", or notes such as "Am", "Db", "F# minor" and "B♭ maj".
+    init?(tag: String) {
+        let text = tag.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "♯", with: "#").replacingOccurrences(of: "♭", with: "b")
+        if let key = CamelotKey(text) { self = key; return }
+        guard let letter = text.first, let natural = ["C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11][letter.uppercased()] else { return nil }
+        var rest = text.dropFirst(), pitch = natural
+        if rest.first == "#" { pitch += 1; rest = rest.dropFirst() } else if rest.first == "b" { pitch += 11; rest = rest.dropFirst() }
+        // A lone "M" is major and a lone "m" minor, so case matters only there.
+        let mode = rest.trimmingCharacters(in: .whitespaces)
+        let major = ["", "M"].contains(mode) || ["maj", "major"].contains(mode.lowercased())
+        guard major || mode == "m" || ["min", "minor"].contains(mode.lowercased()) else { return nil }
+        self.init(Self.camelotByPitchClass[pitch % 12][major ? 1 : 0])
+    }
+
     var code: String { "\(number)\(isMajor ? "B" : "A")" }
+
+    var pitchIndex: Int {
+        Self.camelotByPitchClass.firstIndex { $0[isMajor ? 1 : 0] == code } ?? 0
+    }
 
     /// "A minor", "C major".
     var musicalName: String {
-        let pitch = Self.camelotByPitchClass.firstIndex { $0[isMajor ? 1 : 0] == code } ?? 0
+        let pitch = pitchIndex
         return "\(Self.pitchClasses[pitch]) \(isMajor ? "major" : "minor")"
     }
 
@@ -44,6 +62,8 @@ struct CamelotKey: Hashable, Sendable {
     }
 
     func shifted(by steps: Int) -> CamelotKey { CamelotKey(number: number + steps, isMajor: isMajor) }
+    /// The key `semitones` up (or down): one semitone is 7 steps round the wheel, same ring (Em 9A → Fm 4A).
+    func transposed(semitones: Int) -> CamelotKey { shifted(by: 7 * semitones) }
     var otherRing: CamelotKey { CamelotKey(number: number, isMajor: !isMajor) }
 
     static let all: [CamelotKey] = (1...12).flatMap { [CamelotKey(number: $0, isMajor: false), CamelotKey(number: $0, isMajor: true)] }
@@ -56,8 +76,25 @@ struct CamelotKey: Hashable, Sendable {
     ]
 }
 
+/// How keys are written on screen. They are always stored and compared in Camelot.
+nonisolated enum KeyNotation: String, CaseIterable, Sendable {
+    case camelot, notes
+    static let key = "KeyNotation"
+    static var current: KeyNotation { UserDefaults.standard.string(forKey: key).flatMap(KeyNotation.init) ?? .camelot }
+
+    /// "8A" or "Am", whichever the artist reads.
+    func text(_ key: CamelotKey) -> String { self == .notes ? key.shortName : key.code }
+    /// What cannot be read as a key is shown as it came.
+    func text(_ key: String) -> String { CamelotKey(tag: key).map(text) ?? key }
+}
+
+nonisolated extension CamelotKey {
+    /// This key as the artist chose to read it.
+    var shown: String { KeyNotation.current.text(self) }
+}
+
 /// How a target key mixes from a source key, strongest first.
-enum CamelotRelation: Int, CaseIterable, Comparable, Sendable {
+nonisolated enum CamelotRelation: Int, CaseIterable, Comparable, Sendable {
     case same
     case adjacent      // ±1 on the same ring
     case relative      // same number, other ring (8A ↔ 8B)

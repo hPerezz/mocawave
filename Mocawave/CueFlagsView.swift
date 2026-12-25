@@ -209,12 +209,12 @@ struct CueTagView: View {
             .foregroundColor(hollow ? cue.kind.color : Color.black.opacity(0.85))
             .frame(width: CueFlagsOverlay.tagSize, height: CueFlagsOverlay.tagSize)
             .background(
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(hollow ? Color.black.opacity(0.55) : cue.kind.color)
+                Rectangle()
+                    .fill(hollow ? Color.paper.opacity(0.55) : cue.kind.color)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 3)
-                    .strokeBorder(hollow ? cue.kind.color : Color.white.opacity(isSelected ? 0.95 : 0),
+                Rectangle()
+                    .strokeBorder(hollow ? cue.kind.color : Color.ink.opacity(isSelected ? 0.95 : 0),
                                   style: StrokeStyle(lineWidth: isSelected ? 1.5 : 1, dash: hollow ? [2, 1.5] : []))
             )
             .scaleEffect(isHovered ? 1.15 : 1)
@@ -234,6 +234,9 @@ struct CueInfoLabel: View {
         HStack(spacing: 4) {
             Text(cue.kind.title.uppercased())
                 .foregroundColor(cue.kind.color)
+            if let label = cue.label, !label.isEmpty {
+                Text("· \(label)")
+            }
             if let grid {
                 Text("· bar \(grid.displayBar(at: time))")
             }
@@ -243,10 +246,10 @@ struct CueInfoLabel: View {
             }
         }
         .font(.system(size: 9, weight: .bold, design: .monospaced))
-        .foregroundColor(.white.opacity(0.9))
+        .foregroundColor(.ink.opacity(0.9))
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.78)))
-        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.1), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 5).fill(Color.paper.opacity(0.78)))
+        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.ink.opacity(0.1), lineWidth: 1))
     }
 }

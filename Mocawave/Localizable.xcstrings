@@ -1,0 +1,5176 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ enters at %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ entra em %@"
+          }
+        }
+      }
+    },
+    "%@ lands %@ early": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cai %@ adiantada"
+          }
+        }
+      }
+    },
+    "%@ lands %@ late": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cai %@ atrasada"
+          }
+        }
+      }
+    },
+    "%@ lands at": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cai em"
+          }
+        }
+      }
+    },
+    "%@ lands at %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ cai em %@"
+          }
+        }
+      }
+    },
+    "%@ leaves at %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sai em %@"
+          }
+        }
+      }
+    },
+    "%@, not %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, não %@"
+          }
+        }
+      }
+    },
+    "%@: %lld of %lld tracks can be played now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$lld de %3$lld faixas podem tocar agora"
+          }
+        }
+      }
+    },
+    "%lld cues · %lld omitted cues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cues · %2$lld de fora"
+          }
+        }
+      }
+    },
+    "%lld in": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld entraram"
+          }
+        }
+      }
+    },
+    "%lld moved": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld mudaram de lugar"
+          }
+        }
+      }
+    },
+    "%lld of %lld analyzed · %lld open · %lld cached": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld analisadas · %3$lld abertas · %4$lld guardadas"
+          }
+        }
+      }
+    },
+    "%lld of %lld min": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de %lld min"
+          }
+        }
+      }
+    },
+    "%lld of 5": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de 5"
+          }
+        }
+      }
+    },
+    "%lld out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld saíram"
+          }
+        }
+      }
+    },
+    "%lld playlist entries · %lld unique tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld entradas na playlist · %2$lld faixas diferentes"
+          }
+        }
+      }
+    },
+    "%lld tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld faixas"
+          }
+        }
+      }
+    },
+    "%lld tracks could not be read": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld faixas não puderam ser lidas"
+          }
+        }
+      }
+    },
+    "%lld tracks could not be read. Check that the files are still there.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld faixas não puderam ser lidas. Veja se os arquivos ainda estão lá."
+          }
+        }
+      }
+    },
+    "%lld tracks without exportable cues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld faixas sem cues para exportar"
+          }
+        }
+      }
+    },
+    "%lld waiting · not in the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld esperando · fora do set"
+          }
+        }
+      }
+    },
+    "1 track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 faixa"
+          }
+        }
+      }
+    },
+    "A new set with these tracks, in this order. The playlist in rekordbox stays as it is.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um set novo com estas faixas, nesta ordem. A playlist do rekordbox fica como está."
+          }
+        }
+      }
+    },
+    "API Key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chave da API"
+          }
+        }
+      }
+    },
+    "About": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sobre"
+          }
+        }
+      }
+    },
+    "About %lld of 10. Still being measured.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca de %lld de 10. Ainda medindo."
+          }
+        }
+      }
+    },
+    "About Mocawave": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sobre o Mocawave"
+          }
+        }
+      }
+    },
+    "Above this, Astra waits for your click in the sidebar and shows the price first.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acima disso, o Astra espera o seu clique na barra lateral e mostra o preço antes."
+          }
+        }
+      }
+    },
+    "Accounts": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contas"
+          }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar"
+          }
+        }
+      }
+    },
+    "Add %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir %@"
+          }
+        }
+      }
+    },
+    "Add %@ to the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir %@ no set"
+          }
+        }
+      }
+    },
+    "Add Anyway": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar mesmo assim"
+          }
+        }
+      }
+    },
+    "Add Files or Folders…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir músicas ou pastas…"
+          }
+        }
+      }
+    },
+    "Add Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar pasta…"
+          }
+        }
+      }
+    },
+    "Add Here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar aqui"
+          }
+        }
+      }
+    },
+    "Add Moment After": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir momento depois"
+          }
+        }
+      }
+    },
+    "Add Track After…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar faixa depois…"
+          }
+        }
+      }
+    },
+    "Add Track Before…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar faixa antes…"
+          }
+        }
+      }
+    },
+    "Add a surprise": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma surpresa"
+          }
+        }
+      }
+    },
+    "Add after %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar depois de %@"
+          }
+        }
+      }
+    },
+    "Add audio files, folders or playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir músicas, pastas ou playlists"
+          }
+        }
+      }
+    },
+    "Add before %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar antes de %@"
+          }
+        }
+      }
+    },
+    "Add from Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir da biblioteca"
+          }
+        }
+      }
+    },
+    "Add to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir em"
+          }
+        }
+      }
+    },
+    "Add to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar em %@"
+          }
+        }
+      }
+    },
+    "Add to Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir no set"
+          }
+        }
+      }
+    },
+    "Add to This Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar neste set"
+          }
+        }
+      }
+    },
+    "Add to set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir no set"
+          }
+        }
+      }
+    },
+    "Add to the set where it fits best": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar ao set onde encaixa melhor"
+          }
+        }
+      }
+    },
+    "Added %@ to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluiu %@ em %@"
+          }
+        }
+      }
+    },
+    "Added to %@, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrou em %@, %@"
+          }
+        }
+      }
+    },
+    "Advanced › Database › rekordbox xml: set Imported Library to this file.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advanced › Database › rekordbox xml: escolha este arquivo em Imported Library."
+          }
+        }
+      }
+    },
+    "All tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as faixas"
+          }
+        }
+      }
+    },
+    "Always ask": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre perguntar"
+          }
+        }
+      }
+    },
+    "Analysis": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Análise"
+          }
+        }
+      }
+    },
+    "Analysis queue": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fila de análise"
+          }
+        }
+      }
+    },
+    "Analyze": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisar"
+          }
+        }
+      }
+    },
+    "Analyze DJ profile locally": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisar o perfil de DJ neste Mac"
+          }
+        }
+      }
+    },
+    "Analyzing DJ profile locally…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisando o perfil de DJ neste Mac…"
+          }
+        }
+      }
+    },
+    "And %lld more": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E mais %lld"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparência"
+          }
+        }
+      }
+    },
+    "Arrange by Energy, Tempo and Key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizar por energia, BPM e tom"
+          }
+        }
+      }
+    },
+    "Arranging…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizando…"
+          }
+        }
+      }
+    },
+    "Artist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artista"
+          }
+        }
+      }
+    },
+    "Artist / Sound": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artista / Som"
+          }
+        }
+      }
+    },
+    "Ask Moca": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falar com a Moca"
+          }
+        }
+      }
+    },
+    "Ask Moca for a change": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedir uma mudança para a Moca"
+          }
+        }
+      }
+    },
+    "Ask for a change": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peça uma mudança"
+          }
+        }
+      }
+    },
+    "Ask for a change, or ask about the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peça uma mudança ou pergunte sobre o set"
+          }
+        }
+      }
+    },
+    "Astra could not listen right now. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra não conseguiu ouvir agora. Tente de novo."
+          }
+        }
+      }
+    },
+    "Astra needs an OpenAI key. Until then, this Mac measures and Claude describes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra precisa de uma chave da OpenAI. Até lá, este Mac mede e o Claude descreve."
+          }
+        }
+      }
+    },
+    "Astra needs ffmpeg to receive your tracks. In Terminal: brew install ffmpeg": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra precisa do ffmpeg para receber as faixas. No Terminal: brew install ffmpeg"
+          }
+        }
+      }
+    },
+    "Astra needs ffmpeg to receive your tracks. Install it with: brew install ffmpeg": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra precisa do ffmpeg para receber as faixas. Instale com: brew install ffmpeg"
+          }
+        }
+      }
+    },
+    "BPM, key, energy, sections, file quality, sets by hand and the export to rekordbox work on their own.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BPM, tom, energia, seções, qualidade do arquivo, sets à mão e a exportação para o rekordbox funcionam sozinhos."
+          }
+        }
+      }
+    },
+    "Back to player": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar ao player"
+          }
+        }
+      }
+    },
+    "Back to your library and sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar para a biblioteca e os sets"
+          }
+        }
+      }
+    },
+    "Bench": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banco"
+          }
+        }
+      }
+    },
+    "Best %lld of %lld. Scroll for more.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As %lld melhores de %lld. Role para ver mais."
+          }
+        }
+      }
+    },
+    "Best matches first": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As que mais combinam primeiro"
+          }
+        }
+      }
+    },
+    "Best place: %@, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melhor lugar: %@, %@"
+          }
+        }
+      }
+    },
+    "Bring in your music and your taste, so Moca can suggest tracks you do not have yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traga as suas músicas e o seu gosto, para a Moca sugerir faixas que você ainda não tem."
+          }
+        }
+      }
+    },
+    "Build a night: moments, order and timing.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monte uma noite: momentos, ordem e horários."
+          }
+        }
+      }
+    },
+    "Build by Hand": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Montar à mão"
+          }
+        }
+      }
+    },
+    "Building the night": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Montando a noite"
+          }
+        }
+      }
+    },
+    "Built %lld tracks in %lld moments": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Montou %lld faixas em %lld momentos"
+          }
+        }
+      }
+    },
+    "By sound": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por som"
+          }
+        }
+      }
+    },
+    "Calmer opening": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começo mais calmo"
+          }
+        }
+      }
+    },
+    "Camelot (8A)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camelot (8A)"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar"
+          }
+        }
+      }
+    },
+    "Changed the moment %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudou o momento %@"
+          }
+        }
+      }
+    },
+    "Changing the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudando o set"
+          }
+        }
+      }
+    },
+    "Checking saved analysis…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurando análises guardadas…"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferindo…"
+          }
+        }
+      }
+    },
+    "Choose which cues go": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher quais cues vão"
+          }
+        }
+      }
+    },
+    "Choosing folders": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolhendo pastas"
+          }
+        }
+      }
+    },
+    "Clashes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Briga"
+          }
+        }
+      }
+    },
+    "Claude Code is not installed on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Claude Code não está instalado neste Mac."
+          }
+        }
+      }
+    },
+    "Claude Code is signed out on this Mac. Open Terminal, run claude, type /login, and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Claude Code está desconectado neste Mac. Abra o Terminal, rode claude, digite /login e tente de novo."
+          }
+        }
+      }
+    },
+    "Claude could not answer this one. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Claude não conseguiu responder. Tente de novo."
+          }
+        }
+      }
+    },
+    "Claude stopped before finishing. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Claude parou antes de terminar. Tente de novo."
+          }
+        }
+      }
+    },
+    "Click or drag to move through the night · Double-click to play from there": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique ou arraste para andar pela noite · Clique duas vezes para tocar dali"
+          }
+        }
+      }
+    },
+    "Click to jump": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para pular"
+          }
+        }
+      }
+    },
+    "Click to rename": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para renomear"
+          }
+        }
+      }
+    },
+    "Click to rename this set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para renomear o set"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
+    "Close Mocawave and open it again to change the language.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche e abra o Mocawave para trocar o idioma."
+          }
+        }
+      }
+    },
+    "Close Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar aba"
+          }
+        }
+      }
+    },
+    "Close settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar ajustes"
+          }
+        }
+      }
+    },
+    "Close spectrum": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar espectro"
+          }
+        }
+      }
+    },
+    "Close tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar aba"
+          }
+        }
+      }
+    },
+    "Close tab (⌘W)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar aba (⌘W)"
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recolhido"
+          }
+        }
+      }
+    },
+    "Collection": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coleção"
+          }
+        }
+      }
+    },
+    "Coming soon": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em breve"
+          }
+        }
+      }
+    },
+    "Compared %lld tracks against %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparou %lld faixas com %@"
+          }
+        }
+      }
+    },
+    "Comparing tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparando faixas"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar"
+          }
+        }
+      }
+    },
+    "Copy Path": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar caminho"
+          }
+        }
+      }
+    },
+    "Copy file path": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar caminho"
+          }
+        }
+      }
+    },
+    "Could not prepare the XML preview.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para preparar a prévia do XML."
+          }
+        }
+      }
+    },
+    "Could not read playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para ler a playlist"
+          }
+        }
+      }
+    },
+    "Could not save the XML. Please try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para salvar o XML. Tente de novo."
+          }
+        }
+      }
+    },
+    "Could not scan folder. Rescan to retry.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para ler a pasta. Leia de novo."
+          }
+        }
+      }
+    },
+    "Create one at platform.openai.com/api-keys. It is kept in a file on this Mac that only your user can read, and used only with OpenAI.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie uma em platform.openai.com/api-keys. Ela fica num arquivo deste Mac que só o seu usuário lê, e só é usada com a OpenAI."
+          }
+        }
+      }
+    },
+    "Cue Points": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cues"
+          }
+        }
+      }
+    },
+    "Cue points in the export": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cues na exportação"
+          }
+        }
+      }
+    },
+    "Dark": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escura"
+          }
+        }
+      }
+    },
+    "Dark mode": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuro"
+          }
+        }
+      }
+    },
+    "Darker mood": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clima mais dark"
+          }
+        }
+      }
+    },
+    "Delete Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar set"
+          }
+        }
+      }
+    },
+    "Delete “%@”?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar “%@”?"
+          }
+        }
+      }
+    },
+    "Delete…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar…"
+          }
+        }
+      }
+    },
+    "Describe a night and let Moca build it, or start by hand": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descreva a noite e deixe a Moca montar, ou comece à mão"
+          }
+        }
+      }
+    },
+    "Describe the night": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descreva a noite"
+          }
+        }
+      }
+    },
+    "Disk %@ is not connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O disco %@ não está conectado"
+          }
+        }
+      }
+    },
+    "Disk not connected (%@): %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco desconectado (%1$@): %2$lld"
+          }
+        }
+      }
+    },
+    "Dismiss": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispensar"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
+        }
+      }
+    },
+    "Double-click a track to play": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique duas vezes numa faixa para tocar"
+          }
+        }
+      }
+    },
+    "Drag to reorder playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste para mudar a ordem"
+          }
+        }
+      }
+    },
+    "Drag tracks here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste faixas para cá"
+          }
+        }
+      }
+    },
+    "Drag tracks up from the bench, or let Moca compose a first version.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste faixas do banco para cima, ou deixe a Moca montar a primeira versão."
+          }
+        }
+      }
+    },
+    "Drop an audio or click to open": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solte um áudio ou clique para abrir"
+          }
+        }
+      }
+    },
+    "Drop or add music": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solte ou inclua músicas"
+          }
+        }
+      }
+    },
+    "Drop the folder containing your audio files to load tracks.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solte aqui a pasta com as suas músicas."
+          }
+        }
+      }
+    },
+    "Drop tracks, folders or playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solte faixas, pastas ou playlists"
+          }
+        }
+      }
+    },
+    "Duplicate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duplicar"
+          }
+        }
+      }
+    },
+    "Edit before Sending": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar antes de enviar"
+          }
+        }
+      }
+    },
+    "Edit before sending": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar antes de enviar"
+          }
+        }
+      }
+    },
+    "Empty playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlist vazia"
+          }
+        }
+      }
+    },
+    "Energy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energia"
+          }
+        }
+      }
+    },
+    "Energy %lld of 10": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energia %lld de 10"
+          }
+        }
+      }
+    },
+    "Energy %lld of 10, as in Analyze": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energia %lld de 10, como em Analyze"
+          }
+        }
+      }
+    },
+    "Every time": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toda vez"
+          }
+        }
+      }
+    },
+    "Expanded": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aberto"
+          }
+        }
+      }
+    },
+    "Export": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar"
+          }
+        }
+      }
+    },
+    "Export to rekordbox": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar para o rekordbox"
+          }
+        }
+      }
+    },
+    "File": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo"
+          }
+        }
+      }
+    },
+    "File not found": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo não encontrado"
+          }
+        }
+      }
+    },
+    "Fills %@ with comfortable mixes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preenche %@ com mixagens tranquilas"
+          }
+        }
+      }
+    },
+    "Find and buy the tracks a set is missing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achar e comprar as faixas que faltam num set"
+          }
+        }
+      }
+    },
+    "Find tracks to add": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar faixas para incluir"
+          }
+        }
+      }
+    },
+    "Finding the best matches…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurando as que mais combinam…"
+          }
+        }
+      }
+    },
+    "Finding the drop": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurando o drop"
+          }
+        }
+      }
+    },
+    "Fit track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixa inteira"
+          }
+        }
+      }
+    },
+    "Fits": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combina"
+          }
+        }
+      }
+    },
+    "Fix the timing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acertar os tempos"
+          }
+        }
+      }
+    },
+    "Fold All Moments": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recolher todos os momentos"
+          }
+        }
+      }
+    },
+    "Fold this moment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recolher este momento"
+          }
+        }
+      }
+    },
+    "Folder not added yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasta ainda não adicionada"
+          }
+        }
+      }
+    },
+    "Folders & playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastas e playlists"
+          }
+        }
+      }
+    },
+    "GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI. About %@ on your key.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O GPT-6.3 Astra ouve cada faixa do começo ao fim. O áudio vai para a OpenAI. Cerca de %@ na sua chave."
+          }
+        }
+      }
+    },
+    "General": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geral"
+          }
+        }
+      }
+    },
+    "Genre": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gênero"
+          }
+        }
+      }
+    },
+    "Goes to %@, where it fits best.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai para %@, onde encaixa melhor."
+          }
+        }
+      }
+    },
+    "Goes to that point of the set and shows the track between its neighbours. Nothing changes yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai até esse ponto do set e mostra a faixa entre as vizinhas. Nada muda ainda."
+          }
+        }
+      }
+    },
+    "Groove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groove"
+          }
+        }
+      }
+    },
+    "Hard to blend with the track before: plan a break, an effect or a cut": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Difícil de misturar com a anterior: planeje um break, um efeito ou um corte"
+          }
+        }
+      }
+    },
+    "Heard by GPT-6.3 Astra": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvida pelo GPT-6.3 Astra"
+          }
+        }
+      }
+    },
+    "Hears each track from start to end. The audio goes to OpenAI, about US$ 0.08 a track on your key.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouve cada faixa do começo ao fim. O áudio vai para a OpenAI, cerca de US$ 0,08 por faixa na sua chave."
+          }
+        }
+      }
+    },
+    "Help": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajuda"
+          }
+        }
+      }
+    },
+    "Hide Place": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esconder lugar"
+          }
+        }
+      }
+    },
+    "Hide sidebar": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esconder barra lateral"
+          }
+        }
+      }
+    },
+    "Hover for track details · Click to select": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passe o mouse para ver a faixa · Clique para escolher"
+          }
+        }
+      }
+    },
+    "How dark and heavy it feels": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quão escura e pesada ela soa"
+          }
+        }
+      }
+    },
+    "How many new tracks are heard without asking": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quantas faixas novas são ouvidas sem perguntar"
+          }
+        }
+      }
+    },
+    "How much drums, bass and percussion carry the track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quanto bateria, baixo e percussão conduzem a faixa"
+          }
+        }
+      }
+    },
+    "How much of the track has singing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quanto da faixa tem voz"
+          }
+        }
+      }
+    },
+    "I have %lld of your tracks at hand%@. Pick the styles you feel, then tell me about the night.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tenho %lld faixas suas em mãos%@. Escolha os estilos que você sente e me conte da noite."
+          }
+        }
+      }
+    },
+    "I have no music to play with yet. Close this and drop a folder on the left first.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não tenho músicas. Feche aqui e solte uma pasta na esquerda primeiro."
+          }
+        }
+      }
+    },
+    "Impact at the Playhead (%@)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impacto onde está tocando (%@)"
+          }
+        }
+      }
+    },
+    "Imported Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported Library"
+          }
+        }
+      }
+    },
+    "Importing…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importando…"
+          }
+        }
+      }
+    },
+    "In folders Mocawave cannot open yet: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em pastas que o Mocawave ainda não pode abrir: %lld"
+          }
+        }
+      }
+    },
+    "In the rekordbox sidebar open rekordbox xml, refresh it, and click your set under Playlists › Mocawave.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na lateral do rekordbox abra rekordbox xml, atualize e clique no seu set em Playlists › Mocawave."
+          }
+        }
+      }
+    },
+    "In your library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na sua biblioteca"
+          }
+        }
+      }
+    },
+    "Install it from claude.com/claude-code and sign in": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instale em claude.com/claude-code e entre na conta"
+          }
+        }
+      }
+    },
+    "Installed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalado"
+          }
+        }
+      }
+    },
+    "Key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tom"
+          }
+        }
+      }
+    },
+    "Key Notation": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notação do tom"
+          }
+        }
+      }
+    },
+    "Key notation": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notação do tom"
+          }
+        }
+      }
+    },
+    "Labels engine not installed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motor de rótulos não instalado"
+          }
+        }
+      }
+    },
+    "Language": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        }
+      }
+    },
+    "Last Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última aba"
+          }
+        }
+      }
+    },
+    "Later tracks within 4% BPM, with matching, adjacent or relative keys. Local audio energy breaks ties.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximas faixas a até 4% de BPM, com tom igual, vizinho ou relativo. A energia do áudio desempata."
+          }
+        }
+      }
+    },
+    "Left out of the set, files out of reach: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora do set, sem acesso ao arquivo: %lld"
+          }
+        }
+      }
+    },
+    "Length, key moments, songs you must hear, how it should end": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração, momentos importantes, músicas obrigatórias, como termina"
+          }
+        }
+      }
+    },
+    "Length, start time, files and undo": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração, horário, músicas e desfazer"
+          }
+        }
+      }
+    },
+    "Length: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração: %@"
+          }
+        }
+      }
+    },
+    "Less repetition": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menos repetitivo"
+          }
+        }
+      }
+    },
+    "Let Moca review the tags and suggest folders. It reads titles, tags, BPM and folder names. Your files stay as they are.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixe a Moca rever as tags e sugerir pastas. Ela lê títulos, tags, BPM e nomes de pastas. Seus arquivos ficam como estão."
+          }
+        }
+      }
+    },
+    "Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biblioteca"
+          }
+        }
+      }
+    },
+    "Light mode": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claro"
+          }
+        }
+      }
+    },
+    "Listen on Its Own": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir sozinho"
+          }
+        }
+      }
+    },
+    "Listen to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir %@"
+          }
+        }
+      }
+    },
+    "Listen to %lld with Astra": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir %lld com o Astra"
+          }
+        }
+      }
+    },
+    "Listen with Astra": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir com o Astra"
+          }
+        }
+      }
+    },
+    "Listening models": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de escuta"
+          }
+        }
+      }
+    },
+    "Listening to %lld more…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvindo mais %lld…"
+          }
+        }
+      }
+    },
+    "Listening to %lld tracks…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvindo %lld faixas…"
+          }
+        }
+      }
+    },
+    "Listening took too long. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir demorou demais. Tente de novo."
+          }
+        }
+      }
+    },
+    "Local audio profile when available, then file tags and folder hints": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perfil do áudio, quando existe; depois as tags do arquivo e o nome da pasta"
+          }
+        }
+      }
+    },
+    "Look for a better copy before playing it loud.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procure uma cópia melhor antes de tocar alto."
+          }
+        }
+      }
+    },
+    "Looked at the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olhou o set"
+          }
+        }
+      }
+    },
+    "Looking at the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olhando o set"
+          }
+        }
+      }
+    },
+    "Looking through your tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olhando as suas faixas"
+          }
+        }
+      }
+    },
+    "Looking through your tracks…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olhando as suas faixas…"
+          }
+        }
+      }
+    },
+    "Low quality file: %@.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo de baixa qualidade: %@."
+          }
+        }
+      }
+    },
+    "Low quality file: the sound stops at %@ kHz, as in a 128 kbps MP3, although the file says %@.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo de baixa qualidade: o som acaba em %@ kHz, como num MP3 de 128 kbps, embora o arquivo diga %@."
+          }
+        }
+      }
+    },
+    "Make Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar set"
+          }
+        }
+      }
+    },
+    "Make This the Anchor": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer desta a âncora"
+          }
+        }
+      }
+    },
+    "Make a Set in This Order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar set nesta ordem"
+          }
+        }
+      }
+    },
+    "Maybe": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talvez"
+          }
+        }
+      }
+    },
+    "Measured on this Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medida neste Mac"
+          }
+        }
+      }
+    },
+    "Measured on this Mac, written by Moca": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medida neste Mac, descrita pela Moca"
+          }
+        }
+      }
+    },
+    "Metadata queue": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fila de análise"
+          }
+        }
+      }
+    },
+    "Mix and sections": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixagem e seções"
+          }
+        }
+      }
+    },
+    "Mix spectrum": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espectro da mix"
+          }
+        }
+      }
+    },
+    "Mixes easily with the track before": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixa fácil com a faixa anterior"
+          }
+        }
+      }
+    },
+    "Moca always answers in the language you write in.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca sempre responde no idioma em que você escreve."
+          }
+        }
+      }
+    },
+    "Moca could not answer. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não conseguiu responder. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca could not listen. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não conseguiu ouvir. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca could not save this. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não conseguiu salvar. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca could not sort these. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não conseguiu organizar. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca does not know this model.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não conhece esse modelo."
+          }
+        }
+      }
+    },
+    "Moca hit a problem. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca teve um problema. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca is not running on this Mac. Run zsh scripts/mocawave-1.6.zsh in Terminal, keep it open and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não está rodando neste Mac. Rode zsh scripts/mocawave-1.6.zsh no Terminal, deixe aberto e tente de novo."
+          }
+        }
+      }
+    },
+    "Moca is not running, so these cannot be changed now. In Terminal, in the Mocawave folder:": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não está rodando, então não dá para mudar isto agora. No Terminal, na pasta do Mocawave:"
+          }
+        }
+      }
+    },
+    "Moca stopped before finishing. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca parou antes de terminar. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca took too long. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca demorou demais. Tente de novo."
+          }
+        }
+      }
+    },
+    "Moca uses Claude: it reads your message and the track list (title, artist, tags, BPM, key, energy, length), never the audio.%@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca usa o Claude: ele lê a sua mensagem e a lista de faixas (título, artista, tags, BPM, tom, energia, duração), nunca o áudio.%@"
+          }
+        }
+      }
+    },
+    "Mocawave could not read this version of rekordbox.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mocawave não conseguiu ler esta versão do rekordbox."
+          }
+        }
+      }
+    },
+    "Mocawave never changes your audio files. Tags, notes and sets are kept in its own folder.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mocawave nunca muda as suas músicas. Tags, notas e sets ficam na pasta dele."
+          }
+        }
+      }
+    },
+    "Model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo"
+          }
+        }
+      }
+    },
+    "Model that describes your tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo que descreve as suas faixas"
+          }
+        }
+      }
+    },
+    "Moment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momento"
+          }
+        }
+      }
+    },
+    "Moment options": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opções do momento"
+          }
+        }
+      }
+    },
+    "More groove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais groove"
+          }
+        }
+      }
+    },
+    "More vocals": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais vocais"
+          }
+        }
+      }
+    },
+    "Move Down": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover para baixo"
+          }
+        }
+      }
+    },
+    "Move Up": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover para cima"
+          }
+        }
+      }
+    },
+    "Move to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover para"
+          }
+        }
+      }
+    },
+    "Music from outside your library that fits each set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Músicas de fora da sua biblioteca que combinam com cada set"
+          }
+        }
+      }
+    },
+    "Music in this moment against the length you planned for it": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Música neste momento comparada à duração que você planejou"
+          }
+        }
+      }
+    },
+    "New Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo set"
+          }
+        }
+      }
+    },
+    "New Set with This Track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo set com esta faixa"
+          }
+        }
+      }
+    },
+    "New Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova aba"
+          }
+        }
+      }
+    },
+    "New Year’s Eve, 2 hours": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réveillon, 2 horas"
+          }
+        }
+      }
+    },
+    "New answer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova resposta"
+          }
+        }
+      }
+    },
+    "New conversation": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova conversa"
+          }
+        }
+      }
+    },
+    "New set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo set"
+          }
+        }
+      }
+    },
+    "New tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova aba"
+          }
+        }
+      }
+    },
+    "New tab (⌘T)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova aba (⌘T)"
+          }
+        }
+      }
+    },
+    "Next Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próxima aba"
+          }
+        }
+      }
+    },
+    "Next marker": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximo marcador"
+          }
+        }
+      }
+    },
+    "Next track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próxima faixa"
+          }
+        }
+      }
+    },
+    "No Fit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem lugar"
+          }
+        }
+      }
+    },
+    "No clock, count from zero": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem relógio, contar do zero"
+          }
+        }
+      }
+    },
+    "No easy place in this set. Click to see the closest one, in %@.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem lugar fácil neste set. Clique para ver o mais próximo, em %@."
+          }
+        }
+      }
+    },
+    "No easy place. This is the closest": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem lugar fácil. Este é o mais próximo"
+          }
+        }
+      }
+    },
+    "No matching analyzed tracks in this playlist. Analyze more tracks to find matches.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma faixa analisada combina nesta playlist. Analise mais faixas para achar."
+          }
+        }
+      }
+    },
+    "No other tracks yet. Add a folder to your library or to the bench.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há outras faixas. Inclua uma pasta na biblioteca ou no banco."
+          }
+        }
+      }
+    },
+    "No playlists with tracks in rekordbox.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma playlist com faixas no rekordbox."
+          }
+        }
+      }
+    },
+    "No track matches “%@”.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma faixa com “%@”."
+          }
+        }
+      }
+    },
+    "No tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma faixa"
+          }
+        }
+      }
+    },
+    "No tracks waiting for metadata.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma faixa na fila."
+          }
+        }
+      }
+    },
+    "None": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum"
+          }
+        }
+      }
+    },
+    "None, optional": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma, opcional"
+          }
+        }
+      }
+    },
+    "Not found on this Mac: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontradas neste Mac: %lld"
+          }
+        }
+      }
+    },
+    "Notes (Am)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notas (Am)"
+          }
+        }
+      }
+    },
+    "OK": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "OUT: %@ · IN: %@. Bars indicate available space in each track.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SAI: %1$@ · ENTRA: %2$@. As barras mostram o espaço livre em cada faixa."
+          }
+        }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desligada"
+          }
+        }
+      }
+    },
+    "On This Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neste Mac"
+          }
+        }
+      }
+    },
+    "Once, in rekordbox: turn on rekordbox xml in Preferences › View › Layout, and choose this file in Advanced › Database › rekordbox xml. Every export updates it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma vez só, no rekordbox: ligue rekordbox xml em Preferences › View › Layout e escolha este arquivo em Advanced › Database › rekordbox xml. Toda exportação atualiza o arquivo."
+          }
+        }
+      }
+    },
+    "Only for Astra: brew install ffmpeg": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só para o Astra: brew install ffmpeg"
+          }
+        }
+      }
+    },
+    "Only for the mix": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só da mixagem"
+          }
+        }
+      }
+    },
+    "Only the first time, in rekordbox Preferences": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só na primeira vez, nas preferências do rekordbox"
+          }
+        }
+      }
+    },
+    "Only the order, without cues.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só a ordem, sem nenhum cue."
+          }
+        }
+      }
+    },
+    "Only the set goes away. Your music files and exports stay where they are.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só o set é apagado. Suas músicas e o que você exportou ficam onde estão."
+          }
+        }
+      }
+    },
+    "Open All Moments": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir todos os momentos"
+          }
+        }
+      }
+    },
+    "Open audio": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir áudio"
+          }
+        }
+      }
+    },
+    "Open in Analyze": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir em Analyze"
+          }
+        }
+      }
+    },
+    "Open local analysis": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir a análise local"
+          }
+        }
+      }
+    },
+    "Open tabs use current analysis; closed tracks use saved local analysis. Energy is available only from open tabs.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abas abertas usam a análise atual; faixas fechadas usam a guardada. A energia só existe nas abas abertas."
+          }
+        }
+      }
+    },
+    "Open the whole conversation": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir a conversa inteira"
+          }
+        }
+      }
+    },
+    "Open tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas abertas"
+          }
+        }
+      }
+    },
+    "OpenAI API key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chave da API da OpenAI"
+          }
+        }
+      }
+    },
+    "OpenAI did not answer, so the key was not saved. Check the internet and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A OpenAI não respondeu, então a chave não foi salva. Confira a internet e tente de novo."
+          }
+        }
+      }
+    },
+    "OpenAI did not answer. Check the internet and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A OpenAI não respondeu. Confira a internet e tente de novo."
+          }
+        }
+      }
+    },
+    "OpenAI key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chave da OpenAI"
+          }
+        }
+      }
+    },
+    "OpenAI refused the key. Check it in Settings.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A OpenAI recusou a chave. Confira nos Ajustes."
+          }
+        }
+      }
+    },
+    "OpenAI refused this key. Copy it again and check that it is still active.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A OpenAI recusou esta chave. Copie de novo e veja se ela ainda está ativa."
+          }
+        }
+      }
+    },
+    "Opens the tags and the analysis": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre as tags e a análise"
+          }
+        }
+      }
+    },
+    "Open…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir…"
+          }
+        }
+      }
+    },
+    "Optional: zsh scripts/setup-ears.zsh": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcional: zsh scripts/setup-ears.zsh"
+          }
+        }
+      }
+    },
+    "Original order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordem original"
+          }
+        }
+      }
+    },
+    "Other Place or Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro lugar ou set"
+          }
+        }
+      }
+    },
+    "Other sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outros sets"
+          }
+        }
+      }
+    },
+    "Paste your key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cole a sua chave"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausar"
+          }
+        }
+      }
+    },
+    "Pause (Space)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausar (Espaço)"
+          }
+        }
+      }
+    },
+    "Peak time, 1 hour": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auge da pista, 1 hora"
+          }
+        }
+      }
+    },
+    "Plan": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planejar"
+          }
+        }
+      }
+    },
+    "Plan a Set with Moca…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planejar um set com a Moca…"
+          }
+        }
+      }
+    },
+    "Plan, back to your library and sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planejar, voltar para a biblioteca e os sets"
+          }
+        }
+      }
+    },
+    "Planned Length": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração planejada"
+          }
+        }
+      }
+    },
+    "Play": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocar"
+          }
+        }
+      }
+    },
+    "Play (Space)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocar (Espaço)"
+          }
+        }
+      }
+    },
+    "Player volume": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volume do player"
+          }
+        }
+      }
+    },
+    "Playing %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocando %@"
+          }
+        }
+      }
+    },
+    "Playing, %@ of %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocando, %@ de %@"
+          }
+        }
+      }
+    },
+    "Plays after": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca depois"
+          }
+        }
+      }
+    },
+    "Plays before": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca antes"
+          }
+        }
+      }
+    },
+    "Preparing audio · first open only": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando o áudio · só na primeira vez"
+          }
+        }
+      }
+    },
+    "Preparing preview…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando a prévia…"
+          }
+        }
+      }
+    },
+    "Preview Rekordbox XML": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver o XML do rekordbox"
+          }
+        }
+      }
+    },
+    "Preview a sequence by sound, tempo and key, starting from the selected track. Original order is preserved.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra uma sequência por som, BPM e tom, a partir da faixa selecionada. A ordem original fica guardada."
+          }
+        }
+      }
+    },
+    "Previous Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aba anterior"
+          }
+        }
+      }
+    },
+    "Previous marker": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcador anterior"
+          }
+        }
+      }
+    },
+    "Previous track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixa anterior"
+          }
+        }
+      }
+    },
+    "Puts the track there. You can undo it and drag it anywhere.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coloca a faixa ali. Dá para desfazer e arrastar para onde quiser."
+          }
+        }
+      }
+    },
+    "RGB waveform": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onda RGB"
+          }
+        }
+      }
+    },
+    "Read the playlists from rekordbox again. Your rekordbox library is never changed.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê de novo as playlists do rekordbox. A sua biblioteca do rekordbox nunca é alterada."
+          }
+        }
+      }
+    },
+    "Reading %lld tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo %lld faixas"
+          }
+        }
+      }
+    },
+    "Reading %lld tracks…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo %lld faixas…"
+          }
+        }
+      }
+    },
+    "Reading the tracks of this set…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo as faixas deste set…"
+          }
+        }
+      }
+    },
+    "Reading this track to find its best place…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo a faixa para achar o melhor lugar…"
+          }
+        }
+      }
+    },
+    "Reads what this Mac measured in the sound. The audio stays here. Lighter on your Claude plan.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê o que este Mac mediu no som. O áudio não sai daqui. Gasta menos do seu plano do Claude."
+          }
+        }
+      }
+    },
+    "Reads what this Mac measured in the sound. The audio stays here. The lightest, with simpler descriptions.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê o que este Mac mediu no som. O áudio não sai daqui. O mais leve, com descrições mais simples."
+          }
+        }
+      }
+    },
+    "Reads what this Mac measured in the sound. The audio stays here. Uses your Claude plan.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê o que este Mac mediu no som. O áudio não sai daqui. Usa o seu plano do Claude."
+          }
+        }
+      }
+    },
+    "Reanalyze DJ profile locally": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisar de novo o perfil de DJ"
+          }
+        }
+      }
+    },
+    "Rekordbox XML preview": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia do XML do rekordbox"
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover"
+          }
+        }
+      }
+    },
+    "Remove Anchor": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar a âncora"
+          }
+        }
+      }
+    },
+    "Remove Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover pasta"
+          }
+        }
+      }
+    },
+    "Remove Moment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover momento"
+          }
+        }
+      }
+    },
+    "Remove from Bench": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar do banco"
+          }
+        }
+      }
+    },
+    "Removed the moment %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removeu o momento %@"
+          }
+        }
+      }
+    },
+    "Replace": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar"
+          }
+        }
+      }
+    },
+    "Replace %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar %@"
+          }
+        }
+      }
+    },
+    "Replace with a track that fits here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar por uma faixa que combine aqui"
+          }
+        }
+      }
+    },
+    "Replace…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar…"
+          }
+        }
+      }
+    },
+    "Rescan Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler pasta de novo"
+          }
+        }
+      }
+    },
+    "Retry": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de novo"
+          }
+        }
+      }
+    },
+    "Retry Save XML": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar salvar de novo"
+          }
+        }
+      }
+    },
+    "Reviewed by Moca": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisto pela Moca"
+          }
+        }
+      }
+    },
+    "Right-click the set and choose Import Playlist.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique com o botão direito no set e escolha Import Playlist."
+          }
+        }
+      }
+    },
+    "Running": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rodando"
+          }
+        }
+      }
+    },
+    "Same as the Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igual ao Mac"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar"
+          }
+        }
+      }
+    },
+    "Save XML": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar XML"
+          }
+        }
+      }
+    },
+    "Save location: Music/Mocawave/Rekordbox. The XML contains local file paths.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai para Música/Mocawave/Rekordbox. O XML contém os caminhos dos arquivos neste Mac."
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva"
+          }
+        }
+      }
+    },
+    "Saved %lld tracks with %lld cues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld faixas salvas com %lld cues"
+          }
+        }
+      }
+    },
+    "Search": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar"
+          }
+        }
+      }
+    },
+    "Search tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar faixas"
+          }
+        }
+      }
+    },
+    "See your rekordbox playlists here. Mocawave only reads a copy.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja aqui as suas playlists do rekordbox. O Mocawave só lê uma cópia."
+          }
+        }
+      }
+    },
+    "Select a track in this playlist first.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha antes uma faixa desta playlist."
+          }
+        }
+      }
+    },
+    "Select all its tracks (⌘A), right-click and choose Import To Collection. This brings the cues, and replaces the ones those tracks had.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecione todas as faixas (⌘A), clique com o botão direito e escolha Import To Collection. Isso traz os cues e substitui os que elas tinham."
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        }
+      }
+    },
+    "Send this set to rekordbox": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar este set para o rekordbox"
+          }
+        }
+      }
+    },
+    "Sends this to Moca. You can undo what it changes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envia para a Moca. Dá para desfazer o que mudar."
+          }
+        }
+      }
+    },
+    "Separating stems · %lld%%": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separando stems · %lld%%"
+          }
+        }
+      }
+    },
+    "Set name": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome do set"
+          }
+        }
+      }
+    },
+    "Set options": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opções do set"
+          }
+        }
+      }
+    },
+    "Set timeline, %lld tracks, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linha do tempo do set, %lld faixas, %@"
+          }
+        }
+      }
+    },
+    "Set updated": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set atualizado"
+          }
+        }
+      }
+    },
+    "Sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sets"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes"
+          }
+        }
+      }
+    },
+    "Settings…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes…"
+          }
+        }
+      }
+    },
+    "Show .m3u8": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar .m3u8"
+          }
+        }
+      }
+    },
+    "Show Analysis": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar análise"
+          }
+        }
+      }
+    },
+    "Show Next Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar próxima aba"
+          }
+        }
+      }
+    },
+    "Show Place": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver lugar"
+          }
+        }
+      }
+    },
+    "Show Playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar playlists"
+          }
+        }
+      }
+    },
+    "Show Previous Tab": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar aba anterior"
+          }
+        }
+      }
+    },
+    "Show file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar arquivo"
+          }
+        }
+      }
+    },
+    "Show in Finder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar no Finder"
+          }
+        }
+      }
+    },
+    "Show sidebar": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar barra lateral"
+          }
+        }
+      }
+    },
+    "Show the tracks of this moment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar as faixas deste momento"
+          }
+        }
+      }
+    },
+    "Smart folders": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastas inteligentes"
+          }
+        }
+      }
+    },
+    "Smooth Order by Tempo and Key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suavizar a ordem por BPM e tom"
+          }
+        }
+      }
+    },
+    "Smooth the mixes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suavizar os mixes"
+          }
+        }
+      }
+    },
+    "Some items could not be saved for the next session.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns itens não puderam ser salvos para a próxima vez."
+          }
+        }
+      }
+    },
+    "Some saved folders are unavailable. Reconnect them or add them again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas pastas salvas não estão disponíveis. Reconecte ou inclua de novo."
+          }
+        }
+      }
+    },
+    "Some saved playlists are unavailable.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas playlists salvas não estão disponíveis."
+          }
+        }
+      }
+    },
+    "Some saved tracks are unavailable. Reconnect them or add them again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas faixas salvas não estão disponíveis. Reconecte ou inclua de novo."
+          }
+        }
+      }
+    },
+    "Something is wrong?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo errado?"
+          }
+        }
+      }
+    },
+    "Something went wrong. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo deu errado. Tente de novo."
+          }
+        }
+      }
+    },
+    "Sort with Moca": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizar com a Moca"
+          }
+        }
+      }
+    },
+    "Sound order · Relative to this selection · Hover over a track for the transition": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordem por som · Comparada com esta seleção · Passe o mouse numa faixa para ver a passagem"
+          }
+        }
+      }
+    },
+    "Spectrogram": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espectrograma"
+          }
+        }
+      }
+    },
+    "Start a set with this track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece um set com esta faixa"
+          }
+        }
+      }
+    },
+    "Start labels engine": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligar motor de rótulos"
+          }
+        }
+      }
+    },
+    "Start the conversation over. The set stays as it is.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recomeça a conversa. O set fica como está."
+          }
+        }
+      }
+    },
+    "Starts at": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começa às"
+          }
+        }
+      }
+    },
+    "Starts at: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Começa às %@"
+          }
+        }
+      }
+    },
+    "Status": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        }
+      }
+    },
+    "Stronger ending": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Final mais forte"
+          }
+        }
+      }
+    },
+    "Suggested": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugestões"
+          }
+        }
+      }
+    },
+    "Suggested tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas sugeridas"
+          }
+        }
+      }
+    },
+    "Sunset, 90 minutes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pôr do sol, 90 min"
+          }
+        }
+      }
+    },
+    "Swap in %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar por %@"
+          }
+        }
+      }
+    },
+    "Swapped %@ for %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocou %@ por %@"
+          }
+        }
+      }
+    },
+    "Tab %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aba %lld"
+          }
+        }
+      }
+    },
+    "Tagging %lld–%lld of %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marcando %lld–%lld de %lld"
+          }
+        }
+      }
+    },
+    "Take Out of Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar do set"
+          }
+        }
+      }
+    },
+    "Take out %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar %@"
+          }
+        }
+      }
+    },
+    "Tell us on GitHub": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conte no GitHub"
+          }
+        }
+      }
+    },
+    "Tempo and key not read yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BPM e tom ainda não lidos"
+          }
+        }
+      }
+    },
+    "The .m3u8 file brings only the order, without cues.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O arquivo .m3u8 leva só a ordem, sem cues."
+          }
+        }
+      }
+    },
+    "The Music folder is unavailable.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pasta Música não está disponível."
+          }
+        }
+      }
+    },
+    "The OpenAI account has no credit left.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A conta da OpenAI está sem crédito."
+          }
+        }
+      }
+    },
+    "The listening models are not on this Mac. In Terminal: zsh scripts/setup-ears.zsh": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os modelos de escuta não estão neste Mac. No Terminal: zsh scripts/setup-ears.zsh"
+          }
+        }
+      }
+    },
+    "The listening models did not start.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os modelos de escuta não abriram."
+          }
+        }
+      }
+    },
+    "The music you bought there": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As músicas que você comprou lá"
+          }
+        }
+      }
+    },
+    "The only track in this set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A única faixa deste set"
+          }
+        }
+      }
+    },
+    "The other tracks keep their order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As outras faixas mantêm a ordem"
+          }
+        }
+      }
+    },
+    "The replaced track goes to the bench": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A faixa trocada vai para o banco"
+          }
+        }
+      }
+    },
+    "The style changes here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O estilo muda aqui"
+          }
+        }
+      }
+    },
+    "The track whose drop has to land on an exact minute": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A faixa cujo drop tem que cair num minuto exato"
+          }
+        }
+      }
+    },
+    "The vocabulary is missing.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta o vocabulário."
+          }
+        }
+      }
+    },
+    "Theme": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tema"
+          }
+        }
+      }
+    },
+    "There is no rekordbox 6 or 7 library on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há biblioteca do rekordbox 6 ou 7 neste Mac."
+          }
+        }
+      }
+    },
+    "Thinking": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pensando"
+          }
+        }
+      }
+    },
+    "This does not look like an OpenAI key.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto não parece uma chave da OpenAI."
+          }
+        }
+      }
+    },
+    "This set is no longer here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este set não existe mais."
+          }
+        }
+      }
+    },
+    "Time": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração"
+          }
+        }
+      }
+    },
+    "To hear your tracks, Moca needs an OpenAI key, in Settings, or the local models: zsh scripts/setup-ears.zsh": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ouvir as suas faixas, a Moca precisa de uma chave da OpenAI, nos Ajustes, ou dos modelos locais: zsh scripts/setup-ears.zsh"
+          }
+        }
+      }
+    },
+    "To read rekordbox, run zsh scripts/setup-rekordbox.zsh in Terminal, once.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ler o rekordbox, rode uma vez zsh scripts/setup-rekordbox.zsh no Terminal."
+          }
+        }
+      }
+    },
+    "Toggle colored waveform": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liga ou desliga a onda colorida"
+          }
+        }
+      }
+    },
+    "Took out %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirou %@"
+          }
+        }
+      }
+    },
+    "Track / Tags": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixa / Tags"
+          }
+        }
+      }
+    },
+    "Track Analysis": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Análise das faixas"
+          }
+        }
+      }
+    },
+    "Tracks from outside your library that fit this set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas de fora da sua biblioteca que combinam com este set"
+          }
+        }
+      }
+    },
+    "Tracks you take out wait here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As faixas que você tira esperam aqui"
+          }
+        }
+      }
+    },
+    "Transition cues unavailable": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem cues de passagem"
+          }
+        }
+      }
+    },
+    "Try Again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de novo"
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de novo"
+          }
+        }
+      }
+    },
+    "Two measured tracks needed. Wait for the scan or rescan the folder.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "São precisas duas faixas medidas. Espere a leitura ou leia a pasta de novo."
+          }
+        }
+      }
+    },
+    "Undo": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer"
+          }
+        }
+      }
+    },
+    "Undo Last Change": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer última mudança"
+          }
+        }
+      }
+    },
+    "Up to %lld new tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Até %lld faixas novas"
+          }
+        }
+      }
+    },
+    "Update from rekordbox": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar do rekordbox"
+          }
+        }
+      }
+    },
+    "Use the %lld Tracks on Screen": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar as %lld faixas da tela"
+          }
+        }
+      }
+    },
+    "Version %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão %@"
+          }
+        }
+      }
+    },
+    "View › Layout: turn on rekordbox xml.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View › Layout: ligue rekordbox xml."
+          }
+        }
+      }
+    },
+    "Vocals": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vocal"
+          }
+        }
+      }
+    },
+    "Warm-up, 1 hour": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm-up, 1 hora"
+          }
+        }
+      }
+    },
+    "Waveform": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onda"
+          }
+        }
+      }
+    },
+    "What are we building?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que vamos montar?"
+          }
+        }
+      }
+    },
+    "What should we change?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que vamos mudar?"
+          }
+        }
+      }
+    },
+    "What you played, from your history": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que você já tocou, pelo histórico"
+          }
+        }
+      }
+    },
+    "Where to bring each track in and out, and the countdown to the big moment.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onde entrar e sair com cada faixa, e a contagem para o grande momento."
+          }
+        }
+      }
+    },
+    "Where to bring each track in and out, the countdown to the big moment, and intro, drop and break. At most 10 a track, the limit in rekordbox.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onde entrar e sair com cada faixa, a contagem para o grande momento, e intro, drop e break. No máximo 10 por faixa, o limite do rekordbox."
+          }
+        }
+      }
+    },
+    "Without Any of These": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem nada disso"
+          }
+        }
+      }
+    },
+    "Workable after the track before, check it by ear": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dá para usar depois da anterior, confira de ouvido"
+          }
+        }
+      }
+    },
+    "Writing the set…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando o set…"
+          }
+        }
+      }
+    },
+    "Your Claude plan reached its limit for now. Try again later.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O seu plano do Claude chegou ao limite por agora. Tente mais tarde."
+          }
+        }
+      }
+    },
+    "Your favourites and playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus favoritos e playlists"
+          }
+        }
+      }
+    },
+    "Your library and playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua biblioteca e playlists"
+          }
+        }
+      }
+    },
+    "Your likes, reposts and playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suas curtidas, reposts e playlists"
+          }
+        }
+      }
+    },
+    "Your taste, from what you listen to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu gosto, pelo que você ouve"
+          }
+        }
+      }
+    },
+    "Zoom in": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aumentar zoom"
+          }
+        }
+      }
+    },
+    "Zoom out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diminuir zoom"
+          }
+        }
+      }
+    },
+    "after %@, closing the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depois de %@, fechando o set"
+          }
+        }
+      }
+    },
+    "before %@, opening the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "antes de %@, abrindo o set"
+          }
+        }
+      }
+    },
+    "between %@ and %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entre %@ e %@"
+          }
+        }
+      }
+    },
+    "brighter": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mais brilhante"
+          }
+        }
+      }
+    },
+    "close style, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "estilo próximo, %@"
+          }
+        }
+      }
+    },
+    "darker": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mais escura"
+          }
+        }
+      }
+    },
+    "different groove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "groove diferente"
+          }
+        }
+      }
+    },
+    "energy %lld of 10": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "energia %lld de 10"
+          }
+        }
+      }
+    },
+    "ffmpeg could not prepare the audio.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ffmpeg não conseguiu preparar o áudio."
+          }
+        }
+      }
+    },
+    "first track of the set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "primeira faixa do set"
+          }
+        }
+      }
+    },
+    "fits the track before and the one after": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "combina com a faixa anterior e a seguinte"
+          }
+        }
+      }
+    },
+    "heavier bass": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grave mais pesado"
+          }
+        }
+      }
+    },
+    "in place of %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no lugar de %@"
+          }
+        }
+      }
+    },
+    "keeps the set on time": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mantém o set na hora"
+          }
+        }
+      }
+    },
+    "less energy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "menos energia"
+          }
+        }
+      }
+    },
+    "lighter bass": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grave mais leve"
+          }
+        }
+      }
+    },
+    "more energy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mais energia"
+          }
+        }
+      }
+    },
+    "or browse for files and folders": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ou escolha arquivos e pastas"
+          }
+        }
+      }
+    },
+    "press play %llds in": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dê play aos %llds"
+          }
+        }
+      }
+    },
+    "rekordbox took too long to read. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A leitura do rekordbox demorou demais. Tente de novo."
+          }
+        }
+      }
+    },
+    "same energy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mesma energia"
+          }
+        }
+      }
+    },
+    "same genre": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mesmo gênero"
+          }
+        }
+      }
+    },
+    "same style, %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mesmo estilo, %@"
+          }
+        }
+      }
+    },
+    "similar groove": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "groove parecido"
+          }
+        }
+      }
+    },
+    "similar tone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "timbre parecido"
+          }
+        }
+      }
+    },
+    "so the anchor lands on time": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "para a âncora cair na hora"
+          }
+        }
+      }
+    },
+    "so the set ends on time": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "para o set terminar na hora"
+          }
+        }
+      }
+    },
+    "the set ends %@ short": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o set termina %@ antes"
+          }
+        }
+      }
+    },
+    "the set runs %@ over": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o set passa %@"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

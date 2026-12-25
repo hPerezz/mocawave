@@ -145,6 +145,13 @@ final class MocawaveTests: XCTestCase {
         let waveformTask = Task {
             try await coordinator.waveform(url: url, targetSamples: 16)
         }
+        // Task creation order does not guarantee which request reaches the actor first.
+        // Establish the running operation before testing cancellation of its queued sibling.
+        for _ in 0..<200 {
+            if tracker.snapshot().events.contains("start-waveform") { break }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTAssertTrue(tracker.snapshot().events.contains("start-waveform"))
         let coloredTask = Task {
             try await coordinator.coloredWaveform(url: url, targetColumns: 16)
         }

@@ -5,6 +5,29 @@ import CoreGraphics
 import Foundation
 import UniformTypeIdentifiers
 
+nonisolated enum PlayerLevel {
+    enum Band { case quiet, normal, nearLimit, clip }
+
+    static func band(_ peak: Float) -> Band {
+        if peak >= 0 { return .clip }
+        if peak >= -3 { return .nearLimit }
+        return peak >= -24 ? .normal : .quiet
+    }
+
+    static func gain(at position: Double) -> Float {
+        let p = Float(min(1, max(0, position)))
+        return p * p
+    }
+}
+
+@MainActor
+final class PlayerVolume: ObservableObject {
+    static let shared = PlayerVolume()
+    @Published var position: Double = UserDefaults.standard.object(forKey: "playerVolumePosition") as? Double ?? 1 {
+        didSet { UserDefaults.standard.set(position, forKey: "playerVolumePosition") }
+    }
+}
+
 @MainActor
 final class AudioPlayerViewModel: ObservableObject {
     private static let coloredWaveformPreferenceKey = "showColoredWaveform"
@@ -16,8 +39,12 @@ final class AudioPlayerViewModel: ObservableObject {
         var faceExpression: Double = 0
     }
 
+    @Published private(set) var studioLoop: Range<Double>? = nil
+    private var loopFrames: Range<Int64>?
+    private var queuedLoopFrames: Int64 = 0
     @Published var isPlaying: Bool = false
     @Published var duration: TimeInterval = 0
+    @Published private(set) var waveformPreviewSamples: [Float] = []
     @Published var waveformSamples: [Float] = [] { didSet { scheduleCueDetectionIfReady() } }
     @Published var coloredWaveformData: WaveformAnalyzer.ColoredWaveformData? = nil
     @Published var fileName: String = "No file loaded"
@@ -31,6 +58,109 @@ final class AudioPlayerViewModel: ObservableObject {
     /// True when the cues were just detected (flags animate in); false when they came from the store.
     @Published private(set) var cuesJustDetected = false
     @Published var selectedCueID: UUID?
+    /// Style / energy / store labels from the local track-info agent; asked for once the track is playing.
+    @Published private(set) var trackInfo: TrackInfoState = .idle
+    @Published private(set) var embeddedTitle: String?
+    @Published private(set) var embeddedArtist: String?
+    private var trackInfoTask: Task<Void, Never>?
+    private var trackInfoRequestedURL: URL?
+    /// Stems of the open track: cached (instant, offline) or separated on demand by the local agent.
+    @Published private(set) var stemsState: StemsState = StemsState.initial
+    /// Mixer lanes, in StemKind order. Edits apply to the players immediately.
+    @Published var stemLanes: [StemLane] = [] { didSet { if audition != nil || auditioningProposal != nil { endAudition() } else { updateMonitoring() } } }
+    var visibleStemLanes: [StemLane] { stemLanes.filter { !$0.isNearlySilent } }
+    @Published private(set) var stemsModelName: String?
+    /// The drawer can inspect stems while the untouched master continues to play.
+    @Published private(set) var isStemMixActive = false
+    private let stemPlayer = StemPlayer()
+    @Published private(set) var audition: StudioAudition?
+    /// nil outside a verified pair, false for the base render (A), true for the proposal (B).
+    @Published private(set) var auditioningProposal: Bool?
+    @Published private(set) var previewUnavailable = false
+    private var previewURL: URL?
+    #if MOCA_LIVE_DEV
+    @Published private(set) var auditionRouteGeneration: UInt64 = 0
+
+    func invalidateAuditionRoute() {
+        auditionRouteGeneration &+= 1
+        endAudition()
+    }
+    #endif
+
+    func auditionPart(_ kind: StemKind, set: MidiSet, midi: Bool) {
+        guard isStemMixActive, stemPlayer.node(for: kind) != nil,
+              set.manifest.source.path == loadedURL?.path else { return }
+        let next: StudioAudition = midi ? .midi(kind) : .stem(kind)
+        if audition == next { endAudition(); return }
+        var resumeFrame: Int64?
+        if midi {
+            guard let url = set.previewURL(for: kind) else { previewUnavailable = true; return }
+            if url != previewURL {
+                // Graph changes can invalidate the main node clock. Read it before attaching.
+                if isPlaying { resumeFrame = currentFramePosition() }
+                guard stemPlayer.installPreview(kind, url: url) else { previewUnavailable = true; return }
+                previewURL = url
+            }
+        }
+        previewUnavailable = false
+        auditioningProposal = nil
+        audition = next
+        if let resumeFrame, let audioFile {
+            seek(to: Double(resumeFrame) / audioFile.processingFormat.sampleRate)
+        } else {
+            updateMonitoring()
+        }
+    }
+
+    func auditionPair(_ kind: StemKind, set: MidiSet, pair: MidiPreviewPair, proposed: Bool) {
+        guard isStemMixActive, stemPlayer.node(for: kind) != nil,
+              set.manifest.source.path == loadedURL?.path else { return }
+        var resumeFrame: Int64?
+        if !stemPlayer.hasPreviewPair(kind, pair: pair) {
+            if isPlaying { resumeFrame = currentFramePosition() }
+            guard stemPlayer.installPreviewPair(kind, pair: pair) else {
+                endAudition()
+                previewUnavailable = true
+                return
+            }
+        }
+        previewUnavailable = false
+        audition = nil
+        auditioningProposal = proposed
+        if let resumeFrame, let audioFile {
+            seek(to: Double(resumeFrame) / audioFile.processingFormat.sampleRate)
+        } else {
+            updateMonitoring()
+        }
+    }
+
+    func endAudition() {
+        previewUnavailable = false
+        audition = nil
+        auditioningProposal = nil
+        updateMonitoring()
+    }
+    private var currentStemSet: StemSet?
+    /// "Start engine" (labels + stems agent), shared by the stems drawer and the labels footer.
+    @Published private(set) var engineStart: EngineStartState = .idle
+    private var engineTask: Task<Void, Never>?
+    private var engineAutoStartURL: URL?
+    @Published private(set) var studioStemsPhase: String?
+    private var stemsTask: Task<Void, Never>?
+    /// MIDI from the stems (drums + bass), made by the local midi agent (dev builds).
+    @Published private(set) var studioGuide: MidiSet?
+    @Published private(set) var midiRoute: String?
+    @Published private(set) var studioFallback = false
+    @Published private(set) var midiState: MidiState = FeatureFlags.trackInfo ? .idle : .unavailable
+    @Published private(set) var studioMidiPhase: String?
+    private var midiTask: Task<Void, Never>?
+    private var midiStateBeforePreparation: MidiState?
+    private var midiRouteBeforePreparation: String?
+    /// Live spectrum + stereo field (Modules/FreqAnalyzer): what is analyzed (several stems overlay), empty = off.
+    @Published private(set) var analyzerTargets: [AnalyzerTarget] = []
+    private let freqAnalyzer = FreqAnalyzerController()
+    /// The analyzer's frames (observed by the analyzer views only, never by the whole window).
+    var analyzerFeed: AnalyzerFeed { freqAnalyzer.feed }
     /// True for `dropMomentDuration` after the playhead crosses a confident drop: the mascot's "CO2" moment.
     @Published private(set) var isDropMoment = false
     static let dropMomentDuration: TimeInterval = 2.5   // about one CO2 burst
@@ -53,14 +183,93 @@ final class AudioPlayerViewModel: ObservableObject {
     private let faceReleaseAlpha: Double = 0.12
     private let playbackLoopIntervalNanoseconds: UInt64 = 50_000_000
     private let debugLogFlushDelayNanoseconds: UInt64 = 250_000_000
+    private var volumeSubscription: AnyCancellable?
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
+    /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at unity speed and zero transposition.
+    private var pitchUnit: AVAudioUnitTimePitch?
+    /// Playback transposition in semitones (−12…+12); tempo is unchanged. Back to 0 when another file opens.
+    @Published private(set) var pitchSemitones = 0
+    static let pitchRange = -12...12
+    @Published private(set) var playbackRate: Float = 1
+
+    func setPlaybackRate(_ rate: Float) {
+        guard rate.isFinite else { return }
+        playbackRate = min(2, max(0.5, rate))
+        pitchUnit?.rate = playbackRate
+        pitchUnit?.bypass = playbackRate == 1 && pitchSemitones == 0
+    }
+
+    /// The analyzed key, transposed for the top bar and Key popover.
+    var trackCamelot: TrackCamelot { TrackCamelot(keyAnalysisResult).transposed(semitones: pitchSemitones) }
+
+    @Published private var manualRoot: CamelotKey?
+    @Published private var manualMajor: Bool?
+    private var rootKey: CamelotKey? {
+        if let manualRoot { return manualRoot }
+        let result = TrackCamelot(keyAnalysisResult)
+        return result.isUncertain ? nil : result.primary
+    }
+    var selectedMajor: Bool { manualMajor ?? rootKey?.isMajor ?? false }
+    var keyAdjusted: Bool { manualRoot != nil || manualMajor != nil || pitchSemitones != 0 }
+    var selectedKey: CamelotKey? {
+        guard let base = rootKey else { return nil }
+        let note = base.transposed(semitones: pitchSemitones)
+        return CamelotKey(CamelotKey.camelotByPitchClass[note.pitchIndex][selectedMajor ? 1 : 0])
+    }
+
+    func selectMode(major: Bool) {
+        manualMajor = major == rootKey?.isMajor ? nil : major
+    }
+
+    func selectTonic(_ index: Int) {
+        guard CamelotKey.pitchClasses.indices.contains(index) else { return }
+        guard let base = rootKey else {
+            // Without a reliable detection the first selection anchors the current pitch.
+            manualRoot = CamelotKey(CamelotKey.camelotByPitchClass[index][selectedMajor ? 1 : 0])?
+                .transposed(semitones: -pitchSemitones)
+            return
+        }
+        let candidates = Self.pitchRange.filter { base.transposed(semitones: $0).pitchIndex == index }
+        if let nearest = candidates.min(by: { abs($0 - pitchSemitones) < abs($1 - pitchSemitones) }) {
+            setPitch(nearest)
+        }
+    }
+
+    #if MOCA_LIVE_DEV
+    func restorePreviewKey(_ key: CamelotKey, pitch: Int) {
+        manualRoot = key.transposed(semitones: -pitch)
+        manualMajor = nil
+    }
+    #endif
+
+    func resetKey() {
+        manualRoot = nil
+        manualMajor = nil
+        setPitch(0)
+    }
+
+    func transpose(by delta: Int) { setPitch(pitchSemitones + delta) }
+
+    func setPitch(_ semitones: Int) {
+        let clamped = min(max(semitones, Self.pitchRange.lowerBound), Self.pitchRange.upperBound)
+        pitchSemitones = clamped
+        pitchUnit?.pitch = Float(clamped * 100)          // cents
+        pitchUnit?.bypass = clamped == 0 && playbackRate == 1
+    }
+
+    /// Extra delay the key shift adds before the speakers (0 when bypassed).
+    private var pitchLatency: TimeInterval {
+        guard let unit = pitchUnit, !unit.bypass else { return 0 }
+        return unit.auAudioUnit.latency
+    }
     private var audioFile: AVAudioFile?
     private var startingFramePosition: AVAudioFramePosition = 0
     private var lufsMeter: LUFSMeter?
     private var lowEndListener: LowEndListener?
     /// Drops already celebrated in this pass (cleared for drops after a backward seek).
     private var firedDrops: Set<UUID> = []
+    private var waveformGeneration: UInt64 = 0
     private var analysisTask: Task<Void, Never>?
     private var bpmAnalysisTask: Task<Void, Never>?
     private var keyAnalysisTask: Task<Void, Never>?
@@ -72,6 +281,28 @@ final class AudioPlayerViewModel: ObservableObject {
     private var playbackTask: Task<Void, Never>?
     private var isScrubbing: Bool = false
     private var currentURL: URL?
+    /// The open file as the user knows it (nil for an empty tab). For files played from a decoded copy
+    /// (Opus .m4a), this is the original, while `currentURL` is the copy.
+    var loadedURL: URL? { sourceURL ?? currentURL }
+    /// Original file when `currentURL` is a decoded copy (see AudioDecoding).
+    private var sourceURL: URL?
+    /// One-time decode of a file AVAudioFile can't read (shown instead of the waveform).
+    @Published private(set) var isPreparingAudio = false
+    private var prepareTask: Task<Void, Never>?
+
+    /// What the local agents should read: the original file, never the decoded copy in our container.
+    private func agentURL(_ url: URL) -> URL { url == currentURL ? (sourceURL ?? url) : url }
+
+    #if MOCA_SNAPSHOT
+    /// Headless renders only: pretend a file is open/playing without touching audio.
+    func snapshotPretend(url: URL, playing: Bool = false, stems: StemsState? = nil) {
+        currentURL = url
+        fileName = url.lastPathComponent
+        duration = 300
+        isPlaying = playing
+        if let stems { stemsState = stems }
+    }
+    #endif
     // Keep App Sandbox access alive for the currently loaded file.
     private var securityScopedURL: URL?
     private var isAccessingSecurityScopedURL = false
@@ -93,6 +324,20 @@ final class AudioPlayerViewModel: ObservableObject {
         let savedPreference = userDefaults.bool(forKey: Self.coloredWaveformPreferenceKey)
         _showColoredWaveform = Published(initialValue: savedPreference)
     }
+
+    #if DEBUG
+    /// Construct a paused transport over a real audio file without preparing the audio graph or analysis.
+    convenience init(transportTestFile url: URL) throws {
+        self.init()
+        let file = try AVAudioFile(forReading: url)
+        audioFile = file
+        currentURL = url
+        fileName = url.lastPathComponent
+        duration = Double(file.length) / file.processingFormat.sampleRate
+    }
+    var transportTestLoopFrames: Range<Int64>? { loopFrames }
+    var transportTestStartingFrame: Int64 { startingFramePosition }
+    #endif
 
     var prefersColoredWaveform: Bool {
         showColoredWaveform
@@ -178,19 +423,63 @@ final class AudioPlayerViewModel: ObservableObject {
         Self.formatTime(duration)
     }
 
+    /// Opens a file. Files AVAudioFile can't read (Opus in .m4a) are decoded once in the background and
+    /// played from that copy.
     @discardableResult
-    func open(url: URL) -> Bool {
-        errorMessage = nil
+    func open(url: URL, autoplay: Bool = true) -> Bool {
+        prepareTask?.cancel()
+        isPreparingAudio = false
         guard isSupported(url: url) else {
             errorMessage = "Unsupported file type."
             return false
         }
+        switch AudioDecoding.status(of: url) {
+        case .native:
+            sourceURL = nil
+            return openPlayable(url: url, autoplay: autoplay)
+        case .cached(let copy):
+            return openDecodedCopy(copy, of: url, autoplay: autoplay)
+        case .needsDecoding(let dest):
+            stopAndReset()
+            sourceURL = url
+            fileName = url.lastPathComponent
+            isPreparingAudio = true
+            addDebugLog("Decoding \(url.lastPathComponent) (not readable by Core Audio directly)")
+            prepareTask = Task { [weak self] in
+                do {
+                    try await AudioDecoding.decode(url, to: dest)
+                    guard let self, !Task.isCancelled, self.sourceURL == url else { return }
+                    self.isPreparingAudio = false
+                    self.openDecodedCopy(dest, of: url, autoplay: autoplay)
+                } catch {
+                    guard let self, !Task.isCancelled, self.sourceURL == url else { return }
+                    self.isPreparingAudio = false
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+            return true
+        }
+    }
+
+    @discardableResult
+    private func openDecodedCopy(_ copy: URL, of original: URL, autoplay: Bool) -> Bool {
+        let ok = openPlayable(url: copy, autoplay: autoplay)
+        sourceURL = original
+        fileName = original.lastPathComponent
+        return ok
+    }
+
+    @discardableResult
+    private func openPlayable(url: URL, autoplay: Bool) -> Bool {
+        errorMessage = nil
 
         let previousURL = currentURL
         let startedAccessingSecurityScopedResource = url.startAccessingSecurityScopedResource()
         stopPlayback()
         stopEngine()
         analysisTask?.cancel()
+        waveformGeneration &+= 1
+        waveformPreviewSamples = []
         bpmAnalysisTask?.cancel()
         keyAnalysisTask?.cancel()
         spectrogramTask?.cancel()
@@ -200,6 +489,8 @@ final class AudioPlayerViewModel: ObservableObject {
             cancelWaveformFamily(for: previousURL)
         }
         resetCues()
+        resetTrackInfo()
+        resetStems()
         waveformSamples = []
         coloredWaveformData = nil
         spectrogramImage = nil
@@ -216,6 +507,8 @@ final class AudioPlayerViewModel: ObservableObject {
         fileName = url.lastPathComponent
         currentURL = url
 
+        embeddedTitle = nil
+        embeddedArtist = nil
         extractBPM(from: url)
 
         do {
@@ -228,7 +521,20 @@ final class AudioPlayerViewModel: ObservableObject {
             let node = AVAudioPlayerNode()
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            // Key shift on the whole mix, so the stems (also into the main mixer) follow it.
+            let pitch = AVAudioUnitTimePitch()
+            engine.attach(pitch)
+            let mixFormat = engine.mainMixerNode.outputFormat(forBus: 0)
+            engine.disconnectNodeOutput(engine.mainMixerNode)
+            engine.connect(engine.mainMixerNode, to: pitch, format: mixFormat)
+            engine.connect(pitch, to: engine.outputNode, format: mixFormat)
+            pitchUnit = pitch
+            setPlaybackRate(1)
+            resetKey()
 
+            volumeSubscription = PlayerVolume.shared.$position.sink { [weak engine] position in
+                engine?.mainMixerNode.outputVolume = PlayerLevel.gain(at: position)
+            }
             try engine.start()
             audioEngine = engine
             playerNode = node
@@ -245,6 +551,7 @@ final class AudioPlayerViewModel: ObservableObject {
             audioFile = nil
             audioEngine = nil
             playerNode = nil
+            pitchUnit = nil
             lufsMeter = nil
             duration = 0
             currentURL = nil
@@ -255,7 +562,8 @@ final class AudioPlayerViewModel: ObservableObject {
         // Analysis first: if the output device isn't running, AVAudioPlayerNode.play() raises an ObjC
         // exception ("player did not see an IO cycle") that skips the rest of open().
         loadOrAnalyze(url: url)
-        play()
+        loadCachedStems(for: url)
+        if autoplay { play() }
         if showSpectrogram {
             analyzeAndRenderSpectrogram(for: url)
         }
@@ -267,6 +575,49 @@ final class AudioPlayerViewModel: ObservableObject {
             pause()
         } else {
             play()
+        }
+    }
+
+    @discardableResult
+    func setStudioLoop(_ range: Range<Double>?) -> Range<Double>? {
+        guard let audioFile else { return nil }
+        let rate = audioFile.processingFormat.sampleRate
+        guard let range else {
+            guard loopFrames != nil else { return nil }
+            // Read the wrapped playhead before dropping the old mapping.
+            let frame = isPlaying ? currentFramePosition() : startingFramePosition
+            loopFrames = nil
+            studioLoop = nil
+            seek(to: Double(frame) / rate)
+            return nil
+        }
+        guard range.lowerBound.isFinite, range.upperBound.isFinite else { return nil }
+        let first = Int64((min(duration, max(0, range.lowerBound)) * rate).rounded())
+        let end = Int64((min(duration, max(0, range.upperBound)) * rate).rounded())
+        guard end > first else { return nil }
+        loopFrames = first..<end
+        studioLoop = (Double(first) / rate)..<(Double(end) / rate)
+        seek(to: Double(first) / rate)
+        return studioLoop
+    }
+
+    /// The main decoder drives replenishment for every stem. Keep several
+    /// iterations queued so UI refresh and decoder latency do not set the seam.
+    private func enqueueLoopSegment(generation: UInt64) {
+        guard generation == playGeneration, let loopFrames, let audioFile, let playerNode else { return }
+        let start = queuedLoopFrames == 0 ? startingFramePosition : loopFrames.lowerBound
+        let count = loopFrames.upperBound - start
+        if isStemMixActive, stemPlayer.isAttached {
+            stemPlayer.scheduleLoopSegment(start..<loopFrames.upperBound, at: queuedLoopFrames,
+                                           sourceRate: audioFile.processingFormat.sampleRate)
+        }
+        queuedLoopFrames += count
+        let refill: @MainActor @Sendable () -> Void = { [weak self] in
+            self?.enqueueLoopSegment(generation: generation)
+        }
+        playerNode.scheduleSegment(audioFile, startingFrame: start, frameCount: AVAudioFrameCount(count),
+                                   at: nil, completionCallbackType: .dataConsumed) { _ in
+            Task { @MainActor in refill() }
         }
     }
 
@@ -282,15 +633,31 @@ final class AudioPlayerViewModel: ObservableObject {
         let totalFrames = AVAudioFrameCount(audioFile.length - startFrame)
         guard totalFrames > 0 else { return }
 
-        let handlePlaybackCompletion: @MainActor @Sendable () -> Void = { [weak self] in
-            self?.handlePlaybackCompletion(generation: expectedGeneration)
-        }
-        playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: totalFrames, at: nil) {
-            Task { @MainActor in
-                handlePlaybackCompletion()
+        if loopFrames != nil {
+            stemPlayer.stop()
+            queuedLoopFrames = 0
+            for _ in 0..<8 { enqueueLoopSegment(generation: expectedGeneration) }
+        } else {
+            let handlePlaybackCompletion: @MainActor @Sendable () -> Void = { [weak self] in
+                self?.handlePlaybackCompletion(generation: expectedGeneration)
+            }
+            playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: totalFrames, at: nil) {
+                Task { @MainActor in handlePlaybackCompletion() }
             }
         }
-        playerNode.play()
+        if isStemMixActive, stemPlayer.isAttached {
+            // Resolve every file seek before starting the shared clock.
+            if loopFrames == nil {
+                stemPlayer.prepare(from: Double(startFrame) / audioFile.processingFormat.sampleRate)
+            }
+            updateMonitoring()
+            let start = StemPlayer.sharedStartTime()
+            stemPlayer.start(at: start)
+            playerNode.play(at: start)
+        } else {
+            playerNode.volume = 1
+            playerNode.play()
+        }
         isPlaying = true
         startPlaybackLoop()
     }
@@ -300,6 +667,7 @@ final class AudioPlayerViewModel: ObservableObject {
         playGeneration &+= 1  // invalidate any pending completion
         startingFramePosition = currentFramePosition()
         playerNode.stop()
+        stemPlayer.stop()
         isPlaying = false
         stopPlaybackLoop()
         clearRealtimePlaybackMetrics()
@@ -309,18 +677,24 @@ final class AudioPlayerViewModel: ObservableObject {
         guard audioFile != nil else { return }
         let clamped = min(max(seconds, 0), duration)
         let sampleRate = audioFile!.processingFormat.sampleRate
-        let targetFrame = AVAudioFramePosition(clamped * sampleRate)
+        let targetFrame = AVAudioFramePosition((clamped * sampleRate).rounded())
+        if let loopFrames, !loopFrames.contains(targetFrame) {
+            self.loopFrames = nil
+            studioLoop = nil
+        }
         let wasPlaying = isPlaying
 
         if wasPlaying {
             playGeneration &+= 1  // invalidate any pending completion
             playerNode?.stop()
+            stemPlayer.stop()
             stopPlaybackLoop()
         }
 
         startingFramePosition = targetFrame
         lufsMeter?.reset()
         lowEndListener?.reset()
+        freqAnalyzer.resetInput()
         firedDrops = firedDrops.filter { id in cues.first { $0.id == id }.map { $0.time < clamped } ?? false }
         updatePlaybackTelemetry { telemetry in
             telemetry.currentTime = clamped
@@ -403,7 +777,8 @@ final class AudioPlayerViewModel: ObservableObject {
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
             return startingFramePosition
         }
-        return startingFramePosition + playerTime.sampleTime
+        let frame = startingFramePosition + max(playerTime.sampleTime, 0)
+        return loopFrames.map { StudioLoop.position(frame, in: $0) } ?? frame
     }
 
     private func extractBPM(from url: URL) {
@@ -413,6 +788,14 @@ final class AudioPlayerViewModel: ObservableObject {
             let metadata = try? await asset.load(.metadata)
             guard let metadata else { return }
 
+            // Local tags are available even when the studio agent is offline.
+            for item in metadata where item.commonKey == .commonKeyTitle || item.commonKey == .commonKeyArtist {
+                guard let text = try? await item.load(.stringValue)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !text.isEmpty else { continue }
+                guard self.currentURL == capturedURL else { return }
+                if item.commonKey == .commonKeyTitle { self.embeddedTitle = text }
+                else { self.embeddedArtist = text }
+            }
             for item in metadata {
                 if let key = item.commonKey?.rawValue, key == "tempo" {
                     if let value = try? await item.load(.value) as? NSNumber {
@@ -635,16 +1018,10 @@ final class AudioPlayerViewModel: ObservableObject {
 
     private func configureRealtimeMetersIfNeeded() {
         guard lufsMeter == nil else { return }
-        guard let engine = audioEngine, let audioFile else { return }
-
-        let meter = LUFSMeter(
-            sampleRate: audioFile.processingFormat.sampleRate,
-            channelCount: Int(audioFile.processingFormat.channelCount),
-            computeLUFS: true
-        )
-        lufsMeter = meter
-
+        guard let engine = audioEngine else { return }
         let tapFormat = engine.mainMixerNode.outputFormat(forBus: 0)
+        let meter = LUFSMeter(sampleRate: tapFormat.sampleRate, channelCount: Int(tapFormat.channelCount))
+        lufsMeter = meter
         let listener = LowEndListener(sampleRate: tapFormat.sampleRate)
         lowEndListener = listener
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { buffer, _ in
@@ -965,20 +1342,37 @@ final class AudioPlayerViewModel: ObservableObject {
         let capturedURL = url
         let targetSamples = 2000
         analysisTask?.cancel()
+        waveformGeneration &+= 1
+        let generation = waveformGeneration
+        waveformPreviewSamples = []
         addDebugLog("Waveform analysis started for: \(url.lastPathComponent)")
         analysisTask = Task { [weak self] in
-            defer {
-                self?.analysisTask = nil
-            }
             guard let self else { return }
+            defer {
+                if self.waveformGeneration == generation {
+                    self.waveformPreviewSamples = []
+                    self.analysisTask = nil
+                }
+            }
 
             do {
                 let samples = try await self.waveformAnalysisCoordinator.waveform(
                     url: url,
-                    targetSamples: targetSamples
+                    targetSamples: targetSamples,
+                    onPreview: { [weak self] preview in
+                        Task { @MainActor [weak self] in
+                            guard let self,
+                                  self.waveformGeneration == generation,
+                                  self.currentURL == capturedURL,
+                                  self.analysisTask?.isCancelled == false,
+                                  self.waveformSamples.isEmpty else { return }
+                            self.waveformPreviewSamples = preview
+                        }
+                    }
                 )
-                guard !Task.isCancelled, self.currentURL == capturedURL else { return }
+                guard !Task.isCancelled, self.currentURL == capturedURL, self.waveformGeneration == generation else { return }
                 self.waveformSamples = samples
+                self.waveformPreviewSamples = []
                 if shouldCache {
                     await AudioCache.shared.store(waveformSamples: samples, analyzedBPM: nil, for: url)
                     self.addDebugLog("Waveform cached for: \(url.lastPathComponent)")
@@ -992,14 +1386,15 @@ final class AudioPlayerViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled, self.currentURL == capturedURL else { return }
+                guard !Task.isCancelled, self.currentURL == capturedURL, self.waveformGeneration == generation else { return }
                 let diagnostic = self.diagnosticDescription(for: error)
                 self.waveformSamples = []
+                self.waveformPreviewSamples = []
                 self.addDebugLog("Waveform analysis error: \(diagnostic)")
                 self.errorMessage = "Failed to analyze waveform: \(diagnostic)"
             }
 
-            guard !Task.isCancelled, self.currentURL == capturedURL else { return }
+            guard !Task.isCancelled, self.currentURL == capturedURL, self.waveformGeneration == generation else { return }
 
             if triggerFollowUpAnalysis {
                 self.analyzeBPM(for: url, shouldCache: true)
@@ -1020,10 +1415,11 @@ final class AudioPlayerViewModel: ObservableObject {
                     let sampleRate = self.audioFile?.processingFormat.sampleRate ?? 44100
                     nextTelemetry.currentTime = Double(framePos) / sampleRate
                     self.listenForDrop(at: nextTelemetry.currentTime)
+                    self.requestTrackInfoIfPlaying(at: nextTelemetry.currentTime)
                 }
                 if let meter = self.lufsMeter {
                     nextTelemetry.realtimeLUFS = meter.shortTermLUFS
-                    nextTelemetry.realtimeAmplitudeDB = meter.peakAmplitudeDB
+                    if let peak = meter.takePeakDB() { nextTelemetry.realtimeAmplitudeDB = peak }
                 } else {
                     nextTelemetry.realtimeLUFS = nil
                     nextTelemetry.realtimeAmplitudeDB = nil
@@ -1036,8 +1432,8 @@ final class AudioPlayerViewModel: ObservableObject {
             }
             if !Task.isCancelled {
                 self.isPlaying = false
+                self.playbackTask = nil
             }
-            self.playbackTask = nil
         }
     }
 
@@ -1071,7 +1467,7 @@ final class AudioPlayerViewModel: ObservableObject {
         else { return }
         firedDrops.insert(armed.id)
         // The tap sees audio when it is rendered; it reaches the speakers one output latency later.
-        let latency = audioEngine.map { $0.outputNode.presentationLatency } ?? 0
+        let latency = (audioEngine.map { $0.outputNode.presentationLatency } ?? 0) + pitchLatency
         dropMomentTask?.cancel()
         dropMomentTask = Task { [weak self] in
             if latency > 0 { try? await Task.sleep(nanoseconds: UInt64(latency * 1_000_000_000)) }
@@ -1088,6 +1484,519 @@ final class AudioPlayerViewModel: ObservableObject {
 
     /// Low-end jump that confirms a drop is happening (kick + bass coming back in).
     static let dropRiseDB: Float = 6
+
+    // MARK: - Track info (queued after playback starts)
+
+    /// After one second of actual playback, queue the track with the agent (once per file). Opening a file
+    /// never triggers network work by itself; skipping through tracks quickly doesn't flood the agent.
+    private func requestTrackInfoIfPlaying(at now: TimeInterval) {
+        guard FeatureFlags.trackInfo, now >= 1, let url = currentURL, trackInfoRequestedURL != url else { return }
+        trackInfoRequestedURL = url
+        trackInfo = .queued(position: 0)
+        trackInfoTask = Task { [weak self] in
+            let state = await TrackInfoClient.shared.fetch(self?.agentURL(url) ?? url) { [weak self] progress in
+                await self?.applyTrackInfoProgress(progress, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            self.trackInfo = state
+            if state == .offline {
+                // Agent not running: check again quietly; labels appear by themselves once it's up.
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard !Task.isCancelled, self.currentURL == url, self.trackInfo == .offline else { return }
+                self.trackInfoRequestedURL = nil
+                self.requestTrackInfoIfPlaying(at: max(self.currentTime, 1))
+                return
+            }
+            if case .ready(let info) = state {
+                self.addDebugLog("Track info: \(info.labels.style?.value ?? "no style") (\(info.sources.count) sources)")
+            }
+        }
+    }
+
+    private func applyTrackInfoProgress(_ progress: TrackInfoState, for url: URL) {
+        guard currentURL == url else { return }
+        trackInfo = progress
+    }
+
+    /// Ask again (e.g. after starting the agent).
+    func retryTrackInfo() {
+        trackInfoTask?.cancel()
+        trackInfoRequestedURL = nil
+        trackInfo = .idle
+        requestTrackInfoIfPlaying(at: max(currentTime, 1))
+    }
+
+    private func resetTrackInfo() {
+        trackInfoTask?.cancel()
+        trackInfoTask = nil
+        trackInfoRequestedURL = nil
+        trackInfo = .idle
+    }
+
+    // MARK: Stems
+
+    private func resetStems() {
+        stemsTask?.cancel()
+        stemsTask = nil
+        studioStemsPhase = nil
+        if analyzerTargets.contains(where: { if case .stem = $0 { return true } else { return false } }) {
+            setAnalyzer([])   // the stem nodes are about to go
+        }
+        playerNode?.volume = 1
+        audition = nil
+        auditioningProposal = nil
+        previewUnavailable = false
+        previewURL = nil
+        stemPlayer.detach()
+        currentStemSet = nil
+        stemLanes = []
+        stemsModelName = nil
+        stemsState = StemsState.initial
+        // The mix mode follows the drawer, which may stay open across tracks.
+        midiTask?.cancel()
+        midiTask = nil
+        studioMidiPhase = nil
+        midiStateBeforePreparation = nil
+        midiRouteBeforePreparation = nil
+        studioGuide = nil
+        midiRoute = nil
+        studioFallback = false
+        midiState = FeatureFlags.trackInfo ? .idle : .unavailable
+    }
+
+    /// Cached stems come up by themselves (no agent, no network). On a cache miss, dev builds quietly ask the
+    /// agent whether it already has the track separated (GET only, never starts a separation) and pull it in;
+    /// otherwise the drawer offers the button.
+    private func loadCachedStems(for url: URL) {
+        stemsTask = Task { [weak self] in
+            if let set = await StemStore.shared.cached(for: url) {
+                await self?.loadStemSet(set, for: url)
+                return
+            }
+            guard FeatureFlags.trackInfo, !Task.isCancelled,
+                  let path = self?.agentURL(url).path else { return }
+            let set = await StemClient.restore(url, agentPath: path) { [weak self] state in
+                await self?.applyStemsProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            if let set {
+                await self.loadStemSet(set, for: url)
+            } else if self.stemsState.isWorking {
+                self.stemsState = StemsState.initial   // download failed half-way: back to the button
+            }
+        }
+    }
+
+    private func loadStemSet(_ set: StemSet, for url: URL) async {
+        guard currentURL == url else { return }
+        stemsState = .loading
+        async let peaksResult = StemStore.shared.peaks(for: set)
+        async let offsetResult = StemStore.shared.alignment(for: set, source: url)
+        let (peaks, offset) = await (peaksResult, offsetResult)
+        guard !Task.isCancelled, currentURL == url, let audioEngine else { return }
+        guard stemPlayer.attach(set, to: audioEngine, offsetFrames: offset) else {
+            stemsState = .failed("Couldn't open the stems")
+            return
+        }
+        previewURL = nil
+        audition = nil
+        auditioningProposal = nil
+        previewUnavailable = false
+        stemsModelName = set.manifest.modelName
+        currentStemSet = set
+        stemLanes = set.files.map { StemLane(kind: $0.kind, peaks: peaks[$0.kind] ?? [], rmsDb: $0.rmsDb) }
+        stemsState = .ready
+        addDebugLog("Stems: \(set.files.count) from \(set.manifest.modelName), aligned by \(offset) frames")
+        loadExistingMidi(for: url)
+        if isStemMixActive, isPlaying { restartForMixChange() }
+    }
+
+    // MARK: MIDI
+
+    /// Already made for this file (installed in ~/Music/Mocawave/MIDI, or ready on the midi agent: GET only)?
+    private func loadExistingMidi(for url: URL) {
+        guard FeatureFlags.trackInfo else { return }
+        let path = agentURL(url).path
+        midiTask?.cancel()
+        studioMidiPhase = nil
+        midiStateBeforePreparation = nil
+        midiRouteBeforePreparation = nil
+        midiTask = Task { [weak self] in
+            #if MOCA_LIVE_DEV
+            let saved = await MidiClient.shared.savedStudio(for: path)
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            if let saved {
+                self?.studioGuide = saved
+                self?.midiState = .ready(saved)
+                return
+            }
+            if await AgentAPI.availableStudio(for: path), !Task.isCancelled {
+                // The status key includes BPM. Wait for analysis rather than querying a 120-BPM key.
+                let tempo = await Self.awaitStudioTempo { [weak self] in
+                    guard let self, self.currentURL == url else { return nil }
+                    return self.beatGrid?.bpm ?? self.displayBPM.map(Double.init)
+                }
+                guard !Task.isCancelled, self?.currentURL == url else { return }
+                if let tempo {
+                    let client = MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo))
+                    let restored = await client.existing(sourcePath: path) { [weak self] state in
+                        await self?.applyMidiProgress(state, for: url)
+                    }
+                    guard !Task.isCancelled, self?.currentURL == url else { return }
+                    if let restored {
+                        self?.studioGuide = restored
+                        self?.midiState = .ready(restored)
+                        self?.midiRoute = "Studio 26"
+                        StudioSelection.local.remember(restored, for: URL(fileURLWithPath: path))
+                        return
+                    }
+                }
+            }
+            #endif
+            guard !Task.isCancelled else { return }
+            let set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
+                await self?.applyMidiProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            self.midiState = set.map { .ready($0) } ?? .idle
+        }
+    }
+
+    @MainActor static func awaitStudioTempo(timeout: TimeInterval = 5, _ current: () -> Double?) async -> Double? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !Task.isCancelled {
+            if let tempo = current(), (20...400).contains(tempo) { return tempo }
+            guard Date() < deadline else { return nil }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return nil
+    }
+
+    static func prepareStudioMidiClient(timeout: TimeInterval = 5,
+                                        current: () -> Double?,
+                                        makeClient: (Double) -> MidiClient = {
+                                            MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: $0))
+                                        }) async -> MidiClient? {
+        guard let tempo = await awaitStudioTempo(timeout: timeout, current),
+              !Task.isCancelled else { return nil }
+        return makeClient(tempo)
+    }
+
+    /// Make the drums + bass MIDI for the open track (needs its stems). Progress lands in `midiState`.
+    func makeMidi() {
+        guard FeatureFlags.trackInfo, let url = currentURL, !midiState.isWorking else { return }
+        let path = agentURL(url).path
+        midiTask?.cancel()
+        midiStateBeforePreparation = midiState
+        midiRouteBeforePreparation = midiRoute
+        midiRoute = nil
+        studioMidiPhase = nil
+        #if MOCA_LIVE_DEV
+        if AgentAPI.isStudioPath(path) { studioMidiPhase = "Starting Studio…" }
+        #endif
+        midiState = .queued(position: 0)
+        midiTask = Task { [weak self] in
+            #if MOCA_LIVE_DEV
+            let route = await StudioStartup.shared.route(for: path)
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            let studio = route == .studio
+            self?.studioFallback = route == .unavailable
+            #else
+            let studio = false
+            #endif
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            self?.midiRoute = studio ? "Studio 26" : "Legacy"
+            let client: MidiClient
+            if studio {
+                self?.studioMidiPhase = "Detecting tempo…"
+                let prepared = await Self.prepareStudioMidiClient(current: { [weak self] in
+                    guard let self, self.currentURL == url else { return nil }
+                    return self.beatGrid?.bpm ?? self.displayBPM.map(Double.init)
+                })
+                guard !Task.isCancelled, self?.currentURL == url else { return }
+                self?.clearStudioMidiPreparation()
+                guard let prepared else {
+                    self?.midiState = .failed("Couldn't detect tempo. Wait for BPM detection, then retry.")
+                    return
+                }
+                client = prepared
+            } else {
+                self?.clearStudioMidiPreparation()
+                if let installed = MidiClient.installed(sourcePath: path) {
+                    self?.midiState = .ready(installed)
+                    return
+                }
+                client = .shared
+            }
+            let result = await client.make(sourcePath: path) { [weak self] state in
+                await self?.applyMidiProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            switch result {
+            case .success(let set):
+                if studio {
+                    self.studioGuide = set
+                    StudioSelection.local.remember(set, for: URL(fileURLWithPath: path))
+                }
+                self.midiState = .ready(set)
+                self.addDebugLog("MIDI: \(set.manifest.files.count) files in \(set.directory.path)")
+            case .failure(.offline): self.midiState = .offline
+            case .failure(.needsStems): self.midiState = .needsStems
+            case .failure(.cancelled): self.midiState = .idle
+            case .failure(let error):
+                self.midiState = .failed(error.message)
+                self.addDebugLog("MIDI failed: \(error.message)")
+            }
+        }
+    }
+
+    private func clearStudioMidiPreparation() {
+        studioMidiPhase = nil
+        midiStateBeforePreparation = nil
+        midiRouteBeforePreparation = nil
+    }
+
+    func cancelStudioMidiPreparation() {
+        guard studioMidiPhase != nil else { return }
+        midiTask?.cancel()
+        midiTask = nil
+        if let previous = midiStateBeforePreparation, case .ready = previous {
+            midiState = previous
+        } else {
+            midiState = studioGuide.map { .ready($0) } ?? midiStateBeforePreparation ?? .idle
+        }
+        midiRoute = midiRouteBeforePreparation
+        clearStudioMidiPreparation()
+    }
+
+    private func applyMidiProgress(_ state: MidiState, for url: URL) {
+        guard !Task.isCancelled, currentURL == url, midiTask?.isCancelled == false else { return }
+        midiState = state
+    }
+
+    /// Separate the open track with the local agent (dev builds). Progress lands in `stemsState`.
+    func separateStems() {
+        guard FeatureFlags.trackInfo, let url = currentURL, !stemsState.isWorking, stemsState != .ready else { return }
+        stemsTask?.cancel()
+        let path = agentURL(url).path
+        studioStemsPhase = nil
+        #if MOCA_LIVE_DEV
+        if AgentAPI.isStudioPath(path) { studioStemsPhase = "Starting Studio…" }
+        #endif
+        stemsState = .queued(position: 0)
+        stemsTask = Task { [weak self] in
+            #if MOCA_LIVE_DEV
+            let route = await StudioStartup.shared.route(for: path)
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            let studio = route == .studio
+            self?.studioFallback = route == .unavailable
+            #else
+            let studio = false
+            #endif
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            self?.studioStemsPhase = nil
+            let client = studio ? StemClient(base: AgentAPI.studio) : .shared
+            let result = await client.separate(url, agentPath: path) { [weak self] state in
+                await self?.applyStemsProgress(state, for: url)
+            }
+            guard let self, !Task.isCancelled, self.currentURL == url else { return }
+            switch result {
+            case .success(let set):
+                await self.loadStemSet(set, for: url)
+            case .failure(.offline):
+                self.stemsState = .offline
+                // The click was a request to separate: start the engine right away (once per track), and
+                // startLocalEngine() resumes the separation when it's up.
+                if !studio, self.engineAutoStartURL != url, LocalEngine.isInstalled {
+                    self.engineAutoStartURL = url
+                    self.startLocalEngine()
+                }
+            case .failure(.cancelled):
+                self.stemsState = .idle
+            case .failure(let error):
+                self.stemsState = .failed(error.message)
+                self.addDebugLog("Stems failed: \(error.message)")
+            }
+        }
+    }
+
+    /// Starts the local agent through its helper, waits for it, then picks up what was waiting on it:
+    /// a separation the user asked for, and the labels.
+    func startLocalEngine() {
+        guard engineStart != .starting else { return }
+        guard LocalEngine.requestStart() else {
+            engineStart = .notInstalled
+            return
+        }
+        engineStart = .starting
+        engineTask?.cancel()
+        engineTask = Task { [weak self] in
+            let up = await LocalEngine.waitUntilUp()
+            guard let self, !Task.isCancelled else { return }
+            guard up else {
+                self.engineStart = .failed
+                return
+            }
+            self.engineStart = .idle
+            self.addDebugLog("Local engine started")
+            if self.stemsState == .offline {
+                self.stemsState = .idle
+                self.separateStems()
+            }
+            if self.trackInfo == .offline { self.retryTrackInfo() }
+        }
+    }
+
+    private func applyStemsProgress(_ state: StemsState, for url: URL) {
+        guard !Task.isCancelled, currentURL == url, stemsTask?.isCancelled == false else { return }
+        stemsState = state
+    }
+
+    /// Stops following the job (the agent keeps it, so asking again later picks it up where it is).
+    func cancelStems() {
+        stemsTask?.cancel()
+        stemsTask = nil
+        studioStemsPhase = nil
+        stemsState = StemsState.initial
+    }
+
+    // MARK: Analyzer
+
+    /// Points the analyzer at the mix and / or stems (empty turns it off). A stem works while the stems play
+    /// (mixer drawer open); the mix taps the key-shift unit, i.e. exactly what goes to the speakers.
+    func setAnalyzer(_ targets: [AnalyzerTarget]) {
+        guard FeatureFlags.freqAnalyzer else { return }
+        var sources: [(target: AnalyzerTarget, node: AVAudioNode)] = []
+        for target in targets {
+            let node: AVAudioNode?
+            switch target {
+            case .mix: node = pitchUnit
+            case .stem(let kind): node = stemPlayer.node(for: kind)
+            }
+            if let node, !sources.contains(where: { $0.target == target }) { sources.append((target, node)) }
+        }
+        freqAnalyzer.set(sources)
+        analyzerTargets = freqAnalyzer.targets
+    }
+
+    /// Click: analyze only this (again: off). Shift-click (`adding`): add it to / take it out of the overlay.
+    func toggleAnalyzer(_ target: AnalyzerTarget, adding: Bool = false) {
+        if adding {
+            setAnalyzer(analyzerTargets.contains(target) ? analyzerTargets.filter { $0 != target } : analyzerTargets + [target])
+        } else {
+            setAnalyzer(analyzerTargets == [target] ? [] : [target])
+        }
+    }
+
+    // Leave the master at unity for inspection. Pre-fader taps can still read each stem.
+    var shouldMonitorStems: Bool { isStemMixActive && (isStemMixDirty || audition != nil || auditioningProposal != nil) }
+
+    private func updateMonitoring() {
+        guard stemPlayer.isAttached else { return }
+        let monitor = shouldMonitorStems
+        playerNode?.volume = monitor ? 0 : 1
+        stemPlayer.apply(stemLanes, audible: monitor, audition: audition, proposed: auditioningProposal)
+    }
+
+    func setStemMixActive(_ active: Bool) {
+        guard isStemMixActive != active else { return }
+        if !active { endAudition() }
+        isStemMixActive = active
+        guard stemPlayer.isAttached else { return }
+        if isPlaying { restartForMixChange() }
+        else { updateMonitoring() }
+    }
+
+    private func restartForMixChange() {
+        guard let playerNode, let audioFile else { return }
+        guard isStemMixActive else {
+            playerNode.volume = 1
+            stemPlayer.stop()
+            return
+        }
+        // Reopening an edited mix must start all sources from the very same frame.
+        // No delayed main-mute task may survive a seek or a rapid close/reopen.
+        if shouldMonitorStems || loopFrames != nil {
+            seek(to: Double(currentFramePosition()) / audioFile.processingFormat.sampleRate)
+            return
+        }
+        updateMonitoring()
+        let rate = audioFile.processingFormat.sampleRate
+        // Project the last rendered source frame onto the shared start time.
+        // A cold decoder may consume the initial lead. Never play against an expired clock.
+        for lead in [0.05, 0.15] {
+            let start = StemPlayer.sharedStartTime(lead: lead)
+            var position = Double(currentFramePosition()) / rate + lead * Double(playbackRate)
+            if let render = playerNode.lastRenderTime, render.isHostTimeValid, render.isSampleTimeValid,
+               start.hostTime >= render.hostTime, let clock = playerNode.playerTime(forNodeTime: render) {
+                let advance = AVAudioTime.seconds(forHostTime: start.hostTime - render.hostTime)
+                position = Double(startingFramePosition) / rate + Double(clock.sampleTime) / clock.sampleRate
+                    + advance * Double(playbackRate)
+            }
+            stemPlayer.prepare(from: max(0, position))
+            if start.hostTime > StemPlayer.sharedStartTime(lead: 0.005).hostTime {
+                stemPlayer.start(at: start)
+                return
+            }
+        }
+        // Both deadlines missed. Re-anchor every player to the same source frame.
+        seek(to: Double(currentFramePosition()) / rate)
+    }
+
+    /// Anything moved off unity / muted / soloed (the drawer shows "Reset").
+    var isStemMixDirty: Bool {
+        stemLanes.contains { $0.volume != 1 || $0.isMuted || $0.isSoloed }
+    }
+
+    func toggleStemMute(_ kind: StemKind) {
+        guard let i = stemLanes.firstIndex(where: { $0.kind == kind }) else { return }
+        stemLanes[i].isMuted.toggle()
+    }
+
+    /// Click = toggle this lane's solo; exclusive = solo only this one (⌥-click).
+    func toggleStemSolo(_ kind: StemKind, exclusive: Bool = false) {
+        guard let i = stemLanes.firstIndex(where: { $0.kind == kind }) else { return }
+        let on = !stemLanes[i].isSoloed
+        if exclusive {
+            for j in stemLanes.indices { stemLanes[j].isSoloed = (j == i) && on }
+        } else {
+            stemLanes[i].isSoloed = on
+        }
+    }
+
+    func setStemVolume(_ kind: StemKind, _ volume: Double) {
+        guard let i = stemLanes.firstIndex(where: { $0.kind == kind }) else { return }
+        stemLanes[i].volume = min(max(volume, 0), 1.5)
+    }
+
+    /// Global M: mutes every lane, or unmutes them all when they already are.
+    func toggleMuteAllStems() {
+        let allMuted = !stemLanes.isEmpty && stemLanes.allSatisfy(\.isMuted)
+        for i in stemLanes.indices { stemLanes[i].isMuted = !allMuted }
+    }
+
+    /// Global S: solo clear.
+    func clearStemSolos() {
+        for i in stemLanes.indices { stemLanes[i].isSoloed = false }
+    }
+
+    /// What dragging / copying a lane exports (nil until the stems are loaded).
+    func stemExportRequest(_ kind: StemKind) -> StemExport.Request? {
+        guard let set = currentStemSet, let url = currentURL,
+              let file = set.files.first(where: { $0.kind == kind }) else { return nil }
+        let bpm = beatGrid?.bpm ?? displayBPM.map(Double.init)
+        return StemExport.Request(source: file.url, kind: kind, trackName: url.deletingPathExtension().lastPathComponent,
+                                  bpm: bpm.map { abs($0 - $0.rounded()) < 0.06 ? $0.rounded() : ($0 * 10).rounded() / 10 },
+                                  offsetFrames: stemPlayer.offsetFrames)
+    }
+
+    func resetStemMix() {
+        for i in stemLanes.indices {
+            stemLanes[i].volume = 1
+            stemLanes[i].isMuted = false
+            stemLanes[i].isSoloed = false
+        }
+    }
 
     private func resetCues() {
         dropMomentTask?.cancel()
@@ -1212,6 +2121,8 @@ final class AudioPlayerViewModel: ObservableObject {
         stopPlayback()
         stopEngine()
         analysisTask?.cancel()
+        waveformGeneration &+= 1
+        waveformPreviewSamples = []
         bpmAnalysisTask?.cancel()
         keyAnalysisTask?.cancel()
         spectrogramTask?.cancel()
@@ -1219,6 +2130,8 @@ final class AudioPlayerViewModel: ObservableObject {
         qualityAnalysisTask?.cancel()
         cancelWaveformFamily(for: previousURL)
         resetCues()
+        resetTrackInfo()
+        resetStems()
         duration = 0
         waveformSamples = []
         coloredWaveformData = nil
@@ -1234,22 +2147,35 @@ final class AudioPlayerViewModel: ObservableObject {
         isAnalyzingQuality = false
         resetPlaybackTelemetry()
         currentURL = nil
+        sourceURL = nil
         releaseSecurityScopedResource()
     }
 
     private func stopPlayback() {
+        loopFrames = nil
+        studioLoop = nil
         playGeneration &+= 1  // invalidate any pending completion
         playerNode?.stop()
+        stemPlayer.stop()
         isPlaying = false
         stopPlaybackLoop()
         clearRealtimePlaybackMetrics()
     }
 
     private func stopEngine() {
+        setAnalyzer([])   // remove its taps before the nodes go away
         disableRealtimeMeters()
+        audition = nil
+        auditioningProposal = nil
+        previewUnavailable = false
+        previewURL = nil
+        stemPlayer.detach()
         audioEngine?.stop()
         audioEngine = nil
         playerNode = nil
+        pitchUnit = nil
+        resetKey()
+        playbackRate = 1
         audioFile = nil
         startingFramePosition = 0
     }
@@ -1289,3 +2215,21 @@ final class AudioPlayerViewModel: ObservableObject {
         return String(format: "%02d:%02d", minutes, seconds)
     }
 }
+
+#if MOCA_LIVE_DEV
+@MainActor
+enum ReviewLoopCommand {
+    @discardableResult
+    static func apply(proposal: MidiProposal, player: AudioPlayerViewModel,
+                      selection: inout Range<Double>?, selectionLoop: inout Range<Double>?,
+                      viewport: inout StemViewport) -> Bool {
+        guard let range = proposal.reviewLoop(trackDuration: player.duration),
+              let actual = player.setStudioLoop(range) else { return false }
+        let normalized = (actual.lowerBound / player.duration)..<(actual.upperBound / player.duration)
+        selection = normalized
+        selectionLoop = actual
+        PlayerTabSelection.reveal(normalized, viewport: &viewport)
+        return true
+    }
+}
+#endif

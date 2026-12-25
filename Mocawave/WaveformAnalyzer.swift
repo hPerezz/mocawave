@@ -1,7 +1,7 @@
 import Accelerate
 import AVFoundation
 
-enum WaveformAnalyzer {
+nonisolated enum WaveformAnalyzer {
     enum WaveformError: LocalizedError {
         case audioFileOpen(url: URL, underlying: NSError)
         case audioRead(
@@ -89,7 +89,7 @@ enum WaveformAnalyzer {
     nonisolated private static let coloredWaveformGreenSuppression: Float = 0.55
     nonisolated private static let coloredWaveformBlueSuppression: Float = 0.65
 
-    private final class MonoPCMDecoder {
+    nonisolated private final class MonoPCMDecoder {
         let totalFrames: Int64
         let sampleRate: Float
 
@@ -133,6 +133,11 @@ enum WaveformAnalyzer {
             self.sampleRate = Float(processingFormat.sampleRate)
         }
 
+        /// A read failure with less than a second (or 2 %) of the file left.
+        static func isTruncatedTail(remaining: Int64, total: Int64, sampleRate: Double) -> Bool {
+            remaining <= Int64(max(sampleRate, 1)) || Double(remaining) <= Double(total) * 0.02
+        }
+
         func decode(_ body: (UnsafePointer<Float>, Int) throws -> Void) throws {
             var chunkIndex = 0
             while true {
@@ -149,6 +154,11 @@ enum WaveformAnalyzer {
                     try autoreleasepool {
                         try audioFile.read(into: readBuffer, frameCount: requestedFrameCount)
                     }
+                } catch where Self.isTruncatedTail(remaining: remainingFrames, total: totalFrames,
+                                                     sampleRate: audioFile.processingFormat.sampleRate) {
+                    // MP3s often promise a few more frames than they hold (truncated last frame, padded
+                    // header): a failure in the last second is the end of the audio, not a broken file.
+                    break
                 } catch {
                     throw WaveformError.audioRead(
                         url: sourceURL,
@@ -182,19 +192,19 @@ enum WaveformAnalyzer {
                     monoScratch = [Float](repeating: 0, count: frameLength)
                 }
 
-                let scale = 1.0 / Float(channelCount)
+                var scale = 1.0 / Float(channelCount)
                 try monoScratch.withUnsafeMutableBufferPointer { monoBuffer in
                     guard let monoBase = monoBuffer.baseAddress else {
                         throw WaveformError.missingChannelData(format: Self.describe(format: readBuffer.format))
                     }
 
-                    for sampleIndex in 0..<frameLength {
-                        var mixedSample: Float = 0
-                        for channel in 0..<channelCount {
-                            mixedSample += channelData[channel][sampleIndex]
-                        }
-                        monoBase[sampleIndex] = mixedSample * scale
+                    // Accumulate each channel in legacy order before applying the scale.
+                    let length = vDSP_Length(frameLength)
+                    vDSP_vclr(monoBase, 1, length)
+                    for channel in 0..<channelCount {
+                        vDSP_vadd(monoBase, 1, channelData[channel], 1, monoBase, 1, length)
                     }
+                    vDSP_vsmul(monoBase, 1, &scale, monoBase, 1, length)
 
                     try body(UnsafePointer(monoBase), frameLength)
                 }
@@ -222,8 +232,10 @@ enum WaveformAnalyzer {
         }
     }
 
-    nonisolated static func analyze(url: URL, targetSamples: Int) throws -> [Float] {
-        try analyzeWithAudioFile(url: url, targetSamples: targetSamples)
+    nonisolated static func analyze(
+        url: URL, targetSamples: Int, onPreview: (@Sendable ([Float]) -> Void)? = nil
+    ) throws -> [Float] {
+        try analyzeWithAudioFile(url: url, targetSamples: targetSamples, onPreview: onPreview)
     }
 
     nonisolated static func analyzeColoredWaveform(url: URL, targetColumns: Int = 2000) throws -> ColoredWaveformData {
@@ -295,7 +307,9 @@ enum WaveformAnalyzer {
 
     // MARK: - Analyze with AudioFile
 
-    private static func analyzeWithAudioFile(url: URL, targetSamples: Int) throws -> [Float] {
+    private static func analyzeWithAudioFile(
+        url: URL, targetSamples: Int, onPreview: (@Sendable ([Float]) -> Void)?
+    ) throws -> [Float] {
         let decoder = try MonoPCMDecoder(url: url)
         let totalFrames = decoder.totalFrames
         guard totalFrames > 0 else { return [] }
@@ -321,15 +335,40 @@ enum WaveformAnalyzer {
         var currentBassEnergy: Float = 0
         var fftCountInSample = 0
         var frameIndex: Int64 = 0
+        let previewFractions = [0.02, 0.10, 0.25, 0.50, 0.75]
+        var nextPreview = 0
 
         try decoder.decode { monoData, frameLength in
-            for frame in 0..<frameLength {
+            var frame = 0
+            while frame < frameLength {
                 if frame.isMultiple(of: 1024) {
                     try Task.checkCancellation()
                 }
 
-                fftBuffer[fftBufferPos] = monoData[frame]
-                fftBufferPos += 1
+                // Limit each copy to the next FFT, cancellation checkpoint or sample
+                // boundary. Use the original division to retain floating-point bin rounding.
+                let limit = min(frameLength - frame, fftSize - fftBufferPos, 1024 - frame % 1024)
+                var span = limit
+                if Int(Double(frameIndex + Int64(limit)) / framesPerSample) > currentSample {
+                    var lower = 1
+                    var upper = limit
+                    while lower < upper {
+                        let middle = lower + (upper - lower) / 2
+                        if Int(Double(frameIndex + Int64(middle)) / framesPerSample) > currentSample {
+                            upper = middle
+                        } else {
+                            lower = middle + 1
+                        }
+                    }
+                    span = lower
+                }
+                fftBuffer.withUnsafeMutableBufferPointer { buffer in
+                    buffer.baseAddress!.advanced(by: fftBufferPos).update(
+                        from: monoData.advanced(by: frame), count: span
+                    )
+                }
+                fftBufferPos += span
+                frame += span
 
                 if fftBufferPos >= fftSize {
                     let energy = bassEnergy(
@@ -342,11 +381,10 @@ enum WaveformAnalyzer {
                     fftBufferPos = 0
                 }
 
-                frameIndex += 1
+                frameIndex += Int64(span)
                 let sampleIndex = Int(Double(frameIndex) / framesPerSample)
                 if sampleIndex > currentSample {
                     if fftBufferPos > 0 {
-                        for index in fftBufferPos..<fftSize { fftBuffer[index] = 0 }
                         let energy = bassEnergy(
                             from: fftBuffer, count: fftBufferPos,
                             fftSetup: fftSetup, window: hannWindow,
@@ -361,13 +399,25 @@ enum WaveformAnalyzer {
                     currentBassEnergy = 0
                     fftCountInSample = 0
                     currentSample = min(sampleIndex, clampedTarget - 1)
+                    if let onPreview, nextPreview < previewFractions.count,
+                       Double(currentSample) / Double(clampedTarget) >= previewFractions[nextPreview] {
+                        // Only completed bins are visible; normalize a COW copy rather than
+                        // mutating the accumulator used to produce the final waveform.
+                        var preview = samples
+                        normalize(&preview)
+                        try Task.checkCancellation()
+                        onPreview(preview)
+                        while nextPreview < previewFractions.count,
+                              Double(currentSample) / Double(clampedTarget) >= previewFractions[nextPreview] {
+                            nextPreview += 1
+                        }
+                    }
                 }
             }
         }
 
         if currentSample < samples.count {
             if fftBufferPos > 0 {
-                for index in fftBufferPos..<fftSize { fftBuffer[index] = 0 }
                 let energy = bassEnergy(
                     from: fftBuffer, count: fftBufferPos,
                     fftSetup: fftSetup, window: hannWindow,

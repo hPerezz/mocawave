@@ -1,0 +1,119 @@
+# Mocawave 1.6: como usar
+
+Guia para instalar, analisar as suas músicas, montar um set e levar para o rekordbox.
+
+## 1. Instalar
+
+Precisa de um Mac com Apple silicon e do Xcode (App Store, aberto uma vez). No Terminal:
+
+```bash
+git clone -b codex/mocawave-1.6 https://github.com/hPerezz/mocawave.git
+```
+
+```bash
+cd mocawave && zsh scripts/mocawave-1.6.zsh
+```
+
+O script compila (alguns minutos na primeira vez), instala em `~/Applications/Mocawave 1.6.app`, abre o app e liga a
+Moca, a IA do app. **Deixe essa janela do Terminal aberta** enquanto conversa com a Moca. Nas próximas vezes, rode o
+mesmo script. Ele só compila de novo quando o código mudou. Para atualizar: `git pull` e rode o script.
+
+O que é opcional, e o que cada coisa libera:
+
+| O quê | Para quê | Como |
+|---|---|---|
+| Claude Code | Conversar com a Moca | Instale em claude.com/claude-code, rode `claude` e entre na sua conta |
+| Chave da OpenAI + ffmpeg | Descrição, gêneros, voz e clima de cada faixa, ouvidos por IA | `brew install ffmpeg` e o passo 3 |
+| Leitor do rekordbox | Ver as playlists do rekordbox na lateral | `brew install uv`; o script instala o leitor na próxima vez (cerca de 45 MB) |
+| Modelos de escuta locais | Níveis de groove, voz e clima, sem chave | `brew install uv`, depois `zsh scripts/setup-ears.zsh` (macOS 15+; os modelos não permitem uso comercial) |
+
+Sem nada disso continuam funcionando: BPM, tom, energia, seções, qualidade do arquivo, montar o set à mão e exportar.
+Em **Ajustes › Status** você vê o que está ligado.
+
+## 2. Colocar as suas músicas
+
+Arraste arquivos, pastas ou playlists (`.m3u8`) para **Solte faixas, pastas ou playlists**, no canto inferior esquerdo.
+Aceita MP3, WAV, AAC, M4A, FLAC e AIFF. A análise começa sozinha e aparece em **Fila de análise**.
+
+Os seus arquivos não são alterados. Notas e sets ficam no app.
+
+### Playlists do rekordbox
+
+Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para o rekordbox 6 e 7, que pode ficar aberto, e a
+janela do Terminal precisa estar rodando.
+
+- A seção recolhe inteira, e cada pasta também. O botão ↻ lê de novo.
+- O Mocawave só lê uma cópia. Nada muda no rekordbox.
+- **Criar set** faz um set novo com as faixas da playlist, na mesma ordem.
+- **12/50** quer dizer que 12 das 50 faixas podem tocar agora. As outras aparecem apagadas, com o motivo: disco
+  desconectado, arquivo que não existe mais ou pasta ainda não adicionada. Para esta última, use **Adicionar pasta…**.
+- Os cues do rekordbox não vêm junto.
+
+O leitor é o pyrekordbox, um projeto aberto que não é da AlphaTheta. Uma versão nova do rekordbox pode fazer ele parar de
+funcionar; o resto do app continua.
+
+## 3. Colocar a chave da OpenAI
+
+1. Crie uma chave em platform.openai.com/api-keys.
+2. No Mocawave: **Ajustes (⌘,) › Análise › Chave da API**. Cole e clique em **Salvar**.
+
+- Custa cerca de US$ 0,08 por faixa, uma vez só, cobrado pela OpenAI na sua conta.
+- O áudio das faixas vai para a OpenAI.
+- Até 200 faixas novas o app ouve sozinho. Acima disso, mostra o preço e espera o seu clique. Dá para mudar em
+  **Ouvir sozinho**: até 25, ou sempre perguntar.
+- A chave fica no arquivo `.env` da pasta do projeto, que o git ignora. Não mande esse arquivo para ninguém.
+
+## 4. Montar o set
+
+- **Com a Moca:** clique em **Novo set** e descreva a noite: duração, estilos, a música da virada e a hora dela.
+- **À mão:** com o set aberto, busque no campo **Buscar faixas para incluir**.
+- **Mudar a ordem:** arraste a faixa pela lista. A borda mostra se ela combina com as vizinhas naquele lugar: verde
+  combina, laranja é talvez, vermelho não combina.
+- **Trocar uma faixa:** passe o mouse na faixa e clique nas setas, ou use o botão direito. Aparecem primeiro
+  as que mais combinam; role para ver mais. O play mostra a onda logo abaixo; clique nela para pular.
+- **Adicionar antes ou depois:** clique com o botão direito numa faixa e escolha **Adicionar faixa antes…** ou
+  **Adicionar faixa depois…**. A lista traz as que combinam com as duas vizinhas.
+- **Encaixar uma música nova:** abra a música no player e clique em **← Planejar**. O Mocawave mostra o
+  melhor lugar para ela no set aberto, ou no set em que ela mais combina. **Ver lugar** rola até esse ponto e mostra a
+  faixa entre as vizinhas, sem mudar nada. **Outro lugar ou set** traz as outras opções, e dá para desfazer.
+- **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
+- **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
+  encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.
+- O **!** laranja avisa que o arquivo tem qualidade baixa. Passe o mouse para ver o motivo.
+
+## 5. Levar para o rekordbox
+
+Só na primeira vez, nas Preferências do rekordbox:
+
+1. **View › Layout:** ligue **rekordbox xml**.
+2. **Advanced › Database › rekordbox xml:** escolha o arquivo que o Mocawave mostra em **Ajustes › rekordbox**.
+
+Em cada set:
+
+1. No Mocawave, clique em **Exportar**.
+2. No rekordbox, abra **rekordbox xml** na barra lateral, atualize e clique no set em **Playlists › Mocawave**.
+3. Selecione todas as faixas, botão direito, **Import To Collection**.
+4. Botão direito no set, **Import Playlist**.
+
+**Atenção:** o passo 3 troca os cues que essas faixas já tinham no rekordbox. Para levar só a ordem, pule o passo 3 ou
+escolha não levar cues em **Ajustes › rekordbox**. Teste antes com um set pequeno.
+
+## 6. Ajustes
+
+**Geral** tem idioma (inglês ou português; feche e abra o app para trocar), tema claro ou
+escuro e a notação do tom: Camelot (8A) ou notas (Am).
+
+## Ainda não faz
+
+- **Em breve**, só anunciado no app: contas (Beatport, Spotify, SoundCloud e outras) e sugestões de fora da biblioteca.
+- A tela de análise, stems e MIDI ainda está em inglês.
+- Separar stems e gerar MIDI dependem de serviços que não vêm neste repositório.
+- A importação no rekordbox foi conferida pelo formato do arquivo, não com um set importado de verdade.
+
+## Se algo der errado
+
+| O que aparece | O que fazer |
+|---|---|
+| A Moca não responde | Rode `zsh scripts/mocawave-1.6.zsh` e deixe a janela aberta |
+| "Quit Mocawave 1.6 first" | Feche o app e rode o script de novo. Há uma versão nova para instalar |
+| As faixas não ganham descrição | Veja **Ajustes › Status**: falta a chave ou o ffmpeg |
