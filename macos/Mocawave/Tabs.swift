@@ -319,6 +319,7 @@ struct MocawaveRootView: View {
                         .environment(\.heardTracks, browserSession.signals.heard).environment(\.measuredTracks, browserSession.signals.sounds)
                         .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
                         .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
+                        .environment(\.waveInList) { [waves = browserSession.waveformQueue] in waves.known($0) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .overlay {
@@ -342,6 +343,7 @@ struct MocawaveRootView: View {
                     .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
                     .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
                         .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
+                        .environment(\.waveInList) { [waves = browserSession.waveformQueue] in waves.known($0) }
             }
         }
         .onAppear { browserSession.waveformQueue.fetch = { await DJSetAgent.waves($0) } }

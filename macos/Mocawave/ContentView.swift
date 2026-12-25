@@ -904,10 +904,10 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                if !viewModel.waveformSamples.isEmpty || !viewModel.waveformPreviewSamples.isEmpty {
+                if showsWave {
                     PlayerWave(vm: viewModel)
                 }
-                if viewModel.waveformSamples.isEmpty && viewModel.waveformPreviewSamples.isEmpty {
+                if !showsWave {
                     if viewModel.duration > 0 {
                         ZStack {
                             PendingWaveformView(
@@ -1406,6 +1406,12 @@ struct ContentView: View {
         isImportingAudio = true
     }
 
+    @Environment(\.waveInList) private var waveInList
+    /// Something to draw already: the list may know the track before it is read here.
+    private var showsWave: Bool {
+        !viewModel.waveformSamples.isEmpty || !viewModel.waveformPreviewSamples.isEmpty
+            || viewModel.duration > 0 && viewModel.loadedURL.flatMap { waveInList($0.standardizedFileURL) } != nil
+    }
     private var waveformSections: [WaveformSection] { PlayerWave.sections(viewModel) }
 
     // MARK: Drawers

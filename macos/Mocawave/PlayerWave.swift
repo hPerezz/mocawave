@@ -32,21 +32,91 @@ struct PlayerWave: View {
             .map { WaveformSection(start: $0.time / vm.duration, color: $0.kind.color, label: $0.kind.letter, name: $0.kind.title) }
     }
 
+    @Environment(\.waveInList) private var waveInList
+
     var body: some View {
         let sections = Self.sections(vm)
         VStack(spacing: 3) {
-            if look != .plain, let columns = vm.coloredWaveformData?.columns, !columns.isEmpty, !vm.waveformSamples.isEmpty {
-                ColoredWaveformView(samples: vm.waveformSamples, columns: columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction)
-            } else {
-                WaveformView(samples: vm.waveformSamples.isEmpty ? vm.waveformPreviewSamples : vm.waveformSamples,
-                             progress: vm.progress, onSeek: vm.seekToFraction)
+            // The wave of the list is there at once, in colour, until the finer one is ready.
+            PlayerWaveBody(vm: vm, look: look, early: vm.loadedURL.flatMap { waveInList($0.standardizedFileURL) }).id(vm.loadedURL)
+            // Its place is kept from the start, so finding the sections moves nothing.
+            ZStack {
+                if sections.isEmpty { Rectangle().fill(Color.ink.opacity(0.05)).transition(.opacity).accessibilityHidden(true) }
+                else { SectionStrip(sections: sections, progress: vm.progress) { vm.seekToFraction($0) }.transition(.opacity) }
             }
-            if !sections.isEmpty {
-                SectionStrip(sections: sections, progress: vm.progress) { vm.seekToFraction($0) }.frame(height: Self.strip)
-            }
+            .frame(height: Self.strip)
+            .animation(.easeOut(duration: 0.18), value: sections.isEmpty)
         }
         .onAppear { vm.prepareColoredWaveform() }
         .onChange(of: look) { _ in vm.prepareColoredWaveform() }
+    }
+}
+
+/// One track's sound. It rises from the middle line when the track opens, and only gets finer after that.
+private struct PlayerWaveBody: View {
+    @ObservedObject var vm: AudioPlayerViewModel
+    let look: WaveLook
+    let early: DJWaveformBars?
+    @State private var risen = false
+
+    var body: some View {
+        let columns = vm.coloredWaveformData?.columns ?? []
+        let fine = !columns.isEmpty && !vm.waveformSamples.isEmpty
+        ZStack {
+            if look == .plain {
+                WaveformView(samples: plain, progress: vm.progress, onSeek: vm.seekToFraction)
+            } else if fine {
+                ColoredWaveformView(samples: vm.waveformSamples, columns: columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction)
+                    .transition(.opacity)
+            } else if let early, early.hasBands {
+                ColoredWaveformView(samples: early.levels, columns: early.columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction)
+                    .transition(.opacity)
+            } else {
+                // Nobody has read this one yet: quiet, so the colours come in instead of replacing white.
+                WaveformView(samples: plain, progress: vm.progress, onSeek: vm.seekToFraction).opacity(0.3).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: fine)
+        .scaleEffect(x: 1, y: risen || MocaMotion.reduceMotion ? 1 : 0.2)
+        .opacity(risen ? 1 : 0)
+        .onAppear { withAnimation(.easeOut(duration: MocaMotion.reduceMotion ? 0.1 : 0.18)) { risen = true } }
+    }
+
+    private var plain: [Float] {
+        if !vm.waveformSamples.isEmpty { return vm.waveformSamples }
+        return early?.levels ?? vm.waveformPreviewSamples
+    }
+}
+
+extension DJWaveformBars {
+    /// As the player draws them.
+    var columns: [WaveformAnalyzer.ColoredWaveformData.Column] {
+        guard let low, let mid, let high else { return [] }
+        return levels.indices.map { index in
+            let parts = [low, mid, high].map { Float($0[index]) / 255 }
+            return .init(height: levels[index], red: parts[0], green: parts[1] * 0.7, blue: parts[2], low: parts[0], mid: parts[1], high: parts[2])
+        }
+    }
+}
+
+private struct WaveInListKey: EnvironmentKey { static let defaultValue: (URL) -> DJWaveformBars? = { _ in nil } }
+extension EnvironmentValues {
+    /// The small wave the lists already have of a file.
+    var waveInList: (URL) -> DJWaveformBars? {
+        get { self[WaveInListKey.self] }
+        set { self[WaveInListKey.self] = newValue }
+    }
+}
+
+/// How a name with a colour is shown: a tint, and a line of the full colour where it starts.
+struct MocaTint: View {
+    let color: Color
+    var strong = false
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Rectangle().fill(color.opacity(strong ? 0.54 : 0.22))
+            Rectangle().fill(color).frame(width: 2)
+        }
     }
 }
 
@@ -65,8 +135,7 @@ struct SectionStrip: View {
                 let current = progress >= section.start && progress < end
                 Button { go(section.start) } label: {
                     ZStack(alignment: .leading) {
-                        Rectangle().fill(section.color.opacity(current ? 0.54 : 0.22))
-                        Rectangle().fill(section.color).frame(width: 2)
+                        MocaTint(color: section.color, strong: current)
                         if width > 14, let name = section.name, let letter = section.label {
                             Text(verbatim: width > 38 ? name : letter)
                                 .font(.system(size: 10, weight: .medium)).foregroundColor(.ink.opacity(current ? 1 : 0.93))

@@ -140,8 +140,8 @@ struct DJSetExportReady: View {
     private var pads: [DJCueCode] { cues == .all ? DJCueCode.allCases : [.enter, .leave] }
 
     private func pad(_ code: DJCueCode) -> some View {
-        Text(code.letter).font(.system(size: 10, weight: .bold)).foregroundColor(.black).frame(width: 16, height: 15)
-            .background(RoundedRectangle(cornerRadius: 3).fill(Color(red: Double(code.colour.red) / 255, green: Double(code.colour.green) / 255, blue: Double(code.colour.blue) / 255)))
+        Text(code.letter).font(.system(size: 10, weight: .medium)).foregroundColor(.ink.opacity(0.93)).padding(.leading, 2).frame(width: 18, height: 15)
+            .background(MocaTint(color: Color(red: Double(code.colour.red) / 255, green: Double(code.colour.green) / 255, blue: Double(code.colour.blue) / 255)))
     }
 
     private func row<Extra: View>(_ part: Part, _ title: LocalizedStringKey, @ViewBuilder extra: () -> Extra) -> some View {

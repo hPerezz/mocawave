@@ -32,6 +32,9 @@ final class DJWaveformQueue: ObservableObject {
         self.reader = reader
     }
 
+    /// What is in memory for a file, without asking for it.
+    func known(_ url: URL) -> DJWaveformBars? { results[url] ?? kept[url] }
+
     func request(_ incoming: URL) {
         guard incoming.isFileURL else { return }
         let url = incoming.standardizedFileURL
