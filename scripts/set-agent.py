@@ -17,6 +17,11 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /measure           {"tracks": [{"id", "path"}]} -> {"sounds": {id: measurements}}, made here and sent to nobody
     POST /rekordbox         {} -> {"playlists": [{"id", "parent", "name", "folder", "smart", "tracks": [ids]}], "tracks": {id:
                             {"path", "title", "artist", "seconds", "bpm", "key", "exists"}}}, read from a copy and sent to nobody
+    POST /cloud/enter       {"email", "password"} -> the state, or why not. The password is used once and never kept
+    POST /cloud/leave       {} -> the state
+    POST /cloud/look        {"root", "files": {name: [size, changed]}} -> {"want": [names]}, the app's own files to hand over
+    POST /cloud/file/<name> the bytes of one of them
+    POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
     POST /mcp/<secret>      Claude's side of the same tools (MCP over HTTP)
 
 Sent to Claude: the artist's words and, for the tracks it looks at, title, artist, tags, tempo, key, energy,
@@ -29,6 +34,9 @@ track: the audio goes to OpenAI inside the request, with the same measurements w
 import base64, concurrent.futures, json, os, queue, re, secrets, select, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cloud import Cloud, Problem as CloudProblem  # noqa: E402
 
 PORT = int(os.environ.get("MOCA_SET_AGENT_PORT", "47324"))
 MODEL = os.environ.get("MOCA_SET_MODEL", "claude-opus-5-6")
@@ -366,6 +374,16 @@ def save(name, value, *others):
     draft.replace(target)
 
 
+def made(name, folder):
+    """Where the MIDI or the stems made on this Mac are: named in the .env file, or a folder next to this repo."""
+    beside = Path(__file__).resolve().parents[1].parent.parent / folder
+    return [Path(p).expanduser() for p in (saved(name) or "").split(":") if p] or ([beside] if beside.is_dir() else [])
+
+
+CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", saved,
+              made("MOCA_STEMS", "dj-stack/stems/cache"), made("MOCA_MIDI", "midi-agent/cache"))
+
+
 def astra_key():
     return saved(*KEY_NAMES)
 
@@ -378,7 +396,8 @@ def listener():
 
 def state():
     return {"ok": True, "claude": find_claude() is not None, "ears": has_ears(), "ffmpeg": find_ffmpeg() is not None,
-            "key": astra_key() is not None, "listener": listener(), "astra": listener() == "astra" and astra_key() is not None}
+            "key": astra_key() is not None, "listener": listener(), "astra": listener() == "astra" and astra_key() is not None,
+            "cloud": CLOUD.state()}
 
 
 def settings(body):
@@ -697,6 +716,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "forbidden", "message": "Only Mocawave can use this."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
+            if self.path.startswith("/cloud/file/"):
+                CLOUD.take(urllib.parse.unquote(self.path[len("/cloud/file/"):]), self.rfile, size)
+                return self.reply(200, {"ok": True})
             if not 0 < size <= MAX_BODY:
                 return self.reply(413, {"error": "too_big", "message": "This request is too big."})
             body = json.loads(self.rfile.read(size))
@@ -710,6 +732,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Failure as failure:
                     self.reply(502, {"error": failure.code, "message": str(failure)})
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)
+            elif route == "cloud" and key in ("enter", "leave", "look", "send"):
+                self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave,
+                                 "look": lambda: CLOUD.look(body["root"], body["files"]), "send": CLOUD.send}[key]())
             elif route == "result" and key in Turn.waiting:
                 Turn.waiting[key].put({"text": str(body.get("text", "")), "error": bool(body.get("error"))})
                 self.reply(200, {"ok": True})
@@ -717,6 +742,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.mcp(Turn.live[key], body)
             else:
                 self.reply(404, {"error": "not_found", "message": "Nothing is waiting for this."})
+        except CloudProblem as problem:
+            self.close_connection = True
+            self.reply(502, {"error": problem.code, "message": str(problem)})
         except ValueError:
             self.reply(400, {"error": "bad_request", "message": "The request is not valid JSON."})
         except (BrokenPipeError, ConnectionResetError):

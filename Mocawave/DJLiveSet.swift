@@ -222,7 +222,7 @@ final class DJLiveSetStore: ObservableObject {
     @Published private(set) var sets: [DJLiveSet]
 
     private let defaults: UserDefaults
-    private static let storageKey = "DJLiveSetStore.drafts.v1"
+    nonisolated static let storageKey = "DJLiveSetStore.drafts.v1"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

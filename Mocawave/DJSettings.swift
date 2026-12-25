@@ -57,12 +57,13 @@ struct DJSettings: View {
     @Binding var page: Page?
 
     enum Page: String, CaseIterable, Sendable {
-        case general, analysis, rekordbox, accounts, status, about
+        case general, analysis, rekordbox, storage, accounts, status, about
         var title: LocalizedStringKey {
             switch self {
             case .general: return "General"
             case .analysis: return "Analysis"
             case .rekordbox: return "rekordbox"
+            case .storage: return "Storage"
             case .accounts: return "Accounts"
             case .status: return "Status"
             case .about: return "About"
@@ -73,6 +74,7 @@ struct DJSettings: View {
             case .general: return "slider.horizontal.3"
             case .analysis: return "waveform"
             case .rekordbox: return "square.and.arrow.up"
+            case .storage: return "icloud"
             case .accounts: return "person.crop.circle"
             case .status: return "checkmark.circle"
             case .about: return "info.circle"
@@ -103,6 +105,11 @@ struct DJSettings: View {
     @AppStorage(MocaLanguage.key) private var language = MocaLanguage.system
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     @AppStorage(DJSignalQueue.freelyKey) private var freely = 200
+    @AppStorage(DJCloudCopy.key) private var cloudOn = false
+    @ObservedObject private var cloud = DJCloudCopy.shared
+    @State private var email = ""
+    @State private var password = ""
+    @State private var entering = false
     @AppStorage(DJTimedSetExport.Cues.key) private var cues = DJTimedSetExport.Cues.all
     @State private var state: DJSetAgent.State?
     @State private var looked = false
@@ -127,6 +134,7 @@ struct DJSettings: View {
                         switch page {
                         case .analysis: analysis
                         case .rekordbox: rekordbox
+                        case .storage: storage
                         case .accounts: connections
                         case .status: status
                         case .about: about
@@ -148,6 +156,7 @@ struct DJSettings: View {
             // Started or changed outside while this is open: it shows on its own.
             while !Task.isCancelled {
                 if !working { state = await DJSetAgent.state(); looked = true }
+                if page == .storage { await cloud.look() }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
@@ -238,6 +247,83 @@ struct DJSettings: View {
                 }
             }
             note("Once, in rekordbox: turn on rekordbox xml in Preferences › View › Layout, and choose this file in Advanced › Database › rekordbox xml. Every export updates it.")
+        }
+    }
+
+    @ViewBuilder private var storage: some View {
+        section {
+            row("Your Library") {
+                chooser(cloudOn ? Text("This Mac and the cloud") : Text("Only on this Mac"), label: "Where your library is kept") {
+                    pick(Text("Only on this Mac"), on: !cloudOn) { cloudOn = false }
+                    pick(Text("This Mac and the cloud"), on: cloudOn) { cloudOn = true; Task { await cloud.copy(now: true) } }
+                }
+            }
+            if cloudOn { note("This Mac keeps everything and works offline. A copy of your sets, tags, analyses, stems and MIDI goes to the cloud on its own. Your music files are never sent.") }
+            else { note("Sets, tags, analyses, stems and MIDI stay on this Mac. A copy sent before stays in the cloud.") }
+        }
+        if cloudOn {
+            if looked, state == nil { offline }
+            else if let now = cloud.state, !now.ready { warning("This copy of Mocawave does not know its cloud yet.") }
+            else if let now = cloud.state {
+                section("Account") {
+                    if let name = now.email {
+                        row("Signed In") {
+                            HStack(spacing: 8) {
+                                Text(verbatim: name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                                flat("Sign Out") { Task { await cloud.leave() } }.disabled(cloud.working)
+                            }
+                        }
+                    } else {
+                        row("Email") { field { TextField("you@example.com", text: $email).textContentType(.username) }.accessibilityLabel("Email") }
+                        row("Password") { field { SecureField("Password", text: $password).textContentType(.password).onSubmit(enter) } }
+                        HStack {
+                            Spacer()
+                            flat(entering ? "Signing in…" : "Sign In", press: enter).disabled(entering || email.isEmpty || password.isEmpty)
+                        }
+                        note("The password is used once to sign in and is not kept on this Mac.")
+                    }
+                    if let problem = cloud.problem { warning("\(problem)") }
+                }
+                if now.email != nil {
+                    section("Backup") {
+                        row("Last Copy") {
+                            HStack(spacing: 8) {
+                                if cloud.working {
+                                    ProgressView().controlSize(.small)
+                                    Text(now.busy && now.total > 0 ? "\(now.done) of \(now.total)" : "Checking…").foregroundStyle(.secondary).monospacedDigit()
+                                } else {
+                                    Text(now.last.map { Self.when.localizedString(for: Date(timeIntervalSince1970: min($0, Date().timeIntervalSince1970 - 1)), relativeTo: Date()) } ?? "—")
+                                        .foregroundStyle(.secondary)
+                                    flat("Back Up Now") { Task { await cloud.copy(now: true) } }
+                                }
+                            }
+                        }
+                        if !cloud.working, let problem = now.message { warning("\(problem)") }
+                    }
+                }
+            }
+        }
+    }
+
+    private static let when: RelativeDateTimeFormatter = {
+        let format = RelativeDateTimeFormatter()
+        format.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        return format
+    }()
+
+    private func field<Input: View>(@ViewBuilder _ input: () -> Input) -> some View {
+        input().textFieldStyle(.plain).padding(.horizontal, 12).frame(width: 220, height: 28)
+            .background(Color.paper.opacity(0.22), in: Capsule()).overlay(Capsule().strokeBorder(Color.ink.opacity(0.14)))
+    }
+
+    private func enter() {
+        guard !entering, !email.isEmpty, !password.isEmpty else { return }
+        entering = true
+        Task {
+            await cloud.enter(email: email, password: password)
+            password = ""
+            entering = false
+            if cloud.state?.email != nil { await cloud.copy(now: true) }
         }
     }
 

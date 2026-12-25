@@ -23,7 +23,7 @@ night = {"id": "BB" + "0" * 6 + "-0000-4000-8000-000000000000", "name": "Night",
          "moments": [{"name": "Start", "tracks": [link(two)]}, {"name": "End", "tracks": [link(one), link(gone)]}], "orders": [[link(one), link(two)]]}
 plistlib.dump({"DJLiveSetStore.drafts.v1": json.dumps([night]).encode()}, open(f"{app}/Preferences/wave.mocawave.app.alpha16.plist", "wb"))
 PY
-PYTHONDONTWRITEBYTECODE=1 python3 "$repo/scripts/cloud-bundle.py" "$t/out.json" --app "$app" --stems "$t/stems" --midi "$t/midi" > "$t/said"
+PYTHONDONTWRITEBYTECODE=1 python3 "$repo/scripts/cloud_bundle.py" "$t/out.json" --app "$app" --stems "$t/stems" --midi "$t/midi" > "$t/said"
 grep -q "set entries whose file is gone': 1" "$t/said"
 python3 - "$t" <<'PY'
 import json, os, stat, sys

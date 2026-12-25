@@ -2,7 +2,7 @@
 """Gathers what Mocawave knows on this Mac into one file, ready for the tables in supabase/migrations.
 
 Only reads. Sends nothing. The audio, the chats, the rekordbox library and any key stay out.
-    python3 scripts/cloud-bundle.py OUT.json [--stems FOLDER] [--midi FOLDER]
+    python3 scripts/cloud_bundle.py OUT.json [--stems FOLDER] [--midi FOLDER]
 """
 import argparse
 import base64
@@ -57,15 +57,34 @@ def pick(value, *names):
     return {name: value[name] for name in names if value.get(name) is not None}
 
 
-def gather(app, stem_folders, midi_folders):
+def known(path, cache):
+    """The two names of a file. Reading the audio is slow, so it is done again only when the file changed."""
+    old = cache.get(path)
+    try:
+        info = os.stat(path)
+        stamp = [info.st_size, info.st_mtime]
+        if not old or old[:2] != stamp:
+            cache[path] = old = [*stamp, audio_id(path), app_key(path)]
+    except OSError:   # macOS keeps some folders closed: what was known still holds
+        pass
+    return old[2:] if old else (None, None)
+
+
+def gather(app, stem_folders, midi_folders, cache=None, really=None):
+    """`cache` remembers what each file is called between calls. `really` says where the folders in `app` are for the
+    app, when `app` is a copy of them."""
+    cache = {} if cache is None else cache
+    at = lambda folder: short(really + folder[len(app):] if really and folder.startswith(app + "/") else folder)
     support, own = f"{app}/Application Support/mocawave", f"{app}/Application Support/Mocawave-1.6"
     store = {name: read(f"{own}/{name}.json", {}) for name in ("DJFiles", "DJLoudness", "DJSignals", "DJSound", "DJHeard", "DJParts", "DJTags")}
     per_track = {name: {v["path"]: v for f in glob.glob(f"{own}/{name}/*.json") if (v := read(f)) and v.get("path")} for name in ("DJAnalysis", "DJGroove", "DJWaveforms")}
     cues = read(f"{support}/cues.json", {})
     overview = read(f"{support}/audio_cache.json", {}).get("entries", {})
     try:
-        with open(f"{app}/Preferences/wave.mocawave.app.alpha16.plist", "rb") as file:
-            sets = json.loads(plistlib.load(file).get("DJLiveSetStore.drafts.v1", b"[]"))
+        sets = read(f"{app}/sets.json")
+        if sets is None:
+            with open(f"{app}/Preferences/wave.mocawave.app.alpha16.plist", "rb") as file:
+                sets = json.loads(plistlib.load(file).get("DJLiveSetStore.drafts.v1", b"[]"))
     except OSError:
         sets = []
     made = {"stems": [(os.path.dirname(f), v) for r in stem_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f))],
@@ -79,12 +98,14 @@ def gather(app, stem_folders, midi_folders):
     paths = {plain(p) for p in paths}
     here = sorted(p for p in paths if os.path.isfile(p))
     with ThreadPoolExecutor(4) as pool:
-        ids = {p: a for p, a in zip(here, pool.map(audio_id, here)) if a}
-        keys = dict(zip(here, pool.map(app_key, here)))
+        names = dict(zip(here, pool.map(lambda p: known(p, cache), here)))
+    # On a drive that is not plugged in now: a set must not lose these.
+    names.update({p: cache[p][2:] for p in paths if p in cache and p not in names})
+    ids, keys = {p: a for p, (a, _) in names.items() if a}, {p: k for p, (_, k) in names.items()}
 
     out, left = collections.defaultdict(list), collections.Counter()
     left["files no longer on this Mac"] = len(paths) - len(here)
-    left["files whose audio could not be found"] = len(here) - len(ids)
+    left["files whose audio could not be found"] = len(names) - len(ids)
     copies = collections.defaultdict(list)
     for path in sorted(ids):
         copies[ids[path]].append(path)
@@ -109,7 +130,7 @@ def gather(app, stem_folders, midi_folders):
             data = {k: v for k, v in (data or {}).items() if k not in ("path", "stamp", "size", "bytes", "modified", "fileSize", "modificationDate", "by")}
             if data:
                 out["track_analyses"].append({"track_id": track, "kind": kind, "data": data, "made_by": by})
-        for path in files:
+        for path in filter(os.path.isfile, files):
             info = os.stat(path)
             out["track_files"].append({"track_id": track, "path": short(path), "bytes": info.st_size, "format": audio.split(":")[0], "modified": when(info.st_mtime)})
         tags, edits = first(store["DJTags"].get("copinho", {})), first(store["DJTags"].get("edits", {}))
@@ -120,13 +141,13 @@ def gather(app, stem_folders, midi_folders):
         if not (track := row(v.get("source", {}).get("path"))):
             left["stems of a track no longer here"] += 1
             continue
-        out["stems"].append({"track_id": track, "folder": short(folder), "model": v.get("model"), "sample_rate": v.get("sample_rate"), "parts": v.get("stems", []), "made_at": v.get("created")})
+        out["stems"].append({"track_id": track, "folder": at(folder), "model": v.get("model"), "sample_rate": v.get("sample_rate"), "parts": v.get("stems", []), "made_at": v.get("created")})
     for folder, v in made["midi"]:
         if not (track := row(v.get("source", {}).get("path"))):
             left["MIDI of a track no longer here"] += 1
             continue
         files = {os.path.basename(f): base64.b64encode(open(f, "rb").read()).decode() for f in sorted(glob.glob(f"{folder}/*.mid"))}
-        out["midi"].append({"track_id": track, "folder": short(folder), "bpm": v.get("bpm"), "bar_one": v.get("tick0_seconds"), "parts": v.get("parts"), "files": files, "made_at": v.get("created")})
+        out["midi"].append({"track_id": track, "folder": at(folder), "bpm": v.get("bpm"), "bar_one": v.get("tick0_seconds"), "parts": v.get("parts"), "files": files, "made_at": v.get("created")})
 
     for s in sets:
         swap = lambda urls: [t for u in urls or [] if (t := row(u))]

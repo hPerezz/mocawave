@@ -1,0 +1,140 @@
+#!/bin/zsh
+# Moca's copy to the cloud against a pretend project on this Mac: signing in, only what changed is sent, nothing is lost
+# when the internet drops, and the password never touches the disk.
+set -euo pipefail
+repo=${0:A:h:h:h}; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+export HOME=$t/home; mkdir -p "$HOME/Music" "$t/midi/a/bass_samples"
+for n in 220 330; do ffmpeg -nostdin -v error -f lavfi -i "sine=$n:duration=1" "$HOME/Music/$n.wav"; done
+PYTHONDONTWRITEBYTECODE=1 python3 - "$repo" "$t" <<'PY'
+import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+repo, t = sys.argv[1:]; home = os.environ["HOME"]
+one, two = f"{home}/Music/220.wav", f"{home}/Music/330.wav"
+KEYS = {"tracks": "id", "track_analyses": "track_id,kind", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
+        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id"}
+class Fake:
+    tables, files, wrote, live, tokens, member, broken = {k: {} for k in KEYS}, {}, [], "tok0", 0, True, False
+class Project(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def say(self, status, body=None):
+        data = b"" if body is None else json.dumps(body).encode()
+        self.send_response(status); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def handle_all(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)); url = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(url.query))
+        assert self.headers["apikey"] == "public-key" and self.headers["User-Agent"] == "Mocawave"
+        if url.path == "/auth/v1/token":
+            b = json.loads(raw)
+            if q["grant_type"] == "password" and b["password"] != "right-one": return self.say(400, {"error_code": "invalid_credentials"})
+            if q["grant_type"] == "refresh_token" and b["refresh_token"] != "r-" + Fake.live: return self.say(400, {})
+            Fake.tokens += 1; Fake.live = f"tok{Fake.tokens}"
+            return self.say(200, {"access_token": Fake.live, "refresh_token": "r-" + Fake.live, "expires_in": 3600, "user": {"id": "me", "email": "dj@example.com"}})
+        if self.headers["Authorization"] != "Bearer " + Fake.live: return self.say(401, {"message": "JWT expired"})
+        if url.path.startswith("/auth/v1/logout"): return self.say(204)
+        if url.path == "/rest/v1/rpc/is_member": return self.say(200, Fake.member)
+        if Fake.broken: return self.say(503, {})
+        if url.path.startswith("/storage/v1/object/list/"):
+            prefix, seen = json.loads(raw)["prefix"] + "/", {}
+            for name, data in Fake.files.items():
+                if name.startswith(prefix):
+                    head, _, rest = name[len(prefix):].partition("/"); seen[head] = {"name": head, "id": None if rest else "x", "metadata": None if rest else {"size": len(data)}}
+            return self.say(200, list(seen.values()))
+        if url.path.startswith("/storage/v1/object/mocawave/"):
+            name = urllib.parse.unquote(url.path.split("/mocawave/", 1)[1])
+            if not re.fullmatch(r"[\w/!\-.*'() &$@=;:+,?]*", name, re.A): return self.say(400, {"error": "InvalidKey"})
+            Fake.files[name] = raw; Fake.wrote.append(name); return self.say(200, {})
+        table = url.path.rsplit("/", 1)[1]; rows = Fake.tables[table]; keys = KEYS[table].split(",")
+        if self.command == "GET": return self.say(200, [{k: r[k] for k in keys} for r in rows.values() if r["added_by"] != "me"])
+        assert self.headers["Content-Profile"] == "mocawave"
+        if self.command == "POST":
+            for r in json.loads(raw):
+                Fake.wrote.append(table); k = tuple(str(r[x]) for x in keys); rows[k] = {**rows.get(k, {}), **r}
+        if self.command == "PATCH":
+            for r in rows.values():
+                if r["folder"] == q["folder"][3:]: r.update(json.loads(raw))
+        if self.command == "DELETE":
+            for k in [k for k, r in rows.items() if r["set_id"] == q["set_id"][3:] and str(r["benched"]).lower() == q["benched"][3:] and r["position"] >= int(q["position"][4:])]: del rows[k]
+        self.say(201)
+    do_GET = do_POST = do_PATCH = do_DELETE = handle_all
+project = ThreadingHTTPServer(("127.0.0.1", 0), Project); threading.Thread(target=project.serve_forever, daemon=True).start()
+open(f"{t}/env", "w").write(f"MOCAWAVE_CLOUD_URL=http://127.0.0.1:{project.server_port}\nMOCAWAVE_CLOUD_KEY=public-key\nMOCA_MIDI={t}/midi\nMOCA_STEMS={t}/none\n")
+
+# The app's own folder, handed over file by file
+root = f"{home}/app/Library"; sup = "Application Support"
+def put(name, value):
+    path = f"{root}/{name}"; os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(value if isinstance(value, bytes) else json.dumps(value).encode())
+night = lambda *tracks: [{"id": "b" * 8 + "-0000-4000-8000-000000000000", "name": "Night", "minutes": 60, "moments": [{"name": "All", "tracks": list(tracks)}]}]
+put("sets.json", night("file://" + one, "file://" + two))
+put(f"{sup}/Mocawave-1.6/DJLoudness.json", {one: {"lufs": -9.0}, two: {"lufs": -8.0}})
+put(f"{sup}/mocawave/stems/s1/manifest.json", {"model": "m", "source": {"path": one}, "stems": [{"name": "bass"}]}); put(f"{sup}/mocawave/stems/s1/bass.flac", b"f" * 3_000_000)
+json.dump({"bpm": 120, "source": {"path": two}}, open(f"{t}/midi/a/manifest.json", "w")); open(f"{t}/midi/a/bass.mid", "wb").write(b"MThd")
+open(f"{t}/midi/a/bass_samples/bass_D#2.wav", "wb").write(b"RIFF"); open(f"{t}/midi/a/run.log", "w").write("private")
+
+import socket
+with socket.socket() as free: free.bind(("127.0.0.1", 0)); port = str(free.getsockname()[1])
+def moca():
+    child = subprocess.Popen([sys.executable, "-B", f"{repo}/scripts/set-agent.py"], env={**os.environ, "MOCA_SET_AGENT_PORT": port, "MOCA_ENV_FILE": f"{t}/env", "MOCA_CLOUD": f"{t}/cloud"},
+                             stdout=open(f"{t}/log", "a"), stderr=subprocess.STDOUT)
+    for _ in range(100):
+        try: ask(""); return child
+        except (OSError, urllib.error.URLError): time.sleep(0.1)
+    raise SystemExit("Moca did not start")
+def ask(path, body=None, headers={"X-Mocawave": "1"}):
+    data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/{path}", data=data, headers=headers), timeout=30) as r: return json.loads(r.read())
+    except urllib.error.HTTPError as e: return json.loads(e.read())
+def backup(expect=None):
+    files = {os.path.relpath(os.path.join(d, f), root): [os.path.getsize(os.path.join(d, f)), os.path.getmtime(os.path.join(d, f))] for d, _, fs in os.walk(root) for f in fs}
+    want = ask("cloud/look", {"root": root, "files": files})["want"]; Fake.wrote.clear()
+    for name in want: assert ask("cloud/file/" + urllib.parse.quote(name), open(f"{root}/{name}", "rb").read()) == {"ok": True}, name
+    ask("cloud/send", {})
+    for _ in range(200):
+        cloud = ask("")["cloud"]
+        if not cloud["busy"]: break
+        time.sleep(0.05)
+    assert (cloud["problem"] is None) == (expect is None), cloud
+    return sorted(want), list(Fake.wrote), cloud
+
+child = moca()
+try:
+    first = ask("")["cloud"]; assert first["ready"] and first["email"] is None
+    assert ask("cloud/look", {"root": root, "files": {}})["error"] == "signed_out"
+    assert ask("cloud/enter", {"email": "dj@example.com", "password": "bad"})["error"] == "wrong"
+    Fake.member = False; assert ask("cloud/enter", {"email": "dj@example.com", "password": "right-one"})["error"] == "not_listed" and ask("")["cloud"]["email"] is None
+    Fake.member = True; assert ask("cloud/enter", {"email": "dj@example.com", "password": "right-one"})["email"] == "dj@example.com"
+    assert ask("cloud/look", {"root": root, "files": {}}, headers={})["error"] == "forbidden"
+
+    want, wrote, cloud = backup(); T = Fake.tables
+    assert len(want) == 4 and len(T["tracks"]) == 2 and len(T["set_tracks"]) == 2 and cloud["last"] and cloud["done"] == cloud["total"]
+    names = {n.split("/", 3)[3] for n in Fake.files}; assert names == {"a/manifest.json", "a/bass.mid", "a/bass_samples/bass_Ds2.wav", "s1/manifest.json", "s1/bass.flac"}, names
+    stem = next(iter(T["stems"].values())); assert stem["cloud_folder"].startswith("me/stems/") and stem["folder"] == "~/app/Library/Application Support/mocawave/stems/s1"
+    assert next(iter(T["midi"].values()))["cloud_folder"].endswith("/a") and not os.path.exists(f"{t}/cloud/library/{sup}/mocawave/stems/s1/bass.flac")
+    assert backup()[:2] == ([], []), "nothing changed, so nothing is sent"
+
+    # A shorter set, an expired sign-in and a restart
+    put("sets.json", night("file://" + two)); Fake.live = "expired"; Fake.tokens += 1
+    json.dump({**json.load(open(f"{t}/cloud/session.json"))}, open(f"{t}/cloud/session.json", "w"))
+    session = json.load(open(f"{t}/cloud/session.json")); Fake.live = session["refresh"][2:]; session["token"] = "old"; json.dump(session, open(f"{t}/cloud/session.json", "w"))
+    child.terminate(); child.wait(); child = moca()
+    want, wrote, _ = backup(); assert want == ["sets.json"] and set(wrote) == {"sets", "set_tracks"} and len(T["set_tracks"]) == 1, (want, wrote, len(T["set_tracks"]))
+
+    # The drive with the music is unplugged: the set keeps its track
+    os.rename(two, two + ".away"); put(f"{sup}/Mocawave-1.6/DJLoudness.json", {one: {"lufs": -7.0}, two: {"lufs": -8.0}}); backup()
+    assert next(iter(T["sets"].values()))["data"]["moments"][0]["tracks"] and len(T["set_tracks"]) == 1; os.rename(two + ".away", two)
+
+    # The project fails in the middle: said, and made up for later. Somebody else's track is left alone.
+    put(f"{sup}/Mocawave-1.6/DJLoudness.json", {one: {"lufs": -6.0}, two: {"lufs": -5.0}}); Fake.broken = True; backup("broken"); Fake.broken = False
+    theirs = next(k for k, r in T["track_analyses"].items() if r["data"] == {"lufs": -7.0}); T["track_analyses"][theirs]["added_by"] = "friend"; backup()
+    assert [r["data"]["lufs"] for r in T["track_analyses"].values() if r["kind"] == "loudness" and r["added_by"] == "me"] == [-5.0] and T["track_analyses"][theirs]["data"] == {"lufs": -7.0}
+
+    assert ask("cloud/file/" + urllib.parse.quote("../../out.txt", safe=""), b"x")["error"] == "bad_request" and not os.path.exists(f"{t}/out.txt")
+    assert ask("cloud/leave", {})["email"] is None and not os.path.exists(f"{t}/cloud/session.json") and len(T["tracks"]) == 2
+finally:
+    child.terminate(); child.wait()
+for base, _, names in os.walk(t):
+    for n in names:
+        if n != "env" and b"right-one" in open(f"{base}/{n}", "rb").read(): raise SystemExit("the password was written in " + n)
+assert os.stat(f"{t}/cloud").st_mode & 0o77 == 0
+print("PASS: only what changed goes up, nothing is lost on the way, and the password is never kept")
+PY

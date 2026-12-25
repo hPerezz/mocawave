@@ -131,6 +131,16 @@
         }
       }
     },
+    "%lld of %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld"
+          }
+        }
+      }
+    },
     "%lld of %lld analyzed · %lld open · %lld cached": {
       "localizations": {
         "pt-BR": {
@@ -261,6 +271,16 @@
         }
       }
     },
+    "A copy is already running.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já tem uma cópia em andamento."
+          }
+        }
+      }
+    },
     "A new set with these tracks, in this order. The playlist in rekordbox stays as it is.": {
       "localizations": {
         "pt-BR": {
@@ -327,6 +347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acima disso, o Astra espera o seu clique na barra lateral e mostra o preço antes."
+          }
+        }
+      }
+    },
+    "Account": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta"
           }
         }
       }
@@ -821,6 +851,16 @@
         }
       }
     },
+    "Back Up Now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar agora"
+          }
+        }
+      }
+    },
     "Back for sets: %@": {
       "localizations": {
         "pt-BR": {
@@ -847,6 +887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voltar para a biblioteca e os sets"
+          }
+        }
+      }
+    },
+    "Backup": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup"
           }
         }
       }
@@ -1641,6 +1691,16 @@
         }
       }
     },
+    "Email": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E-mail"
+          }
+        }
+      }
+    },
     "Empty playlist": {
       "localizations": {
         "pt-BR": {
@@ -2247,6 +2307,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Idioma"
+          }
+        }
+      }
+    },
+    "Last Copy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última cópia"
           }
         }
       }
@@ -3241,6 +3311,16 @@
         }
       }
     },
+    "Only on this Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só neste Mac"
+          }
+        }
+      }
+    },
     "Only the first time, in rekordbox Preferences": {
       "localizations": {
         "pt-BR": {
@@ -3457,6 +3537,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Outros sets"
+          }
+        }
+      }
+    },
+    "Password": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senha"
           }
         }
       }
@@ -4181,6 +4271,16 @@
         }
       }
     },
+    "Sets, tags, analyses, stems and MIDI stay on this Mac. A copy sent before stays in the cloud.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sets, tags, análises, stems e MIDI ficam neste Mac. Uma cópia já enviada continua na nuvem."
+          }
+        }
+      }
+    },
     "Settings": {
       "localizations": {
         "pt-BR": {
@@ -4297,6 +4397,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar as faixas deste momento"
+          }
+        }
+      }
+    },
+    "Sign In": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar"
+          }
+        }
+      }
+    },
+    "Sign Out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair"
+          }
+        }
+      }
+    },
+    "Sign in to use the cloud.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre na sua conta para usar a nuvem."
+          }
+        }
+      }
+    },
+    "Signed In": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado"
+          }
+        }
+      }
+    },
+    "Signing in…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrando…"
           }
         }
       }
@@ -4521,6 +4671,16 @@
         }
       }
     },
+    "Storage": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Armazenamento"
+          }
+        }
+      }
+    },
     "Stronger ending": {
       "localizations": {
         "pt-BR": {
@@ -4681,12 +4841,52 @@
         }
       }
     },
+    "The cloud did not answer. Check the internet; Mocawave tries again on its own.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A nuvem não respondeu. Confira a internet; o Mocawave tenta de novo sozinho."
+          }
+        }
+      }
+    },
+    "The cloud refused a part of the copy. Mocawave tries again on its own.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A nuvem recusou uma parte da cópia. O Mocawave tenta de novo sozinho."
+          }
+        }
+      }
+    },
     "The copies need %@ and this Mac is almost full.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "As cópias precisam de %@ e este Mac está quase cheio."
+          }
+        }
+      }
+    },
+    "The copy to the cloud stopped before the end. Mocawave tries again on its own.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cópia para a nuvem parou antes do fim. O Mocawave tenta de novo sozinho."
+          }
+        }
+      }
+    },
+    "The email or the password is wrong.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O e-mail ou a senha está errado."
           }
         }
       }
@@ -4751,6 +4951,16 @@
         }
       }
     },
+    "The password is used once to sign in and is not kept on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A senha é usada uma vez para entrar e não fica guardada neste Mac."
+          }
+        }
+      }
+    },
     "The peaks of this file were cut to make it louder, so it can sound harsh on a big system. Same Volume, in the export, softens them.": {
       "localizations": {
         "pt-BR": {
@@ -4767,6 +4977,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "A faixa trocada vai para o banco"
+          }
+        }
+      }
+    },
+    "The sign-in ended. Sign in again to keep the cloud up to date.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O login venceu. Entre de novo para manter a nuvem em dia."
           }
         }
       }
@@ -4861,6 +5081,46 @@
         }
       }
     },
+    "This Mac and the cloud": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neste Mac e na nuvem"
+          }
+        }
+      }
+    },
+    "This Mac keeps everything and works offline. A copy of your sets, tags, analyses, stems and MIDI goes to the cloud on its own. Your music files are never sent.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac guarda tudo e funciona sem internet. Uma cópia dos seus sets, tags, análises, stems e MIDI vai sozinha para a nuvem. Seus arquivos de música nunca são enviados."
+          }
+        }
+      }
+    },
+    "This account is not on the Mocawave list yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conta ainda não está na lista do Mocawave."
+          }
+        }
+      }
+    },
+    "This copy of Mocawave does not know its cloud yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta cópia do Mocawave ainda não sabe qual é a sua nuvem."
+          }
+        }
+      }
+    },
     "This does not look like an OpenAI key.": {
       "localizations": {
         "pt-BR": {
@@ -4937,6 +5197,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Liga ou desliga a onda colorida"
+          }
+        }
+      }
+    },
+    "Too many tries. Wait a minute and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muitas tentativas. Espere um minuto e tente de novo."
           }
         }
       }
@@ -5221,6 +5491,16 @@
         }
       }
     },
+    "Where your library is kept": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onde sua biblioteca fica guardada"
+          }
+        }
+      }
+    },
     "Without Any of These": {
       "localizations": {
         "pt-BR": {
@@ -5257,6 +5537,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "O seu plano do Claude chegou ao limite por agora. Tente mais tarde."
+          }
+        }
+      }
+    },
+    "Your Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua biblioteca"
           }
         }
       }
@@ -5677,6 +5967,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "voz em cima do solo"
+          }
+        }
+      }
+    },
+    "you@example.com": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "voce@exemplo.com"
           }
         }
       }

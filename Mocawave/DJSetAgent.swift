@@ -33,7 +33,14 @@ nonisolated enum DJSetAgent {
     /// The helper speaks English. What it says is in the app's own list of phrases.
     private static func local(_ message: Any?) -> String? { (message as? String).map { String(localized: String.LocalizationValue($0)) } }
 
-    static let base = URL(string: "http://127.0.0.1:47324")!
+    static let base: URL = {
+        #if MOCA_LIVE_DEV
+        // A test copy can talk to a helper of its own.
+        let port = UserDefaults.standard.integer(forKey: "MocaPort")
+        if port > 0 { return URL(string: "http://127.0.0.1:\(port)")! }
+        #endif
+        return URL(string: "http://127.0.0.1:47324")!
+    }()
 
     /// Turns the helper on when it is off. The app sets this; without it nothing is started.
     nonisolated(unsafe) static var wake: @Sendable () async -> Bool = { false }
@@ -152,6 +159,47 @@ nonisolated enum DJSetAgent {
         /// astra, opus, sonnet or haiku.
         var listener: String
         var key, astra, claude, ears, ffmpeg: Bool
+        /// nil with a helper from before the cloud.
+        var cloud: Cloud?
+    }
+
+    // MARK: The copy in the cloud
+
+    struct Cloud: Decodable, Equatable, Sendable {
+        /// This copy of Mocawave knows which project to use.
+        var ready: Bool
+        var email: String?
+        var busy: Bool
+        var done, total: Int
+        /// Seconds since 1970, when the last copy ended whole.
+        var last: Double?
+        var problem: String?
+        var message: String? { local(problem) }
+    }
+
+    enum Bytes: Sendable { case bytes(Data), file(URL) }
+
+    /// The password goes to the helper once, to sign in. Neither keeps it.
+    static func cloudEnter(email: String, password: String) async throws -> Cloud { try await ask("cloud/enter", ["email": email, "password": password]) }
+    static func cloudLeave() async throws -> Cloud { try await ask("cloud/leave", [:]) }
+    static func cloudSend() async throws -> Cloud { try await ask("cloud/send", [:]) }
+
+    /// Tells what the app has and learns what to hand over.
+    static func cloudLook(root: String, files: [String: [Double]]) async throws -> [String] {
+        struct Answer: Decodable { let want: [String] }
+        let answer: Answer = try await ask("cloud/look", ["root": root, "files": files])
+        return answer.want
+    }
+
+    static func cloudHand(_ name: String, from source: Bytes) async throws {
+        var call = try request("cloud/file/" + name, [:], timeout: 300)
+        call.httpBody = nil
+        let answer: (Data, URLResponse)
+        switch source {
+        case .bytes(let data): answer = try await URLSession.shared.upload(for: call, from: data)
+        case .file(let url): answer = try await URLSession.shared.upload(for: call, fromFile: url)
+        }
+        guard (answer.1 as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(code: "failed", message: String(localized: "Moca could not answer. Try again.")) }
     }
 
     /// nil when the helper is not running and could not be started.

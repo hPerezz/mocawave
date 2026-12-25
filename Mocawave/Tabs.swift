@@ -340,6 +340,7 @@ struct MocawaveRootView: View {
                     .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
             }
         }
+        .task { await DJCloudCopy.shared.watch() }
         .configureWindow { window in
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
