@@ -1281,6 +1281,16 @@
         }
       }
     },
+    "Cloud": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuvem"
+          }
+        }
+      }
+    },
     "Collapsed": {
       "localizations": {
         "pt-BR": {
@@ -4667,16 +4677,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parar"
-          }
-        }
-      }
-    },
-    "Storage": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Armazenamento"
           }
         }
       }

@@ -63,7 +63,7 @@ struct DJSettings: View {
             case .general: return "General"
             case .analysis: return "Analysis"
             case .rekordbox: return "rekordbox"
-            case .storage: return "Storage"
+            case .storage: return "Cloud"
             case .accounts: return "Accounts"
             case .status: return "Status"
             case .about: return "About"
