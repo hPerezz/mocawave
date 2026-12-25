@@ -114,10 +114,17 @@ import SwiftUI
         let entered = name == "inside" ? from : plan.start
         precondition(at > entered - 0.1 && at < entered + (name == "inside" ? 2.5 : 0.1), "\(name): came in at \(at), not \(entered)")
         let right = listen(next)
+        // The rest of the first is drawn over the second, up to where the player says it leaves, and sinks with its volume.
+        if !playing.waveformSamples.isEmpty {
+            let tail = mixer.tail!
+            precondition(tail.on == b && abs(tail.end - mix.leaves) < 0.3 && tail.start < tail.end, "\(name): drawn from \(tail.start) to \(tail.end), not to \(mix.leaves)")
+            precondition(tail.levels.last! < 0.1 && tail.columns.allSatisfy { $0.low.isFinite }, "\(name): the first is gone at the end")
+        } else { print("\(name): no wave of the first yet") }
         if name == "paused" {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             next.pause()
             await wait(1) { !playing.isPlaying }
+            precondition(mixer.tail == nil, "What was cut is not drawn")
             precondition(!playing.isPlaying && !mixer.isMixing, "Pausing leaves nothing playing underneath")
             next.play()
             try? await Task.sleep(nanoseconds: 300_000_000)

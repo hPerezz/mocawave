@@ -22,6 +22,7 @@ nonisolated enum WaveLook: String, CaseIterable, Sendable {
 /// The track in the player: its sound, and under it a strip with the sections.
 struct PlayerWave: View {
     @ObservedObject var vm: AudioPlayerViewModel
+    @ObservedObject private var mixer = DJAutoMixer.shared
     @AppStorage(WaveLook.key) private var look = WaveLook.bands
 
     static let strip: CGFloat = 15
@@ -36,9 +37,18 @@ struct PlayerWave: View {
 
     var body: some View {
         let sections = Self.sections(vm)
+        let tail = mixer.tail.flatMap { $0.on == vm.loadedURL?.standardizedFileURL ? $0 : nil }, shared = tail?.stretch(of: vm.duration)
         VStack(spacing: 3) {
             // The wave of the list is there at once, in colour, until the finer one is ready.
-            PlayerWaveBody(vm: vm, look: look, early: vm.loadedURL.flatMap { waveInList($0.standardizedFileURL) }).id(vm.loadedURL)
+            PlayerWaveBody(vm: vm, look: look, early: vm.loadedURL.flatMap { waveInList($0.standardizedFileURL) })
+                .id(vm.loadedURL)
+                .environment(\.waveUnderMix, shared)
+                .overlay {
+                    if let tail, let shared {
+                        DJMixTailWave(tail: tail, stretch: shared, progress: vm.progress, look: look).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: tail)
             // Its place is kept from the start, so finding the sections moves nothing.
             ZStack {
                 if sections.isEmpty { Rectangle().fill(Color.ink.opacity(0.05)).transition(.opacity).accessibilityHidden(true) }
@@ -96,6 +106,15 @@ extension DJWaveformBars {
             let parts = [low, mid, high].map { Float($0[index]) / 255 }
             return .init(height: levels[index], red: parts[0], green: parts[1] * 0.7, blue: parts[2], low: parts[0], mid: parts[1], high: parts[2])
         }
+    }
+}
+
+private struct WaveUnderMixKey: EnvironmentKey { static let defaultValue: ClosedRange<Double>? = nil }
+extension EnvironmentValues {
+    /// The part of the wave where the track before is still heard, as fractions of the track. It is drawn fainter.
+    var waveUnderMix: ClosedRange<Double>? {
+        get { self[WaveUnderMixKey.self] }
+        set { self[WaveUnderMixKey.self] = newValue }
     }
 }
 

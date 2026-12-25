@@ -94,6 +94,8 @@ final class DJAutoMixer: ObservableObject {
     /// The last mix that began.
     @Published private(set) var change: Change?
     @Published private(set) var isMixing = false
+    /// The rest of the track that left, as it sounded under the one in the player.
+    @Published private(set) var tail: DJMixTail?
 
     private struct Pair {
         let plan: DJHandover
@@ -108,6 +110,8 @@ final class DJAutoMixer: ObservableObject {
         var host = 0.0, seconds = 0.0
         /// Where the mix is picked up when playback jumped into the middle of it.
         var offset = 0.0
+        /// Seconds of each track where the mix begins.
+        var begin = 0.0, into = 0.0
         var speed = 1.0
         var player: AudioPlayerViewModel { tab.viewModel }
     }
@@ -241,6 +245,8 @@ final class DJAutoMixer: ObservableObject {
         pair.host = now + (begin - time) / rate
         // Moved to before its first sound, it starts that much later instead.
         if into < 0 { pair.host -= into / pair.speed; into = 0 }
+        pair.begin = begin
+        pair.into = into
         next.setDeck(plan.sides(at: 0).into)
         next.seek(to: into)
         next.play(atClock: pair.host)
@@ -256,6 +262,11 @@ final class DJAutoMixer: ObservableObject {
         stage = .mixing(pair, old)
         isMixing = true
         change = pair.change
+        let plan = pair.plan, offset = pair.offset
+        tail = DJMixTail(levels: pair.from.waveformSamples, columns: pair.from.coloredWaveformData?.columns ?? [], duration: pair.from.duration,
+                         heard: pair.begin...(pair.begin + pair.seconds * pair.from.deckRate),
+                         side: { plan.sides(at: offset + (1 - offset) * $0).out },
+                         on: pair.change.to.standardizedFileURL, start: pair.into, end: pair.into + pair.seconds * pair.speed)
     }
 
     private func mix(_ pair: Pair, old: PlayerTab, at now: Double) {
@@ -287,6 +298,8 @@ final class DJAutoMixer: ObservableObject {
                               seconds: Self.glideBars * pair.plan.bar)
             }
         }
+        // Cut short, the rest of it was never heard.
+        if now < pair.host + pair.seconds * 0.95 { tail = nil }
         isMixing = false
         stage = .idle
     }

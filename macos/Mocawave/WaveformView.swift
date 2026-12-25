@@ -185,6 +185,7 @@ struct WaveformView: View {
     let progress: Double
     let onSeek: (Double) -> Void
 
+    @Environment(\.waveUnderMix) private var underMix
     @State private var hoverX: CGFloat? = nil
 
     var body: some View {
@@ -210,7 +211,8 @@ struct WaveformView: View {
                         let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                         let fraction = (Double(index) + 0.5) / Double(barCount)
                         let color = fraction <= clampedProgress ? MocaTheme.wavePlayed : MocaTheme.waveRemaining
-                        context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
+                        let faint = underMix?.contains(fraction) == true ? WavePaint.underMix : 1
+                        context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color.opacity(faint)))
                     }
 
                     if clampedProgress > 0 && clampedProgress < 1 {
@@ -280,18 +282,25 @@ struct ColoredWaveformView: View {
     let progress: Double
     let onSeek: (Double) -> Void
 
+    @Environment(\.waveUnderMix) private var underMix
     @State private var hoverX: CGFloat? = nil
-
-    private static let step: CGFloat = 2.15
-    private static let bar: CGFloat = 1.5
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 Canvas { context, size in
-                    let count = max(1, Int((size.width + Self.step - Self.bar) / Self.step))
                     let played = size.width * CGFloat(min(max(progress, 0), 1))
-                    if look == .rgb { rgb(context, size, count, played) } else { bands(context, size, count, played) }
+                    if let underMix {
+                        let from = size.width * CGFloat(underMix.lowerBound), to = size.width * CGFloat(underMix.upperBound)
+                        for (left, right, opacity) in [(0, from, 1), (from, to, WavePaint.underMix), (to, size.width, 1)] where right > left {
+                            var part = context
+                            part.clip(to: Path(CGRect(x: left, y: 0, width: right - left, height: size.height)))
+                            part.opacity = opacity
+                            WavePaint.draw(part, size, levels: samples, columns: columns, look: look, played: played)
+                        }
+                    } else {
+                        WavePaint.draw(context, size, levels: samples, columns: columns, look: look, played: played)
+                    }
                     if played > 0, played < size.width {
                         context.fill(Path(CGRect(x: played - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(MocaTheme.wavePlayed))
                     }
@@ -305,14 +314,36 @@ struct ColoredWaveformView: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { onSeek(min(max($0.location.x / max(proxy.size.width, 1), 0), 1)) })
         }
     }
+}
 
-    private func rect(_ index: Int, _ level: Float, _ size: CGSize) -> CGRect {
+/// Draws a stretch of sound the way the player does.
+@MainActor enum WavePaint {
+    static let step: CGFloat = 2.15, bar: CGFloat = 1.5
+    /// How much is left of a track under the end of the one before.
+    static let underMix = 0.45
+
+    /// `played` is in points; what is left of it is dimmed.
+    static func draw(_ context: GraphicsContext, _ size: CGSize, levels: [Float], columns: [WaveformAnalyzer.ColoredWaveformData.Column],
+                     look: WaveLook, played: CGFloat) {
+        let count = max(1, Int((size.width + step - bar) / step)), played = min(max(played, 0), size.width)
+        switch columns.isEmpty ? .plain : look {
+        case .bands: bands(context, size, columns, count, played)
+        case .rgb: rgb(context, size, levels, columns, count, played)
+        case .plain:
+            for (index, level) in WaveformResampler.resample(levels, to: count).enumerated() {
+                let bar = rect(index, level, size)
+                context.fill(Path(bar), with: .color(bar.midX < played ? MocaTheme.wavePlayed : MocaTheme.waveRemaining))
+            }
+        }
+    }
+
+    private static func rect(_ index: Int, _ level: Float, _ size: CGSize) -> CGRect {
         let height = max(1, CGFloat(level) * size.height)
-        return CGRect(x: CGFloat(index) * Self.step, y: (size.height - height) / 2, width: Self.bar, height: height)
+        return CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: bar, height: height)
     }
 
     /// Three shapes, the quieter kind in front: lows behind, then mids, then highs.
-    private func bands(_ context: GraphicsContext, _ size: CGSize, _ count: Int, _ played: CGFloat) {
+    private static func bands(_ context: GraphicsContext, _ size: CGSize, _ columns: [WaveformAnalyzer.ColoredWaveformData.Column], _ count: Int, _ played: CGFloat) {
         let low = WaveformResampler.resample(columns.map(\.low), to: count)
         let mid = WaveformResampler.resample(columns.map { $0.mid * 0.72 }, to: count)
         let high = WaveformResampler.resample(columns.map { $0.high * 0.38 }, to: count)
@@ -320,7 +351,7 @@ struct ColoredWaveformView: View {
                                 (CGRect(x: played, y: 0, width: size.width - played, height: size.height), 1.0)] where part.width > 0 {
             var side = context
             side.clip(to: Path(part))
-            side.opacity = opacity
+            side.opacity *= opacity
             // As one picture: faded one by one, the colours would mix where they overlap.
             side.drawLayer { layer in
                 for (levels, color) in [(low, MocaTheme.Band.low), (mid, MocaTheme.Band.mid), (high, MocaTheme.Band.high)] {
@@ -332,7 +363,8 @@ struct ColoredWaveformView: View {
         }
     }
 
-    private func rgb(_ context: GraphicsContext, _ size: CGSize, _ count: Int, _ played: CGFloat) {
+    private static func rgb(_ context: GraphicsContext, _ size: CGSize, _ samples: [Float], _ columns: [WaveformAnalyzer.ColoredWaveformData.Column],
+                            _ count: Int, _ played: CGFloat) {
         let levels = WaveformResampler.resample(samples, to: count), colors = WaveformResampler.resample(columns, to: count)
         for (index, (level, color)) in zip(levels, colors).enumerated() {
             let bar = rect(index, level, size), peak = max(color.red, color.green, color.blue)
