@@ -35,6 +35,7 @@ trap 'rm -rf -- "$scratch"' EXIT
     func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {}
 }
 @MainActor final class DJSetChat: ObservableObject {}
+@MainActor final class DJScrollPlaces {}
 struct DJPlacePreview {}
 enum DJSetAgent {
     struct Problem: Error { let code, message: String }

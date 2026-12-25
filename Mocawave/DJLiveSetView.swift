@@ -490,6 +490,7 @@ struct DJLiveSetView: View {
         ScrollView {
             rows(set, schedule: schedule, wide: wide)
             .background(DJSetCarryAnchor(carry: carry))
+            .background(DJScrollKeeper(places: session.places, key: set.id, yields: session.reveal != nil || session.revealsPreview))
             .overlay(alignment: .topLeading) { DJSetCarryCard(carry: carry, url: dragged, title: dragged.map(title) ?? "") }
             .coordinateSpace(name: DJSetSpots.space)
             .onPreferenceChange(DJSetSpots.self) { [carry] spots in carry.spots = spots }

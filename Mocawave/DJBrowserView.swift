@@ -31,6 +31,7 @@ final class DJBrowserSession: ObservableObject {
     let grooves = DJGrooveQueue()
     let signals = DJSignalQueue()
     let chat = DJSetChat()
+    let places = DJScrollPlaces()
     private(set) lazy var rekordbox = DJRekordboxLibrary(directory: queue.cacheDirectory.deletingLastPathComponent())
     /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
     @Published var holdsPlayer = false
@@ -698,7 +699,7 @@ struct DJBrowserView: View {
                 Text("Build a night: moments, order and timing.")
                     .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
             } else if liveSets.sets.count > 5 {
-                ScrollView { setRows }.frame(maxHeight: 190)
+                ScrollView { setRows.background(DJScrollKeeper(places: session.places, key: "sidebar sets")) }.frame(maxHeight: 190)
             } else { setRows }
             ScrollView {
             VStack(alignment: .leading, spacing: 8) {
@@ -766,6 +767,7 @@ struct DJBrowserView: View {
             DJRekordboxSection(library: session.rekordbox, selected: rekordboxID, select: session.openRekordbox,
                                makeSet: { makeSet(rekordbox: $0) }, planSet: { newSet(from: session.rekordboxTracks($0)) })
             }
+            .background(DJScrollKeeper(places: session.places, key: "sidebar"))
             }
             Spacer(minLength: 8)
             if session.importsInProgress > 0 {
@@ -986,6 +988,7 @@ struct DJBrowserView: View {
                                 }
                             }
                         }
+                        .background(DJScrollKeeper(places: session.places, key: [AnyHashable(session.source), AnyHashable(session.query)]))
                     }
                     if reorderFolder != nil && tracks.count >= 2 {
                         Divider()
