@@ -106,6 +106,8 @@ struct DJSettings: View {
     @AppStorage(MocaLook.key) private var look = MocaLook.dark
     @AppStorage(MocaLanguage.key) private var language = MocaLanguage.system
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
+    @AppStorage(WaveLook.key) private var wave = WaveLook.bands
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(DJSignalQueue.freelyKey) private var freely = 200
     @AppStorage(DJCloudCopy.key) private var cloudOn = false
     @ObservedObject private var cloud = DJCloudCopy.shared
@@ -210,7 +212,6 @@ struct DJSettings: View {
                 }
             }
             if language != MocaLanguage.atStart { warning("Close Mocawave and open it again to change the language.") }
-            note("Moca always answers in the language you write in.")
         }
         section {
             row("Theme") {
@@ -218,6 +219,17 @@ struct DJSettings: View {
                     pick(Text("Dark mode"), on: look == .dark) { look = .dark }
                     pick(Text("Light mode"), on: look == .light) { look = .light }
                 }
+            }
+        }
+        section {
+            row("Waveform") {
+                chooser(wave.name, label: "Waveform") {
+                    ForEach(WaveLook.allCases, id: \.self) { item in pick(item.name, on: item == wave) { wave = item } }
+                }
+            }
+            if wave == .bands {
+                note(scheme == .dark ? "Blue is the lows, orange the mids and white the highs, like on the club players."
+                                     : "Blue is the lows, orange the mids and black the highs.")
             }
         }
         section {

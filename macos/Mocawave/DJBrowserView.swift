@@ -30,14 +30,12 @@ final class DJBrowserSession: ObservableObject {
     let waveformQueue = DJWaveformQueue()
     let grooves = DJGrooveQueue()
     let signals = DJSignalQueue()
-    let chat = DJSetChat()
+    let names = DJTrackNames()
     let sets = DJLiveSetStore()
     let places = DJScrollPlaces()
     private(set) lazy var rekordbox = DJRekordboxLibrary(directory: queue.cacheDirectory.deletingLastPathComponent())
     /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
     @Published var holdsPlayer = false
-    /// The set whose chat covers the window.
-    @Published var openChat: UUID?
     /// The track the artist came back from the player with, while a set may want it.
     @Published private(set) var offer: URL?
     private var dismissedOffer: URL?
@@ -51,8 +49,6 @@ final class DJBrowserSession: ObservableObject {
     func offer(_ url: URL?) { offer = url == dismissedOffer ? nil : url }
     func dismissOffer() { dismissedOffer = offer; offer = nil; preview = nil }
 
-    /// What was on screen when each new set was made, to start from it instead.
-    var briefTracks: [UUID: [URL]] = [:]
     /// Moments folded in the set list, kept while the app is open.
     @Published var foldedMoments: Set<UUID> = []
     private var queueObservation: AnyCancellable?
@@ -521,19 +517,6 @@ struct DJBrowserView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        // The conversation covers everything, so what is behind it must not answer to the keyboard or VoiceOver.
-        .accessibilityHidden(session.openChat != nil)
-        .disabled(session.openChat != nil)
-        .overlay {
-            if let id = session.openChat {
-                DJSetChatView(session: session, store: store, library: liveSets, signals: session.signals, chat: session.chat, id: id,
-                              play: { url, seconds in playTrack(url, at: seconds) },
-                              seek: { url, seconds in jump(to: url, at: seconds, playing: store.selected.viewModel.isPlaying) },
-                              close: { closeChat(id, byHand: $0) })
-                    .id(id)
-                    .transition(.opacity)
-            }
-        }
         .configureWindow { window in windowRef = window }
         // Closing a panel hands the keyboard back to the first field, which is the set's name: nobody asked to rename.
         .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in
@@ -622,20 +605,14 @@ struct DJBrowserView: View {
                     .padding(.horizontal, 10)
             }
             #endif
-            HStack {
-                DJSectionTitle(title: "Sets", open: $showsSets)
-                Button { showsSets = true; newSet(from: liveSetID == nil && session.source != .pending ? tracks : []) } label: { Image(systemName: "plus") }
-                    .buttonStyle(.plain).help("New set").accessibilityLabel("New set")
+            if !liveSets.sets.isEmpty {
+                DJSectionTitle(title: "Sets", open: $showsSets).padding(.horizontal, 10).padding(.top, 16)
+                if !showsSets {
+                    EmptyView()
+                } else if liveSets.sets.count > 5 {
+                    ScrollView { setRows.background(DJScrollKeeper(places: session.places, key: "sidebar sets")) }.frame(maxHeight: 190)
+                } else { setRows }
             }
-            .padding(.horizontal, 10).padding(.top, 16)
-            if !showsSets {
-                EmptyView()
-            } else if liveSets.sets.isEmpty {
-                Text("Build a night: moments, order and timing.")
-                    .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
-            } else if liveSets.sets.count > 5 {
-                ScrollView { setRows.background(DJScrollKeeper(places: session.places, key: "sidebar sets")) }.frame(maxHeight: 190)
-            } else { setRows }
             ScrollView {
             VStack(alignment: .leading, spacing: 8) {
             DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
@@ -700,7 +677,7 @@ struct DJBrowserView: View {
                 }
             }
             DJRekordboxSection(library: session.rekordbox, selected: rekordboxID, select: session.openRekordbox,
-                               makeSet: { makeSet(rekordbox: $0) }, planSet: { newSet(from: session.rekordboxTracks($0)) })
+                               makeSet: { makeSet(rekordbox: $0) })
             }
             .background(DJScrollKeeper(places: session.places, key: "sidebar"))
             }
@@ -793,27 +770,6 @@ struct DJBrowserView: View {
         session.query = ""
         session.selection = nil
         session.source = .liveSet(set.id)
-    }
-
-    private func newSet(from tracks: [URL]) {
-        let set = DJLiveSet.make(name: freeName, tracks: [], durations: [:])
-        guard (try? liveSets.save(set)) != nil else { return }
-        searchFocused = false
-        session.query = ""
-        session.selection = nil
-        session.briefTracks[set.id] = tracks
-        session.source = .liveSet(set.id)
-        session.openChat = set.id
-    }
-
-    private func closeChat(_ id: UUID, byHand: Bool) {
-        session.openChat = nil
-        setName = libraryTitle
-        // A new set nobody filled or talked about leaves nothing behind.
-        guard !byHand, let set = liveSets.sets.first(where: { $0.id == id }), set.order.isEmpty, (set.bench ?? []).isEmpty,
-              (session.chat.items[id] ?? []).isEmpty else { return }
-        if liveSetID == id { session.source = .all }
-        liveSets.delete(id)
     }
 
     private func renameSet() {
@@ -1552,12 +1508,6 @@ private struct DJBrowserPlayer: View {
         .frame(height: 14)
     }
 
-    private var sections: [WaveformSection] {
-        guard vm.duration > 0 else { return [] }
-        return vm.cues.filter { $0.kind != .cue }.sorted { $0.time < $1.time }
-            .map { WaveformSection(start: $0.time / vm.duration, color: $0.kind.color, label: $0.kind.letter) }
-    }
-
     var body: some View {
         VStack(spacing: 12) {
             if let url = vm.loadedURL, !held {
@@ -1599,9 +1549,8 @@ private struct DJBrowserPlayer: View {
                     }
                     .buttonStyle(.plain)
                 }
-                WaveformView(samples: vm.waveformSamples.isEmpty ? vm.waveformPreviewSamples : vm.waveformSamples,
-                             progress: vm.progress, onSeek: { vm.seekToFraction($0) }, sections: sections)
-                    .frame(maxWidth: .infinity).frame(height: 58)
+                PlayerWave(vm: vm)
+                    .frame(maxWidth: .infinity).frame(height: 76)
                     .overlay { if showsMixes { mixes } }
                 if showsMixes { mixLabels.padding(.top, -6) }
             } else {

@@ -7,7 +7,6 @@ struct DJRekordboxSection: View {
     let selected: String?
     let select: (String) -> Void
     let makeSet: (String) -> Void
-    let planSet: (String) -> Void
     @AppStorage("DJSidebar.rekordbox") private var open = true
     @AppStorage("DJSidebar.rekordboxFolders") private var openFolders = ""
 
@@ -87,7 +86,6 @@ struct DJRekordboxSection: View {
         .contextMenu {
             if !item.folder {
                 Button("Make a Set in This Order") { makeSet(item.id) }.disabled(ready == 0)
-                Button("Plan a Set with Moca…") { planSet(item.id) }.disabled(ready == 0)
             }
         }
     }

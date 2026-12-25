@@ -51,6 +51,13 @@ enum MocaTheme {
         static let breakdown = Color(red: 0.62, green: 0.38, blue: 0.98)
     }
 
+    /// Lows, mids and highs in the waveform: the blue, orange and white DJs know from the club players.
+    enum Band {
+        static let low = Color(red: 0.13, green: 0.38, blue: 0.90)
+        static let mid = Color(red: 0.95, green: 0.55, blue: 0.15)
+        static let high = Color.look(dark: Color(red: 0.96, green: 0.95, blue: 0.92), light: Color(red: 0.16, green: 0.13, blue: 0.12))
+    }
+
     /// Energy from calm to peak. Always shown with a level (a cup's fill, a label), never on its own,
     /// because it runs through green and red.
     static func energy(_ level: Int) -> Color {

@@ -34,7 +34,7 @@ trap 'rm -rf -- "$scratch"' EXIT
     func tags(_ url: URL, _ metadata: DJTrackMetadata?) -> Tags { Tags() }
     func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {}
 }
-@MainActor final class DJSetChat: ObservableObject {}
+@MainActor final class DJTrackNames {}
 @MainActor final class DJLiveSetStore: ObservableObject {}
 @MainActor final class DJScrollPlaces {}
 struct DJPlacePreview {}

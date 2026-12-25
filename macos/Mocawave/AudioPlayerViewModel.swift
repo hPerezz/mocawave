@@ -35,7 +35,6 @@ final class PlayerVolume: ObservableObject {
 
 @MainActor
 final class AudioPlayerViewModel: ObservableObject {
-    private static let coloredWaveformPreferenceKey = "showColoredWaveform"
 
     private struct PlaybackTelemetry: Equatable {
         var currentTime: TimeInterval = 0
@@ -177,7 +176,6 @@ final class AudioPlayerViewModel: ObservableObject {
     @Published var isAnalyzingSpectrogram: Bool = false
     @Published var showSpectrogram: Bool = false
     @Published var isAnalyzingColoredWaveform: Bool = false
-    @Published var showColoredWaveform: Bool
     @Published var audioQuality: WaveformAnalyzer.AudioQualityResult? = nil
     @Published var isAnalyzingQuality: Bool = false
     @Published var debugLog: [String] = []
@@ -399,9 +397,6 @@ final class AudioPlayerViewModel: ObservableObject {
     ) {
         self.preferences = userDefaults
         self.waveformAnalysisCoordinator = waveformAnalysisCoordinator ?? WaveformAnalysisCoordinator.shared
-
-        let savedPreference = userDefaults.bool(forKey: Self.coloredWaveformPreferenceKey)
-        _showColoredWaveform = Published(initialValue: savedPreference)
     }
 
     #if DEBUG
@@ -418,13 +413,8 @@ final class AudioPlayerViewModel: ObservableObject {
     var transportTestStartingFrame: Int64 { startingFramePosition }
     #endif
 
-    var prefersColoredWaveform: Bool {
-        showColoredWaveform
-    }
-
-    var shouldRenderColoredWaveform: Bool {
-        prefersColoredWaveform && !showSpectrogram
-    }
+    /// Only the plain wave does without the three bands.
+    var prefersColoredWaveform: Bool { preferences.string(forKey: WaveLook.key) != WaveLook.plain.rawValue }
 
     var analyzedKey: String? {
         keyAnalysisResult?.key
@@ -1040,39 +1030,10 @@ final class AudioPlayerViewModel: ObservableObject {
         return "Key analysis complete: UNCERTAIN reason=\(reason) conf=\(String(format: "%.2f", result.confidence)) runnerUp=\(runnerUp)"
     }
 
-    private func persistColoredWaveformPreference(_ enabled: Bool) {
-        preferences.set(enabled, forKey: Self.coloredWaveformPreferenceKey)
-    }
-
-    private func savedColoredWaveformPreference() -> Bool {
-        preferences.bool(forKey: Self.coloredWaveformPreferenceKey)
-    }
-
-    func toggleColoredWaveform() {
-        setColoredWaveformEnabled(!showColoredWaveform)
-    }
-
-    func setColoredWaveformEnabled(_ enabled: Bool) {
-        if showColoredWaveform == enabled {
-            persistColoredWaveformPreference(enabled)
-            if enabled, let url = currentURL {
-                prepareColoredWaveformIfNeeded(for: url)
-            }
-            return
-        }
-
-        showColoredWaveform = enabled
-        persistColoredWaveformPreference(enabled)
-
-        if enabled {
-            if let url = currentURL {
-                prepareColoredWaveformIfNeeded(for: url)
-            }
-        } else {
-            isAnalyzingColoredWaveform = false
-            coloredWaveformTask?.cancel()
-            cancelColoredWaveformAnalysis(for: currentURL)
-        }
+    /// The player shows this track, or shows it in another way.
+    func prepareColoredWaveform() {
+        // Until the plain wave is there, the measuring starts on its own right after it.
+        if !waveformSamples.isEmpty, let url = currentURL { prepareColoredWaveformIfNeeded(for: url) }
     }
 
     func toggleSpectrogram() {
@@ -1151,7 +1112,7 @@ final class AudioPlayerViewModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             if let cached = await AudioCache.shared.getCached(for: url),
-               let cachedColoredWaveform = cached.coloredWaveformData,
+               let cachedColoredWaveform = cached.coloredWaveformData, !cachedColoredWaveform.columns.isEmpty,
                self.currentURL == capturedURL,
                self.prefersColoredWaveform {
                 self.coloredWaveformData = cachedColoredWaveform
@@ -1282,7 +1243,7 @@ final class AudioPlayerViewModel: ObservableObject {
                 } else {
                     self.waveformSamples = cached.waveformSamples
                 }
-                self.coloredWaveformData = cached.coloredWaveformData
+                self.coloredWaveformData = cached.coloredWaveformData.flatMap { $0.columns.isEmpty ? nil : $0 }
                 if let cachedBPM = cached.analyzedBPM {
                     self.analyzedBPM = cachedBPM
                     self.addDebugLog("Loaded cached BPM: \(cachedBPM)")
@@ -1302,7 +1263,7 @@ final class AudioPlayerViewModel: ObservableObject {
                     self.analyzeQuality(for: url, shouldCache: true)
                 }
                 if self.prefersColoredWaveform {
-                    if cached.coloredWaveformData != nil {
+                    if self.coloredWaveformData != nil {
                         self.addDebugLog("Loaded cached RGB waveform for: \(url.lastPathComponent)")
                     } else if !isWaveformMissing {
                         self.analyzeColoredWaveform(for: url, shouldCache: true)

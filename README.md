@@ -11,7 +11,7 @@ Planning a DJ set with 1.6: [install and use guide](docs/mocawave-1.6.md) (Portu
 | Folder | What it is |
 | --- | --- |
 | [`macos/`](macos) | The Mac app, its tests and the `mocawave` command line |
-| [`api/`](api/README.md) | What Mocawave can do for Moca and for other chats (MCP), and the cloud database |
+| [`api/`](api/README.md) | What Mocawave can do from a chat (MCP), its helper Moca, and the cloud database |
 | [`web/`](web/README.md) | Empty for now |
 | [`windows/`](windows/README.md) | Empty for now |
 | [`scripts/`](scripts) | Install, turn Moca on, connect a chat |
@@ -73,7 +73,7 @@ The high-level flow is:
 | Component | Role |
 | --- | --- |
 | `ContentView.swift` | Main player interface. Renders top-bar metrics, playback controls, waveform/spectrogram areas, debug window, drag-and-drop import, and fixed-height window behavior. |
-| `WaveformView.swift` | Waveform rendering primitives. Includes plain waveform, RGB waveform, pending/loading waveform views, resampling, mouse tracking, hover lines, and seek gestures. |
+| `WaveformView.swift` | Waveform rendering primitives. Includes the plain waveform, the 3-band and RGB waveform, the pending/loading view, resampling, mouse tracking, hover lines, and seek gestures. |
 | `SpectrogramView.swift` | Renders a `CGImage` spectrogram with played-region dimming, playhead, hover line, and seek gesture. |
 
 ### Playback and State
@@ -82,6 +82,7 @@ The high-level flow is:
 | --- | --- |
 | `AudioPlayerViewModel.swift` | Main orchestration layer. Opens files, manages `AVAudioEngine`, play/pause/seek state, analysis task lifecycle, real-time meters, cached analysis, and debug logs. It is `@MainActor` because it drives UI state. |
 | `LUFSMeter.swift` | Thread-safe real-time LUFS and peak dB meter. Processes buffers from an audio-engine tap and implements ITU-R BS.1770-style K-weighting with a short-term window. |
+| `PlayerWave.swift` | The wave of both players: how it is drawn (3 bands, RGB or one color) and the strip with the sections. |
 | `AudioCache.swift` | Actor-backed persistent cache for waveform samples, BPM, key, quality, and RGB waveform data. Uses file size and modification date to validate entries. |
 
 ### Analysis Pipeline
@@ -89,7 +90,7 @@ The high-level flow is:
 | Component | Role |
 | --- | --- |
 | `WaveformAnalysisCoordinator.swift` | Actor that deduplicates identical analysis requests, serializes expensive waveform-family work per URL, and provides cancellation methods for waveform, RGB waveform, spectrogram, and quality jobs. |
-| `WaveformAnalyzer.swift` | Core waveform/spectrum analyzer. Decodes audio into mono PCM, computes waveform samples, RGB waveform columns, spectrogram data, and quality classification. Uses Accelerate FFT/vDSP. |
+| `WaveformAnalyzer.swift` | Core waveform/spectrum analyzer. Decodes audio into mono PCM, computes waveform samples, the lows, mids and highs of each column with their RGB color, spectrogram data, and quality classification. Uses Accelerate FFT/vDSP. |
 | `BPMAnalysis/EllisDPBPMAnalyzer.swift` | Primary BPM analyzer (`BPMAnalyzer4`). Implements an Ellis-style onset envelope, tempo estimation, dynamic-programming beat tracking, and BPM folding. |
 | `BPMAnalysis/KeyAnalyzer.swift` | Musical key analyzer. Builds spectral/HPCP features across segments, scores major/minor candidates, and returns key plus Camelot notation. |
 | `BPMAnalysis/EnsembleBPMAnalyzer.swift` | Alternative/legacy BPM analyzer using multiple onset and tempo-estimation strategies. |

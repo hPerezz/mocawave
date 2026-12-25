@@ -86,14 +86,6 @@ struct DJLiveSetView: View {
                         GeometryReader { geometry in
                             list(set, schedule: previewed(set, durations: lengths) ?? schedule, wide: geometry.size.width >= 760)
                         }
-                        .overlay(alignment: .bottomTrailing) {
-                            DJSetMoca(chat: session.chat, library: library, set: set,
-                                         send: { session.chat.send($0, to: id, session: session, library: library, play: play) },
-                                         expand: { session.openChat = id },
-                                         ideas: { session.chat.ideas(set, session: session) })
-                                // Out of the way of the verdict while a track is dragged.
-                                .opacity(insertion == nil ? 1 : 0).animation(.easeOut(duration: 0.12), value: insertion == nil)
-                        }
                         Divider()
                         DJSetPreview(set: set, schedule: schedule, metadata: session.queue.results, signals: signals,
                                      waveforms: session.waveformQueue, vm: store.selected.viewModel,
@@ -394,7 +386,7 @@ struct DJLiveSetView: View {
     /// Makes a track the anchor, with its own measured drop as the impact.
     private func anchor(_ url: URL) {
         Task {
-            let seconds = await session.chat.impact(url, session: session)
+            let seconds = await session.names.impact(url, session: session)
             edit { if $0.order.contains(url) { $0.anchor = url; $0.offset = DJLiveSet.offsetText(seconds) } }
         }
     }
@@ -411,7 +403,7 @@ struct DJLiveSetView: View {
         let failed = set.order.filter { session.queue.failed.contains($0) }.count
         var summary: (text: String, icon: String, color: Color)
         if set.order.isEmpty {
-            summary = (String(localized: "Drag tracks up from the bench, or let Moca compose a first version."), "arrow.up.to.line", .secondary)
+            summary = (String(localized: "Drag tracks here, or ask for the set in Claude or ChatGPT."), "arrow.up.to.line", .secondary)
         } else if failed > 0 {
             summary = (String(localized: "\(failed) tracks could not be read. Check that the files are still there."), "exclamationmark.triangle.fill", .orange)
         } else if reading > 0 {

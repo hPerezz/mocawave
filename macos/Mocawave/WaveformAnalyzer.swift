@@ -64,9 +64,38 @@ nonisolated enum WaveformAnalyzer {
             var red: Float
             var green: Float
             var blue: Float
+            /// How strong lows, mids and highs are here, each against its own strongest moment in the track.
+            var low: Float = 0
+            var mid: Float = 0
+            var high: Float = 0
         }
 
         var columns: [Column]
+
+        init(columns: [Column]) { self.columns = columns }
+
+        private enum Keys: String, CodingKey { case bands }
+        private static let stride = 7
+
+        /// One byte a value: as numbers in the JSON, every track would add a quarter of a megabyte to the cache.
+        func encode(to encoder: Encoder) throws {
+            func byte(_ value: Float) -> UInt8 { UInt8((min(max(value.isFinite ? value : 0, 0), 1) * 255).rounded()) }
+            var bytes = Data(capacity: columns.count * Self.stride)
+            for c in columns { bytes.append(contentsOf: [c.height, c.red, c.green, c.blue, c.low, c.mid, c.high].map(byte)) }
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode(bytes, forKey: .bands)
+        }
+
+        /// What was measured before the bands comes back empty, to be measured again, and never as an error:
+        /// an error here would throw away the tempo and the key of every track.
+        init(from decoder: Decoder) throws {
+            let bytes = [UInt8]((try? decoder.container(keyedBy: Keys.self).decode(Data.self, forKey: .bands)) ?? Data())
+            guard bytes.count.isMultiple(of: Self.stride) else { columns = []; return }
+            columns = Swift.stride(from: 0, to: bytes.count, by: Self.stride).map { at in
+                func value(_ index: Int) -> Float { Float(bytes[at + index]) / 255 }
+                return Column(height: value(0), red: value(1), green: value(2), blue: value(3), low: value(4), mid: value(5), high: value(6))
+            }
+        }
     }
 
     // FFT configuration
@@ -441,6 +470,8 @@ nonisolated enum WaveformAnalyzer {
         let low: Float
         let mid: Float
         let high: Float
+        /// The whole power of each band, without the weights the colours use.
+        let bands: SIMD3<Float>
     }
 
     private static func averageEnergy(
@@ -458,11 +489,9 @@ nonisolated enum WaveformAnalyzer {
         let upper = min(halfN - 1, Int(ceil(maxSupportedHz / binResolution)))
         guard upper >= lower else { return 0 }
 
-        var sum: Float = 0
-        for bin in lower...upper {
-            sum += magnitudes[bin]
-        }
-        return sum / Float(upper - lower + 1)
+        var mean: Float = 0
+        magnitudes.withUnsafeBufferPointer { vDSP_meanv($0.baseAddress! + lower, 1, &mean, vDSP_Length(upper - lower + 1)) }
+        return mean
     }
 
     private static func rgbFrameEnergy(
@@ -533,8 +562,23 @@ nonisolated enum WaveformAnalyzer {
             total: weightedHeight * bassHeightScale,
             low: low * coloredWaveformColorBassWeight,
             mid: mid * coloredWaveformColorMidWeight,
-            high: high * coloredWaveformColorHighWeight
+            high: high * coloredWaveformColorHighWeight,
+            bands: SIMD3(low * (bassMaxHz - bassMinHz), mid * (midMaxHz - bassMaxHz), high * (highMaxHz - midMaxHz))
         )
+    }
+
+    /// Each band against its own strongest moments, so mids and highs, always far weaker than the bass, can be seen too.
+    /// A band the track hardly has stays small: it is never measured against less than its usual share of the loudest one.
+    nonisolated static func bandLevels(_ powers: [SIMD3<Float>]) -> [SIMD3<Float>] {
+        guard !powers.isEmpty else { return [] }
+        func strong(_ band: Int) -> Float { powers.map { $0[band] }.sorted()[(powers.count - 1) * 98 / 100] }
+        let strongest = [strong(0), strong(1), strong(2)]
+        let loudest = max(strongest.max() ?? 0, 1e-12)
+        let top = zip(strongest, [0.03, 0.01, 0.0005] as [Float]).map { max($0, $1 * loudest) }
+        return powers.map { power in
+            func level(_ band: Int) -> Float { min(1, sqrtf(max(power[band] / top[band], 0))) }
+            return SIMD3(level(0), level(1), level(2))
+        }
     }
 
     private static func normalizeColoredWaveform(_ data: inout ColoredWaveformData) {
@@ -613,8 +657,30 @@ nonisolated enum WaveformAnalyzer {
         var currentLow: Float = 0
         var currentMid: Float = 0
         var currentHigh: Float = 0
+        var currentBands = SIMD3<Float>()
+        var bands = [SIMD3<Float>](repeating: SIMD3<Float>(), count: clampedTarget)
         var fftCountInColumn = 0
         var frameIndex: Int64 = 0
+
+        /// Measures what is waiting, filled up with silence.
+        func measure() {
+            guard fftBufferPos > 0 else { return }
+            for index in fftBufferPos..<fftSize { fftBuffer[index] = 0 }
+            let energy = rgbFrameEnergy(
+                from: fftBuffer,
+                count: fftBufferPos,
+                fftSetup: fftSetup,
+                window: hannWindow,
+                sampleRate: sampleRate
+            )
+            currentTotal += energy.total
+            currentLow += energy.low
+            currentMid += energy.mid
+            currentHigh += energy.high
+            currentBands += energy.bands
+            fftCountInColumn += 1
+            fftBufferPos = 0
+        }
 
         func flushColumn() {
             guard currentColumn < columns.count, fftCountInColumn > 0 else { return }
@@ -625,84 +691,49 @@ nonisolated enum WaveformAnalyzer {
                 green: currentMid / divisor,
                 blue: currentHigh / divisor
             )
+            bands[currentColumn] = currentBands / divisor
             currentTotal = 0
             currentLow = 0
             currentMid = 0
             currentHigh = 0
+            currentBands = SIMD3<Float>()
             fftCountInColumn = 0
         }
 
         try decoder.decode { monoData, frameLength in
-            for frame in 0..<frameLength {
-                if frame.isMultiple(of: 1024) {
-                    try Task.checkCancellation()
+            var frame = 0
+            while frame < frameLength {
+                try Task.checkCancellation()
+                // As far as the end of the block, of the window or of the column, whichever comes first.
+                let columnEnd = Int64((Double(currentColumn + 1) * framesPerColumn).rounded(.up))
+                let left = currentColumn < clampedTarget - 1 ? Int(max(1, columnEnd - frameIndex)) : Int.max
+                let count = min(frameLength - frame, fftSize - fftBufferPos, left)
+                fftBuffer.withUnsafeMutableBufferPointer { buffer in
+                    (buffer.baseAddress! + fftBufferPos).update(from: monoData + frame, count: count)
                 }
+                fftBufferPos += count
+                frame += count
+                frameIndex += Int64(count)
 
-                fftBuffer[fftBufferPos] = monoData[frame]
-                fftBufferPos += 1
-
-                if fftBufferPos >= fftSize {
-                    let energy = rgbFrameEnergy(
-                        from: fftBuffer,
-                        count: fftSize,
-                        fftSetup: fftSetup,
-                        window: hannWindow,
-                        sampleRate: sampleRate
-                    )
-                    currentTotal += energy.total
-                    currentLow += energy.low
-                    currentMid += energy.mid
-                    currentHigh += energy.high
-                    fftCountInColumn += 1
-                    fftBufferPos = 0
-                }
-
-                frameIndex += 1
-                let nextColumn = Int(Double(frameIndex) / framesPerColumn)
+                if fftBufferPos == fftSize { measure() }
+                let nextColumn = min(Int(Double(frameIndex) / framesPerColumn), clampedTarget - 1)
                 if nextColumn > currentColumn {
-                    if fftBufferPos > 0 {
-                        for index in fftBufferPos..<fftSize { fftBuffer[index] = 0 }
-                        let energy = rgbFrameEnergy(
-                            from: fftBuffer,
-                            count: fftBufferPos,
-                            fftSetup: fftSetup,
-                            window: hannWindow,
-                            sampleRate: sampleRate
-                        )
-                        currentTotal += energy.total
-                        currentLow += energy.low
-                        currentMid += energy.mid
-                        currentHigh += energy.high
-                        fftCountInColumn += 1
-                        fftBufferPos = 0
-                    }
+                    measure()
                     flushColumn()
-                    currentColumn = min(nextColumn, clampedTarget - 1)
+                    currentColumn = nextColumn
                 }
             }
         }
-
-        if currentColumn < columns.count {
-            if fftBufferPos > 0 {
-                for index in fftBufferPos..<fftSize { fftBuffer[index] = 0 }
-                let energy = rgbFrameEnergy(
-                    from: fftBuffer,
-                    count: fftBufferPos,
-                    fftSetup: fftSetup,
-                    window: hannWindow,
-                    sampleRate: sampleRate
-                )
-                currentTotal += energy.total
-                currentLow += energy.low
-                currentMid += energy.mid
-                currentHigh += energy.high
-                fftCountInColumn += 1
-            }
-            flushColumn()
-        }
+        measure()
+        flushColumn()
 
         var data = ColoredWaveformData(columns: columns)
         normalizeColoredWaveform(&data)
+        for (index, level) in bandLevels(bands).enumerated() {
+            data.columns[index].low = level[0]
+            data.columns[index].mid = level[1]
+            data.columns[index].high = level[2]
+        }
         return data
     }
 

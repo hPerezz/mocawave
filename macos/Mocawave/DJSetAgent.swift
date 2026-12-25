@@ -20,20 +20,16 @@ nonisolated enum DJSetAgent {
         let message: String
     }
 
-    /// One step of an answer as it happens.
-    enum Event: @unchecked Sendable {
-        case tool(call: String, name: String, input: [String: Any])
-        /// A new paragraph starts.
-        case block
-        case text(String)
-    }
-
     // MARK: Talking to the helper
 
     /// The helper speaks English. What it says is in the app's own list of phrases.
     private static func local(_ message: Any?) -> String? { (message as? String).map { String(localized: String.LocalizationValue($0)) } }
 
     static let base: URL = {
+        #if DEBUG
+        // Unit tests never reach the real helper: it could spend the artist's key.
+        if NSClassFromString("XCTestCase") != nil { return URL(string: "http://127.0.0.1:9")! }
+        #endif
         #if MOCA_LIVE_DEV
         // A test copy can talk to a helper of its own.
         let port = UserDefaults.standard.integer(forKey: "MocaPort")
@@ -63,41 +59,7 @@ nonisolated enum DJSetAgent {
         return call
     }
 
-    /// Sends a message and hands over each step in order. Returns when the answer is complete.
-    static func chat(_ message: String, conversation: [[String: String]], context: String, step: (Event) async throws -> Void) async throws {
-        do {
-            let call = try request("chat", ["message": message, "conversation": conversation, "context": context], timeout: 600)
-            let (bytes, response) = try await awake { try await URLSession.shared.bytes(for: call) }
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw Problem(code: "failed", message: String(localized: "Moca could not answer. Try again."))
-            }
-            for try await line in bytes.lines {
-                try Task.checkCancellation()
-                guard let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
-                switch event["type"] as? String {
-                case "tool":
-                    if let id = event["call"] as? String, let name = event["name"] as? String {
-                        try await step(.tool(call: id, name: name, input: event["input"] as? [String: Any] ?? [:]))
-                    }
-                case "block": try await step(.block)
-                case "text": try await step(.text(event["text"] as? String ?? ""))
-                case "done": return
-                case "error":
-                    throw Problem(code: event["error"] as? String ?? "failed", message: local(event["message"]) ?? String(localized: "Moca could not answer. Try again."))
-                default: break
-                }
-            }
-            throw Problem(code: "failed", message: String(localized: "Moca stopped before finishing. Try again."))
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch let error as URLError where error.code == .timedOut {
-            throw Problem(code: "timeout", message: String(localized: "Moca took too long. Try again."))
-        } catch is URLError {
-            throw Problem(code: "offline", message: String(localized: "Moca did not start on this Mac. Settings › Analysis says what to do."))
-        }
-    }
-
-    /// A request with one answer, for work without a conversation.
+    /// A request with one answer.
     private static func ask<Answer: Decodable>(_ path: String, _ body: [String: Any]) async throws -> Answer {
         do {
             let call = try request(path, body, timeout: 600)

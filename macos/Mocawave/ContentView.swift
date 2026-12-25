@@ -167,8 +167,6 @@ struct VolumeFaceView: View {
     let isAngry: Bool
     /// Drop moment: the whole mascot turns the drop red.
     var isDropping: Bool = false
-    /// Without them only the glass is left, which sits better in a round frame.
-    var showsArms: Bool = true
 
     static func normalizedActivity(for expression: Double) -> Double {
         let clampedExpression = min(max(expression, -1), 1)
@@ -275,7 +273,6 @@ struct VolumeFaceView: View {
                 .fill(isDropping ? MocaTheme.Cue.drop.opacity(0.35) : Color.ink.opacity(isDisabled ? 0.05 : 0.08))
 
                 Path { path in
-                    guard showsArms else { return }
                     path.move(to: leftShoulder)
                     path.addLine(to: leftHand)
                     path.move(to: rightShoulder)
@@ -415,7 +412,6 @@ struct VolumeFaceView: View {
                 }
                 .stroke(accentColor, style: StrokeStyle(lineWidth: smileLineWidth, lineCap: .round))
 
-                if showsArms { Group {
                 Circle()
                     .fill(accentColor)
                     .frame(width: handSize, height: handSize)
@@ -425,7 +421,6 @@ struct VolumeFaceView: View {
                     .fill(accentColor)
                     .frame(width: handSize, height: handSize)
                     .position(rightHand)
-                } }
             }
         }
         .aspectRatio(Self.preferredWidth / Self.preferredHeight, contentMode: .fit)
@@ -794,44 +789,6 @@ private struct OutputMeter<Cup: View>: View {
     }
 }
 
-struct TopBarWaveformToggleCell: View {
-    let isOn: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(iconColor)
-
-                Text("RGB WAVE")
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.ink.opacity(0.86))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(
-                Rectangle()
-                    .fill(Color.ink.opacity(isHovered ? 0.05 : 0))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            isHovered = hovering
-        }
-        .help("Toggle colored waveform")
-    }
-
-    private var iconColor: Color {
-        isOn ? Color.accentColor : Color.ink.opacity(0.72)
-    }
-}
-
 @MainActor
 enum PlaybackSpaceShortcut {
     static func accepts(_ event: NSEvent, in window: NSWindow?) -> Bool {
@@ -879,6 +836,7 @@ struct ContentView: View {
         }
     }
     @State private var stemsResizeTask: Task<Void, Never>?
+    @AppStorage(WaveLook.key) private var waveLook = WaveLook.bands
     /// The stem whose MIDI is shown under the lanes (in the analyzer's slot: one or the other).
     @State private var midiViewer: StemKind?
     @State private var baseline: MidiSet?
@@ -946,50 +904,8 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                if viewModel.waveformSamples.isEmpty, !viewModel.waveformPreviewSamples.isEmpty {
-                    WaveformView(
-                        samples: viewModel.waveformPreviewSamples,
-                        progress: viewModel.progress,
-                        onSeek: { fraction in
-                            viewModel.seekToFraction(fraction)
-                        }
-                    )
-                } else if viewModel.shouldRenderColoredWaveform {
-                    if let coloredWaveform = viewModel.coloredWaveformData {
-                        ColoredWaveformView(
-                            samples: viewModel.waveformSamples,
-                            data: coloredWaveform,
-                            progress: viewModel.progress,
-                            onSeek: { fraction in
-                                viewModel.seekToFraction(fraction)
-                            }
-                        )
-                    } else if viewModel.isAnalyzingColoredWaveform && !viewModel.waveformSamples.isEmpty {
-                        PendingColoredWaveformView(
-                            samples: viewModel.waveformSamples,
-                            progress: viewModel.progress,
-                            onSeek: { fraction in
-                                viewModel.seekToFraction(fraction)
-                            }
-                        )
-                    } else {
-                        WaveformView(
-                            samples: viewModel.waveformSamples,
-                            progress: viewModel.progress,
-                            onSeek: { fraction in
-                                viewModel.seekToFraction(fraction)
-                            }
-                        )
-                    }
-                } else {
-                    WaveformView(
-                        samples: viewModel.waveformSamples,
-                        progress: viewModel.progress,
-                        onSeek: { fraction in
-                            viewModel.seekToFraction(fraction)
-                        },
-                        sections: waveformSections
-                    )
+                if !viewModel.waveformSamples.isEmpty || !viewModel.waveformPreviewSamples.isEmpty {
+                    PlayerWave(vm: viewModel)
                 }
                 if viewModel.waveformSamples.isEmpty && viewModel.waveformPreviewSamples.isEmpty {
                     if viewModel.duration > 0 {
@@ -1275,8 +1191,7 @@ struct ContentView: View {
     @ViewBuilder
     private var waveformOptions: some View {
         if viewModel.loadedURL != nil {
-            Toggle("RGB waveform", isOn: Binding(get: { viewModel.showColoredWaveform },
-                                                 set: { _ in viewModel.toggleColoredWaveform() }))
+            Picker("Waveform", selection: $waveLook) { ForEach(WaveLook.allCases, id: \.self) { $0.name.tag($0) } }
             Toggle("Spectrogram", isOn: Binding(get: { viewModel.showSpectrogram },
                                                 set: { _ in viewModel.toggleSpectrogram() }))
             if FeatureFlags.freqAnalyzer {
@@ -1491,12 +1406,7 @@ struct ContentView: View {
         isImportingAudio = true
     }
 
-    /// Sections for the mono waveform: each cue (except plain "C" markers) colours the stretch it opens.
-    private var waveformSections: [WaveformSection] {
-        guard viewModel.duration > 0 else { return [] }
-        return viewModel.cues.filter { $0.kind != .cue }.sorted { $0.time < $1.time }
-            .map { WaveformSection(start: $0.time / viewModel.duration, color: $0.kind.color, label: $0.kind.letter) }
-    }
+    private var waveformSections: [WaveformSection] { PlayerWave.sections(viewModel) }
 
     // MARK: Drawers
 

@@ -13,93 +13,153 @@ struct DJSetExportView: View {
     @State private var copied: (done: Int, total: Int)?
     @State private var reading: (done: Int, total: Int)?
     @State private var round = 0
-    @State private var first = false
+    @State private var open: DJSetExportReady.Part?
     @AppStorage(DJLevelCopy.key) private var level = false
 
+    private var set: DJLiveSet? { library.sets.first { $0.id == id } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Export to rekordbox").font(.headline)
-                    if let result {
-                        Label("\(result.tracks) tracks, \(result.cues) cues", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 11)).foregroundStyle(.green)
-                    }
-                }
-                Spacer(minLength: 8)
-                if let result { more(result) }
-            }
+        VStack(alignment: .leading, spacing: 10) {
             if let result {
-                VStack(alignment: .leading, spacing: 7) {
-                    step(1, "Refresh **rekordbox xml** and open Playlists › Mocawave")
-                    // Import Playlist alone leaves the cues of tracks already in the collection as they were.
-                    step(2, "Select all, right-click › **Import To Collection**",
-                         DJTimedSetExport.Cues.chosen == .none ? nil : "Replaces the cues these tracks had")
-                    step(3, "Right-click the set › **Import Playlist**")
-                }
-                DisclosureGroup("First time? Turn on rekordbox xml", isExpanded: $first) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("Preferences › View › Layout: **rekordbox xml**")
-                        HStack {
-                            Text("Advanced › Database: choose this file").fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
-                            Button("Copy Path") { copy(result.library) }.controlSize(.small)
-                        }
-                    }
-                    .padding(.top, 6)
-                }
-                if DJTimedSetExport.Cues.chosen != .none { Divider(); legend }
-            } else if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Try again") { Task { await export() } }
-            } else if let copied {
-                ProgressView(value: Double(copied.done), total: Double(max(1, copied.total))) { Text("Evening the volume · \(copied.done) of \(copied.total)") }
-                    .controlSize(.small)
-            } else if let reading {
-                ProgressView(value: Double(reading.done), total: Double(max(1, reading.total))) { Text("Reading the tracks · \(reading.done) of \(reading.total)") }
-                    .controlSize(.small)
+                DJSetExportReady(result: result, cues: DJTimedSetExport.Cues.chosen, open: $open)
             } else {
-                ProgressView("Writing the set…").controlSize(.small)
+                Text("Export to rekordbox").font(.headline)
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Try again") { Task { await export() } }
+                } else if let copied {
+                    ProgressView(value: Double(copied.done), total: Double(max(1, copied.total))) { Text("Evening the volume · \(copied.done) of \(copied.total)") }
+                        .controlSize(.small)
+                } else if let reading {
+                    ProgressView(value: Double(reading.done), total: Double(max(1, reading.total))) { Text("Reading the tracks · \(reading.done) of \(reading.total)") }
+                        .controlSize(.small)
+                } else {
+                    ProgressView("Writing the set…").controlSize(.small)
+                }
             }
-            if DJTimedSetExport.Cues.chosen == .all, let set = library.sets.first(where: { $0.id == id }) {
+            if DJTimedSetExport.Cues.chosen == .all, open == .cues || signals.parting != nil, let set {
                 DJPartsButton(session: session, signals: signals, tracks: set.order)
             }
             Divider()
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Same volume on every track")
-                    Text("Makes copies, about 100 MB each").font(.system(size: 11)).foregroundStyle(.secondary)
-                }
+            HStack(spacing: 8) {
+                Text("Same volume")
                 Spacer(minLength: 8)
-                Toggle("Same volume on every track", isOn: $level).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                if let set {
+                    Text(verbatim: "+" + ByteCountFormatter.string(fromByteCount: Int64(set.order.count) * 100_000_000, countStyle: .file))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Toggle("Same volume on every track", isOn: $level).labelsHidden().toggleStyle(.switch).controlSize(.mini)
             }
+            .frame(minHeight: 20)
             .help("Makes copies in Music › Mocawave › Same volume, around 100 MB a track, and mends cut peaks. Your files stay as they are. rekordbox shows the copies as new tracks.")
         }
         .font(.system(size: 12))
-        .padding(16).frame(width: 372, alignment: .leading)
+        .padding(14).frame(width: 300, alignment: .leading)
         .solidPopover()
         // Again when the volume option changes, and once the voices are found.
         .task(id: "\(level) \(round)") { await export() }
         .onChange(of: signals.parting == nil) { if $0 { round += 1 } }
     }
 
-    /// The pads read the same on every track, with the names a player shows.
-    private var legend: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), alignment: .leading, spacing: 5) {
-            ForEach(DJTimedSetExport.Cues.chosen == .all ? DJCueCode.allCases : [.enter, .leave], id: \.self) { code in
-                HStack(spacing: 5) {
-                    Text(code.letter).font(.system(size: 10, weight: .bold)).foregroundColor(.black).frame(width: 16, height: 15)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(Color(red: Double(code.colour.red) / 255, green: Double(code.colour.green) / 255, blue: Double(code.colour.blue) / 255)))
-                    Text(verbatim: code.name).font(.system(size: 10)).lineLimit(1).fixedSize()
+    private func export() async {
+        (problem, result, copied, reading) = (nil, nil, nil, nil)
+        do {
+            result = try await DJSetExport.run(id, session: session, store: store, library: library, level: level) { step in
+                switch step {
+                case .reading(let done, let total): (reading, copied) = ((done, total), nil)
+                case .copying(let done, let total): (reading, copied) = (nil, (done, total))
+                case .writing: (reading, copied) = (nil, nil)
                 }
-                .help(code.meaning)
-                .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: "\(code.letter), \(code.meaning)"))
+            }
+        } catch where !Task.isCancelled {
+            (reading, copied, problem) = (nil, nil, error.localizedDescription)
+        } catch {}
+    }
+}
+
+/// The set is written. How to bring it in and what the pads mean open with a click.
+struct DJSetExportReady: View {
+    enum Part { case steps, cues }
+
+    let result: DJSetExport.Saved
+    let cues: DJTimedSetExport.Cues
+    @Binding var open: Part?
+    @State private var first = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.green).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Ready for rekordbox").font(.headline)
+                Text("\(result.tracks) tracks, \(result.cues) cues").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            more
+        }
+        Divider()
+        row(.steps, "How to import") { EmptyView() }
+        if open == .steps {
+            VStack(alignment: .leading, spacing: 7) {
+                step(1, "Refresh **rekordbox xml** and open Playlists › Mocawave")
+                // Import Playlist alone leaves the cues of tracks already in the collection as they were.
+                step(2, "Select all, right-click › **Import To Collection**", cues == .none ? nil : "Replaces the cues these tracks had")
+                step(3, "Right-click the set › **Import Playlist**")
+                DisclosureGroup("First time? Turn on rekordbox xml", isExpanded: $first) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("Preferences › View › Layout: **rekordbox xml**")
+                        Text("Advanced › Database: choose this file")
+                        Button("Copy Path") { copy(result.library) }.controlSize(.small)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                }
+            }
+        }
+        if cues != .none {
+            Divider()
+            row(.cues, "Cues") {
+                if open != .cues { HStack(spacing: 3) { ForEach(pads, id: \.self) { pad($0) } }.accessibilityHidden(true) }
+            }
+            if open == .cues {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(pads, id: \.self) { code in
+                        HStack(spacing: 7) {
+                            pad(code)
+                            Text(verbatim: code.name).font(.system(size: 11, weight: .medium)).frame(width: 62, alignment: .leading)
+                            Text(verbatim: code.meaning).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: "\(code.letter), \(code.meaning)"))
+                    }
+                }
             }
         }
     }
 
-    private func more(_ result: DJSetExport.Saved) -> some View {
+    /// The pads read the same on every track.
+    private var pads: [DJCueCode] { cues == .all ? DJCueCode.allCases : [.enter, .leave] }
+
+    private func pad(_ code: DJCueCode) -> some View {
+        Text(code.letter).font(.system(size: 10, weight: .bold)).foregroundColor(.black).frame(width: 16, height: 15)
+            .background(RoundedRectangle(cornerRadius: 3).fill(Color(red: Double(code.colour.red) / 255, green: Double(code.colour.green) / 255, blue: Double(code.colour.blue) / 255)))
+    }
+
+    private func row<Extra: View>(_ part: Part, _ title: LocalizedStringKey, @ViewBuilder extra: () -> Extra) -> some View {
+        Button { open = open == part ? nil : part } label: {
+            HStack(spacing: 8) {
+                Text(title)
+                Spacer(minLength: 8)
+                extra()
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open == part ? 90 : 0))
+            }
+            .frame(minHeight: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title).accessibilityValue(open == part ? "Expanded" : "Collapsed")
+    }
+
+    private var more: some View {
         Menu {
             Button("Show file") { NSWorkspace.shared.activateFileViewerSelecting([result.library]) }
             Button("Copy file path") { copy(result.library) }
@@ -127,20 +187,5 @@ struct DJSetExportView: View {
     private func copy(_ file: URL) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(file.path, forType: .string)
-    }
-
-    private func export() async {
-        (problem, result, copied, reading) = (nil, nil, nil, nil)
-        do {
-            result = try await DJSetExport.run(id, session: session, store: store, library: library, level: level) { step in
-                switch step {
-                case .reading(let done, let total): (reading, copied) = ((done, total), nil)
-                case .copying(let done, let total): (reading, copied) = (nil, (done, total))
-                case .writing: (reading, copied) = (nil, nil)
-                }
-            }
-        } catch where !Task.isCancelled {
-            (reading, copied, problem) = (nil, nil, error.localizedDescription)
-        } catch {}
     }
 }

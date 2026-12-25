@@ -16,23 +16,27 @@ final class DJToolDeskTests: XCTestCase {
     override func tearDown() async throws { session.sets.sets.filter { $0.name.hasPrefix("Desk") }.forEach { session.sets.delete($0.id) } }
 
     private func make(_ name: String = "Desk") async -> String {
-        let ids = songs.map(session.chat.id)
+        let ids = songs.map(session.names.id)
         let answer = await desk.answer("create_set", ["name": name, "tracks": ids])
         XCTAssertFalse(answer.failed, answer.text)
         return String(answer.text.dropFirst("Made ".count).prefix(9))
     }
 
+    func testTestsNeverReachTheRealHelper() {
+        XCTAssertEqual(DJSetAgent.base.port, 9)
+    }
+
     func testIdsAreTheSameInEveryLaunch() async {
-        XCTAssertEqual(DJSetChat(file: URL(fileURLWithPath: "/dev/null")).id(of: songs[0]), session.chat.id(of: songs[0]))
-        XCTAssertNotEqual(session.chat.id(of: songs[0]), session.chat.id(of: songs[1]))
-        XCTAssertEqual(session.chat.track(session.chat.id(of: songs[1])), songs[1])
+        XCTAssertEqual(DJTrackNames().id(of: songs[0]), session.names.id(of: songs[0]))
+        XCTAssertNotEqual(session.names.id(of: songs[0]), session.names.id(of: songs[1]))
+        XCTAssertEqual(session.names.track(session.names.id(of: songs[1])), songs[1])
     }
 
     func testMakesChangesAndUndoes() async {
         let set = await make()
         let listed = await desk.answer("list_sets", [:])
         XCTAssertTrue(listed.text.contains("\(set) | Desk | 4 tracks"), listed.text)
-        let taken = await desk.answer("remove_tracks", ["set": set, "tracks": [session.chat.id(of: songs[1])]])
+        let taken = await desk.answer("remove_tracks", ["set": set, "tracks": [session.names.id(of: songs[1])]])
         XCTAssertFalse(taken.failed, taken.text)
         XCTAssertEqual(session.sets.sets.first { DJToolDesk.id($0.id) == set }?.order.count, 3)
         let undone = await desk.answer("undo_set", ["set": set])

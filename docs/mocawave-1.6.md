@@ -17,7 +17,7 @@ cd mocawave && zsh scripts/mocawave-1.6.zsh
 ```
 
 O script compila (alguns minutos na primeira vez), instala em `~/Applications/Mocawave 1.6.app` e abre o app. Também
-prepara a Moca, a IA do app, para **ligar sozinha quando o app precisar**: pode fechar o Terminal, e no dia a dia basta
+prepara a Moca, a ajudante do app, para **ligar sozinha quando o app precisar**: pode fechar o Terminal, e no dia a dia basta
 abrir o Mocawave. Para atualizar: `git pull` e rode o script de novo. Ele só compila quando o código mudou.
 
 Para isso ele cria `~/Applications/Mocawave Moca.app`, sem janela, e um serviço que não abre com o Mac. Se mudar a pasta
@@ -27,7 +27,8 @@ O que é opcional, e o que cada coisa libera:
 
 | O quê | Para quê | Como |
 |---|---|---|
-| Claude Code | Conversar com a Moca | Instale em claude.com/claude-code, rode `claude` e entre na sua conta |
+| Claude ou ChatGPT no Mac | Pedir sets e mudanças pelo chat | Passo 6 |
+| Claude Code | Organizar as faixas em pastas inteligentes | Instale em claude.com/claude-code, rode `claude` e entre na sua conta |
 | Chave da OpenAI + ffmpeg | Descrição, gêneros, voz e clima de cada faixa, ouvidos por IA | `brew install ffmpeg` e o passo 3 |
 | Leitor do rekordbox | Ver as playlists do rekordbox na lateral | `brew install uv`; o script instala o leitor na próxima vez (cerca de 45 MB) |
 | Modelos de escuta locais | Níveis de groove e voz, sem chave (o de grave é medido no arquivo e não precisa deles) | `brew install uv`, depois `zsh scripts/setup-ears.zsh` (macOS 15+; os modelos não permitem uso comercial) |
@@ -69,8 +70,11 @@ funcionar; o resto do app continua.
 
 ## 4. Montar o set
 
-- **Com a Moca:** clique no **+** ao lado de **Sets**, na lateral, e descreva a noite: duração, estilos, a música da virada e a hora dela.
-- **À mão:** com o set aberto, busque no campo **Buscar faixas para incluir**.
+- **Pelo chat:** conecte o Claude ou o ChatGPT (passo 6) e descreva a noite: duração, estilos, a música da virada e a hora
+  dela. O set aparece na seção **Sets** da lateral.
+- **De uma playlist do rekordbox:** abra a playlist e clique em **Criar set**.
+- **Com uma música:** toque a música, clique em **← Planejar** e escolha **Novo set com esta faixa** em **Outro lugar ou set**.
+- **Incluir faixas:** com o set aberto, busque no campo **Buscar faixas para incluir**.
 - **Mudar a ordem:** arraste a faixa pela lista. A borda mostra se ela combina com as vizinhas naquele lugar: verde
   combina, laranja é talvez, vermelho não combina.
 - **Trocar uma faixa:** passe o mouse na faixa e clique nas setas, ou use o botão direito. Aparecem primeiro
@@ -86,24 +90,25 @@ funcionar; o resto do app continua.
 - **Auto Mix:** ligue o botão acima da lista e toque uma faixa do set. Quando ela chega à linha tracejada, a próxima entra
   sozinha, na batida, e os graves passam de uma para a outra no meio da mixagem. Com **1?**, a troca é curta, de 2
   compassos. Com mais de 6% de diferença de BPM, é um corte de 1 compasso. Pausar no meio deixa só a faixa nova.
-- **Pedir uma mudança:** clique na bolinha da Moca, no canto. Toque numa das sugestões prontas ou escreva o seu pedido.
+- **Pedir uma mudança:** escreva no chat conectado, com o Mocawave aberto. Por exemplo: "deixa a abertura mais calma".
 - **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
   encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.
 - O **!** laranja avisa que o arquivo tem qualidade baixa ou picos cortados. Passe o mouse para ver o motivo.
 - A cor de cada passagem olha BPM, tom, energia, grave mais fraco, mudança de clima e voz em cima de voz ou de solo.
   Passe o mouse para ver o motivo.
-- **Não sugerir para sets**, no botão direito, tira a faixa das próximas sugestões. Ou diga à Moca que não gostou.
+- **Não sugerir para sets**, no botão direito, tira a faixa das próximas sugestões. Ou diga no chat que não gostou.
 
 ## 5. Levar para o rekordbox
 
 Só na primeira vez, nas Preferências do rekordbox:
 
 1. **View › Layout:** ligue **rekordbox xml**.
-2. **Advanced › Database › rekordbox xml:** escolha o arquivo que o Mocawave indica em **Primeira vez?**, na janela de exportar.
+2. **Advanced › Database › rekordbox xml:** escolha o arquivo que o Mocawave indica em **Como importar ›
+   Primeira vez?**, na janela de exportar.
 
 Em cada set:
 
-1. No Mocawave, clique em **Exportar**.
+1. No Mocawave, clique em **Exportar**. Os passos abaixo também estão lá, em **Como importar**.
 2. No rekordbox, abra **rekordbox xml** na barra lateral, atualize e clique no set em **Playlists › Mocawave**.
 3. Selecione todas as faixas, botão direito, **Import To Collection**.
 4. Botão direito no set, **Import Playlist**.
@@ -125,11 +130,11 @@ Nos players, cada letra quer dizer sempre a mesma coisa. Se a faixa não tem aqu
 | H | vermelho | OUT | Entra a próxima |
 
 **IN low -2dB** avisa que, com o volume igualado, o bumbo e o baixo dessa faixa são 2 dB mais fracos que os da anterior.
-KICK e o aviso de grave o app mede sozinho. Para marcar VOX e SOLO, clique em **Achar** na janela de
-exportar: o GPT-6.3 Astra ouve cada faixa (cerca de US$ 0,07 por faixa na sua chave; o áudio vai para a OpenAI). A voz
+KICK e o aviso de grave o app mede sozinho. Para marcar VOX e SOLO, abra **Cues** na janela de exportar e
+clique em **Achar**: o GPT-6.3 Astra ouve cada faixa (cerca de US$ 0,07 por faixa na sua chave; o áudio vai para a OpenAI). A voz
 costuma ficar a poucos segundos do ponto certo. O solo é menos exato, então confira de ouvido.
 
-**Mesmo volume em todas as faixas**, na mesma janela, cria cópias em **Música › Mocawave › Same volume** com o volume
+**Mesmo volume**, na mesma janela, cria cópias em **Música › Mocawave › Same volume** com o volume
 igualado e os picos cortados consertados. Seus arquivos não mudam. Cada cópia ocupa cerca de 100 MB, e no rekordbox elas
 aparecem como faixas novas.
 
@@ -139,7 +144,7 @@ O ponto de saída vai com o nome **OUT 16 bars**, e o de entrada, **IN**. Um **?
 
 ## 6. Usar o Mocawave no Claude ou no ChatGPT
 
-Tudo o que a Moca faz também dá para pedir no chat que você já usa, por exemplo:
+É por aqui que você cria e muda sets conversando. Peça no chat que você já usa, por exemplo:
 
 - "Faz um set de 2 horas com a playlist Verão do rekordbox"
 - "Separa os stems dessa faixa e gera o MIDI do baixo"
@@ -159,7 +164,13 @@ Depois comece uma conversa nova, com o Mocawave aberto. Se o Claude para Mac est
 ## 7. Ajustes
 
 **Geral** tem idioma (inglês ou português; feche e abra o app para trocar), tema claro ou
-escuro e a notação do tom: Camelot (8A) ou notas (Am).
+escuro, a notação do tom, Camelot (8A) ou notas (Am), e a **onda** do player:
+
+- **3 bandas:** azul é o grave, laranja o médio e branco o agudo (preto no tema claro).
+- **RGB:** uma cor só por trecho, conforme o som que domina.
+- **Uma cor:** só o volume.
+
+O que já tocou fica mais apagado. A tira embaixo da onda mostra as seções; clique numa para ir ao começo dela.
 
 ## Ainda não faz
 

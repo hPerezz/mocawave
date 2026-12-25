@@ -10,7 +10,6 @@ final class DJSetTools {
         /// For the artist: what just happened. nil when there is nothing worth showing.
         var note: String? = nil
         var icon = "checkmark"
-        var choices: (question: String, options: [String], several: Bool)? = nil
     }
 
     struct Refusal: Error { let text: String }
@@ -18,38 +17,26 @@ final class DJSetTools {
     private let id: UUID
     private let session: DJBrowserSession
     private let library: DJLiveSetStore
-    private let chat: DJSetChat
+    private let names: DJTrackNames
     private let play: (URL, Double?) -> Void
     private var catalogue: [URL] = []
 
     // Avoid the back-deployed isolated deinit trampoline on older macOS runtimes.
     nonisolated deinit {}
 
-    init(id: UUID, session: DJBrowserSession, library: DJLiveSetStore, chat: DJSetChat, play: @escaping (URL, Double?) -> Void) {
+    init(id: UUID, session: DJBrowserSession, library: DJLiveSetStore, names: DJTrackNames, play: @escaping (URL, Double?) -> Void) {
         self.id = id
         self.session = session
         self.library = library
-        self.chat = chat
+        self.names = names
         self.play = play
-    }
-
-    static func doing(_ name: String) -> String {
-        switch name {
-        case "get_set": return String(localized: "Looking at the set")
-        case "search_tracks": return String(localized: "Looking through your tracks")
-        case "find_replacements": return String(localized: "Comparing tracks")
-        case "build_set": return String(localized: "Building the night")
-        case "set_anchor": return String(localized: "Finding the drop")
-        case "offer_choices": return String(localized: "Thinking")
-        default: return String(localized: "Changing the set")
-        }
     }
 
     func run(_ name: String, _ input: [String: Any]) async throws -> Outcome {
         if catalogue.isEmpty {
             let set = try? current()
             catalogue = await DJSetCatalogue.gather(session, sets: library.sets, first: (set?.order ?? []) + (set?.bench ?? []))
-            catalogue.forEach { _ = chat.id(of: $0) }
+            catalogue.forEach { _ = names.id(of: $0) }
         }
         switch name {
         case "get_set": return Outcome(text: overview(try current()), note: String(localized: "Looked at the set"), icon: "list.bullet")
@@ -77,7 +64,7 @@ final class DJSetTools {
             let old = try inSet(input["old"]), new = try track(input["new"])
             guard !(try current().order.contains(new)) else { throw Refusal(text: "The new track is already in the set. Move it instead.") }
             let anchored = try current().anchor == old
-            let seconds = anchored ? await chat.impact(new, session: session) : 0
+            let seconds = anchored ? await names.impact(new, session: session) : 0
             return try edit(String(localized: "Swapped \(title(old)) for \(title(new))"), "arrow.triangle.2.circlepath") {
                 $0.replace(old, with: new)
                 if anchored { $0.offset = DJLiveSet.offsetText(seconds) }
@@ -97,7 +84,7 @@ final class DJSetTools {
             }
             let seconds: Double
             if let given = (input["impact_seconds"] as? NSNumber)?.doubleValue, given > 0 { seconds = given }
-            else { seconds = await chat.impact(url, session: session) }
+            else { seconds = await names.impact(url, session: session) }
             return try edit("\(title(url)) hits at \(DJSetClock.text(Double(minute * 60), start: set.startsAt))", "flag.fill") {
                 $0.anchor = url
                 $0.at = minute
@@ -126,12 +113,6 @@ final class DJSetTools {
             let url = try track(input["track"])
             play(url, (input["from_seconds"] as? NSNumber)?.doubleValue)
             return Outcome(text: "Playing.", note: String(localized: "Playing \(title(url))"), icon: "play.fill")
-        case "offer_choices":
-            guard let question = input["question"] as? String, let options = input["options"] as? [String], (2...12).contains(options.count) else {
-                throw Refusal(text: "Give a question and 2 to 12 options.")
-            }
-            return Outcome(text: "The buttons are on screen. End your answer now, without repeating the question.",
-                           choices: (question, options, input["several"] as? Bool ?? false))
         default: throw Refusal(text: "There is no tool called \(name).")
         }
     }
@@ -146,7 +127,7 @@ final class DJSetTools {
     private func number(_ value: Any?) -> Int? { (value as? NSNumber).map { Int($0.doubleValue.rounded()) } }
 
     private func track(_ value: Any?) throws -> URL {
-        guard let text = value as? String, let url = chat.track(text) else {
+        guard let text = value as? String, let url = names.track(text) else {
             throw Refusal(text: "There is no track with the id \(value ?? "nothing"). Use ids from get_set or search_tracks.")
         }
         return url
@@ -186,7 +167,7 @@ final class DJSetTools {
 
     func line(_ url: URL) -> String {
         let info = session.queue.results[url], name = name(url), signals = session.signals
-        var parts: [String] = [chat.id(of: url), name.title, name.artist ?? "?"]
+        var parts: [String] = [names.id(of: url), name.title, name.artist ?? "?"]
         let tags = signals.tags(url, info).all
         parts.append(tags.isEmpty ? "no tags" : tags.joined(separator: ", "))
         parts.append(info?.bpm.map { "\($0) BPM" } ?? "BPM ?")
@@ -220,7 +201,7 @@ final class DJSetTools {
             let steep = mix.fit == .jump || mix.keySteps.map { $0 > 2 } == true || mix.fit == .stretch
             guard steep || !rubs.isEmpty else { return nil }
             let why = (steep ? [mix.text] : []) + rubs.map(\.text)
-            return "\(chat.id(of: a.url)) → \(chat.id(of: b.url)) (\(mix.fit == .jump || rubs.contains(where: \.hard) ? "repair: " : "")\(why.joined(separator: "; ")))"
+            return "\(names.id(of: a.url)) → \(names.id(of: b.url)) (\(mix.fit == .jump || rubs.contains(where: \.hard) ? "repair: " : "")\(why.joined(separator: "; ")))"
         }
         if !rough.isEmpty { text += " Rough mixes: " + rough.prefix(16).joined(separator: "; ") + "." }
         return text
@@ -230,7 +211,7 @@ final class DJSetTools {
         let schedule = DJSetSchedule(set, durations: durations, bars: session.signals.bars)
         var lines = ["\"\(set.name)\", \(set.minutes) minutes, " + (set.startsAt.map { "starts at \(DJSetClock.wall($0))" } ?? "no start time given")]
         if let anchor = set.anchor {
-            lines.append("Anchor: \(chat.id(of: anchor)) \(title(anchor)), hits \(Int(set.impact.rounded()))s into the track, wanted at minute \(set.at)")
+            lines.append("Anchor: \(names.id(of: anchor)) \(title(anchor)), hits \(Int(set.impact.rounded()))s into the track, wanted at minute \(set.at)")
         }
         for (index, moment) in (set.moments ?? []).enumerated() {
             let slots = schedule.slots.filter { $0.moment == index }
@@ -343,10 +324,10 @@ final class DJSetTools {
                                    anchor: anchor, spares: input["spares"] as? [String] ?? [])
         let set = try current()
         let wanted = Set(plan.moments.flatMap(\.tracks) + plan.spares)
-        let known = Dictionary(uniqueKeysWithValues: wanted.compactMap { id in chat.track(id).map { (id, $0) } })
+        let known = Dictionary(uniqueKeysWithValues: wanted.compactMap { id in names.track(id).map { (id, $0) } })
         guard var next = DJSetAgent.apply(plan, to: set, tracks: known) else { throw Refusal(text: "None of these track ids exist.") }
         if let anchor = next.anchor, plan.anchor?.impactSeconds == nil, next.impact == 0 || anchor != set.anchor {
-            next.offset = DJLiveSet.offsetText(await chat.impact(anchor, session: session))
+            next.offset = DJLiveSet.offsetText(await names.impact(anchor, session: session))
         }
         let spares = plan.spares.compactMap { known[$0] }
         let tuned = await DJSetAgent.tighten(next, from: set, spares: spares, durations: durations, metadata: session.queue.results, bars: session.signals.bars)
@@ -361,7 +342,7 @@ final class DJSetTools {
         var extra = ""
         if !missing.isEmpty { extra += " These ids do not exist and were left out: \(missing.sorted().joined(separator: ", "))." }
         if !change.isEmpty {
-            extra += " To land on time the app also added \(change.added.map(chat.id(of:)).joined(separator: ", ")) and took out \(change.removed.map(chat.id(of:)).joined(separator: ", "))."
+            extra += " To land on time the app also added \(change.added.map(names.id(of:)).joined(separator: ", ")) and took out \(change.removed.map(names.id(of:)).joined(separator: ", "))."
         }
         outcome = Outcome(text: outcome.text + extra, note: outcome.note, icon: outcome.icon)
         return outcome

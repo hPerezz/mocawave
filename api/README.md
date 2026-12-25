@@ -1,6 +1,6 @@
 # API
 
-What Mocawave can do, for Moca, for other chats, and later for the web and Windows. Python 3.9 or newer, with no packages to install. Today it runs on the user's Mac, listens on 127.0.0.1 only, and refuses browsers.
+What Mocawave can do from a chat, and later for the web and Windows. Python 3.9 or newer, with no packages to install. Today it runs on the user's Mac, listens on 127.0.0.1 only, and refuses browsers.
 
 ```text
 api/
@@ -18,7 +18,8 @@ api/
 | `desk.py` | Takes a chat's request to the open app and brings the answer back |
 | `connector.py` | What a chat starts on this Mac. Speaks over standard input and output, and wakes Moca |
 | `chats.py` | Adds the connector to Claude (Code and Mac) and ChatGPT (Codex and Mac), or takes it out |
-| `chat.py`, `claude.py`, `prompts.py` | Moca's conversation inside the app |
+| `claude.py`, `prompts.py` | Tags and folders, asked of Claude Code |
+| `chat.py` | The conversation the app had until build 89. The app no longer calls it |
 | `listening.py`, `listen.py`, `parts.py` | Tags, descriptions, voices and solos |
 | `cloud.py`, `cloud_bundle.py`, `audio_id.py` | The Supabase copy and recognising a track by its audio |
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
@@ -34,7 +35,7 @@ Claude Code, Codex, ChatGPT for Mac, Claude for Mac
     server.py ── desk.py ──▶ the open app, which does it and answers
 ```
 
-Moca's own chat uses the same catalogue and the same code in the app. The app does the work because the audio, the sets and rekordbox are on the Mac.
+The app does the work because the audio, the sets and rekordbox are on the Mac.
 
 ## Adding a tool
 

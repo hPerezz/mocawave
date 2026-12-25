@@ -10,7 +10,7 @@ Apple frameworks only and no server. Everything else is **Labs**: experiments we
 | Feature | Module (`macos/Mocawave/`) | Needs a service? | Proposed build |
 |---|---|---|---|
 | Play, seek, open by drop / Finder / ⌘O | `AudioPlayerViewModel`, `AudioOpenCoordinator`, `AudioDecoding` | no | App Store |
-| Waveform, RGB by level | `WaveformAnalyzer`, `WaveformAnalysisCoordinator`, `WaveformView` | no | App Store |
+| Waveform: 3 bands, RGB, one color | `WaveformAnalyzer`, `WaveformAnalysisCoordinator`, `WaveformView` | no | App Store |
 | LUFS, peak dB, real quality | `LUFSMeter`, `WaveformAnalyzer` | no | App Store |
 | BPM, key | `BPMAnalysis/` | no | App Store |
 | Result cache | `AudioCache` | no | App Store |
@@ -55,8 +55,11 @@ They're already outside the app and talk to it over HTTP (`AgentAPI`). **Moving 
 ## Mocawave inside other chats
 
 **Decision: both a connector and the app, in layers.** What Mocawave can do is one catalogue of tools
-([`api/src/tools.py`](../api/src/tools.py)). Moca uses it inside the app, and other chats use it over MCP. No tool is written for
+([`api/src/tools.py`](../api/src/tools.py)). Chats use it over MCP. No tool is written for
 one model or one chat.
+
+The app has no chat of its own. Until build 89 it had one, with Moca. The same tools in the chat a DJ already uses made it a
+second place to ask for the same thing. Moca stays as the helper that listens to tracks, tags them, and reaches the cloud and the chats.
 
 | | Local connector (built) | Remote connector (next) |
 |---|---|---|

@@ -120,7 +120,7 @@ struct DJSmartFolders<Row: View>: View {
                         Button("Dismiss") { signals.cancelSort() }.controlSize(.small)
                     } else {
                         HStack {
-                            MocaProgress(work: .init(since: sorting.since, step: sorting.step))
+                            DJWorking(since: sorting.since, step: sorting.step)
                             Spacer(minLength: 0)
                             Button { signals.cancelSort() } label: { Image(systemName: "xmark.circle.fill") }
                                 .buttonStyle(.plain).foregroundColor(.secondary).accessibilityLabel("Stop")
@@ -204,6 +204,22 @@ struct DJPartsButton: View {
                 }
                 .controlSize(.small)
             }
+        }
+    }
+}
+
+/// What is being done now and for how long.
+private struct DJWorking: View {
+    let since: Date
+    let step: String
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 1)) { time in
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small)
+                Text("\(step)… \(max(0, Int(time.date.timeIntervalSince(since))))s").monospacedDigit()
+            }
+            .font(.system(size: 12)).foregroundStyle(.secondary)
         }
     }
 }

@@ -87,7 +87,7 @@ final class DJToolDesk {
     static func id(_ set: UUID) -> String { "s" + set.uuidString.prefix(8).lowercased() }
 
     private func tools(_ id: UUID) -> DJSetTools {
-        DJSetTools(id: id, session: session, library: library, chat: session.chat) { [weak self] url, seconds in self?.play(url, at: seconds) }
+        DJSetTools(id: id, session: session, library: library, names: session.names) { [weak self] url, seconds in self?.play(url, at: seconds) }
     }
 
     private func set(_ input: [String: Any]) throws -> DJLiveSet {
@@ -146,7 +146,7 @@ final class DJToolDesk {
         return lines.joined(separator: "\n")
     }
 
-    static func id(folder: URL) -> String { "f" + DJSetChat.short(folder) }
+    static func id(folder: URL) -> String { "f" + DJTrackNames.short(folder) }
 
     private func find(playlist input: [String: Any]) throws -> (name: String, tracks: [URL], left: Int) {
         let id = input["playlist"] as? String ?? ""
@@ -170,10 +170,10 @@ final class DJToolDesk {
 
     private func track(_ input: [String: Any]) throws -> URL {
         guard let id = input["track"] as? String else { throw Refusal(text: "Give a track id.") }
-        if let url = session.chat.track(id) { return url }
+        if let url = session.names.track(id) { return url }
         // Nobody asked for it since the app opened.
-        for url in session.allTracks + library.sets.flatMap({ $0.order + ($0.bench ?? []) }) { _ = session.chat.id(of: url) }
-        guard let url = session.chat.track(id) else { throw Refusal(text: "There is no track with the id \(id). Look it up with search_tracks or get_playlist.") }
+        for url in session.allTracks + library.sets.flatMap({ $0.order + ($0.bench ?? []) }) { _ = session.names.id(of: url) }
+        guard let url = session.names.track(id) else { throw Refusal(text: "There is no track with the id \(id). Look it up with search_tracks or get_playlist.") }
         return url
     }
 

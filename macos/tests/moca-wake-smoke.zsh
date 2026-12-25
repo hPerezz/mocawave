@@ -13,8 +13,7 @@ nonisolated final class Fake: URLProtocol, @unchecked Sendable {
         Self.asked += 1
         guard Self.up else { client?.urlProtocol(self, didFailWithError: URLError(Self.broken)); return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-        let body = request.url!.path == "/chat" ? "{\"type\":\"text\",\"text\":\"oi\"}\n{\"type\":\"done\"}\n"
-            : "{\"listener\":\"astra\",\"key\":true,\"astra\":true,\"claude\":true,\"ears\":true,\"ffmpeg\":true}"
+        let body = "{\"listener\":\"astra\",\"key\":true,\"astra\":true,\"claude\":true,\"ears\":true,\"ffmpeg\":true}"
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
@@ -44,9 +43,6 @@ nonisolated final class Fake: URLProtocol, @unchecked Sendable {
         precondition(found?.listener == "astra" && woken == 1)
         off(); _ = try await DJSetAgent.change(listener: "astra")
         precondition(woken == 1 && Fake.asked == 2)
-        off(); var said = ""
-        try await DJSetAgent.chat("oi", conversation: [], context: "") { if case .text(let words) = $0 { said += words } }
-        precondition(said == "oi" && woken == 1 && Fake.asked == 2)
 
         // A call that was cut off may have cost money already: it is not sent twice.
         off(.networkConnectionLost)

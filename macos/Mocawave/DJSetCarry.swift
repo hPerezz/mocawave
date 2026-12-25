@@ -27,6 +27,9 @@ extension View {
 /// The track in hand. Only its card follows every move of the pointer; the list hears about it when the landing place changes.
 @MainActor
 final class DJSetCarry: ObservableObject {
+    // Avoid the back-deployed isolated deinit trampoline on older macOS runtimes.
+    nonisolated deinit {}
+
     @Published private(set) var point: CGPoint?
     var spots: [DJSetSpot] = []
     weak var anchor: NSView?

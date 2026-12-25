@@ -177,14 +177,13 @@ struct WaveformSection: Equatable {
     var color: Color
     /// Cue letter (I B D R O) for rulers; nil where only the colour matters.
     var label: String? = nil
+    var name: String? = nil
 }
 
 struct WaveformView: View {
     let samples: [Float]
     let progress: Double
     let onSeek: (Double) -> Void
-    /// Section boundaries stay visible under the cue flags in mono mode.
-    var sections: [WaveformSection] = []
 
     @State private var hoverX: CGFloat? = nil
 
@@ -203,7 +202,6 @@ struct WaveformView: View {
                     let clampedProgress = min(max(progress, 0), 1)
                     let progressIndex = min(Int(Double(barCount) * clampedProgress), barCount - 1)
 
-                    var sectionIndex = -1
                     for index in 0..<barCount {
                         let sample = CGFloat(renderSamples[index])
                         let barHeight = max(1, sample * size.height)
@@ -211,13 +209,7 @@ struct WaveformView: View {
                         let y = (size.height - barHeight) / 2
                         let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
                         let fraction = (Double(index) + 0.5) / Double(barCount)
-                        let previousSection = sectionIndex
-                        while sectionIndex + 1 < sections.count, sections[sectionIndex + 1].start <= fraction { sectionIndex += 1 }
-                        let boundary = sectionIndex > 0 && sectionIndex != previousSection
-                        let played = fraction <= clampedProgress
-                        let color = sectionIndex >= 0
-                            ? sections[sectionIndex].color.opacity(boundary ? 0.25 : (played ? 1 : 0.56))
-                            : (played ? MocaTheme.wavePlayed : MocaTheme.waveRemaining)
+                        let color = fraction <= clampedProgress ? MocaTheme.wavePlayed : MocaTheme.waveRemaining
                         context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
                     }
 
@@ -280,106 +272,75 @@ struct WaveformView: View {
     }
 }
 
+/// The sound in colour. What was already played is dimmed, like on DJ players, so what is coming stands out.
 struct ColoredWaveformView: View {
     let samples: [Float]
-    let data: WaveformAnalyzer.ColoredWaveformData
+    let columns: [WaveformAnalyzer.ColoredWaveformData.Column]
+    let look: WaveLook
     let progress: Double
     let onSeek: (Double) -> Void
 
     @State private var hoverX: CGFloat? = nil
 
+    private static let step: CGFloat = 2.15
+    private static let bar: CGFloat = 1.5
+
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
-
             ZStack {
                 Canvas { context, size in
-                    guard !samples.isEmpty, !data.columns.isEmpty else { return }
-
-                    let barWidth: CGFloat = 2
-                    let barSpacing: CGFloat = 1
-                    let barCount = max(1, Int((size.width + barSpacing) / (barWidth + barSpacing)))
-                    let renderSamples = WaveformResampler.resample(samples, to: barCount)
-                    let renderColumns = WaveformResampler.resample(data.columns, to: barCount)
-                    let clampedProgress = min(max(progress, 0), 1)
-                    let progressIndex = min(Int(Double(barCount) * clampedProgress), barCount - 1)
-
-                    for index in 0..<barCount {
-                        let sample = CGFloat(renderSamples[index])
-                        let barHeight = max(1, sample * size.height)
-                        let x = CGFloat(index) * (barWidth + barSpacing)
-                        let y = (size.height - barHeight) / 2
-                        let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                        let column = renderColumns[index]
-                        let baseColor = Color(
-                            .sRGB,
-                            red: Double(min(max(column.red, 0), 1)),
-                            green: Double(min(max(column.green, 0), 1)),
-                            blue: Double(min(max(column.blue, 0), 1)),
-                            opacity: index <= progressIndex ? 0.95 : 0.42
-                        )
-                        context.fill(
-                            Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                            with: .color(baseColor)
-                        )
+                    let count = max(1, Int((size.width + Self.step - Self.bar) / Self.step))
+                    let played = size.width * CGFloat(min(max(progress, 0), 1))
+                    if look == .rgb { rgb(context, size, count, played) } else { bands(context, size, count, played) }
+                    if played > 0, played < size.width {
+                        context.fill(Path(CGRect(x: played - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(MocaTheme.wavePlayed))
                     }
-
-                    if let hx = hoverX, hx >= 0 {
-                        let hoverIndex = min(Int(hx / (barWidth + barSpacing)), barCount - 1)
-
-                        if hoverIndex > progressIndex {
-                            for index in (progressIndex + 1)...hoverIndex {
-                                let x = CGFloat(index) * (barWidth + barSpacing)
-                                guard x + barWidth <= hx else { break }
-                                let sample = CGFloat(renderSamples[index])
-                                let barHeight = max(1, sample * size.height)
-                                let y = (size.height - barHeight) / 2
-                                let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                                context.fill(
-                                    Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                    with: .color(Color.ink.opacity(0.15))
-                                )
-                            }
-                        } else if hoverIndex < progressIndex {
-                            for index in hoverIndex...progressIndex {
-                                let x = CGFloat(index) * (barWidth + barSpacing)
-                                let sample = CGFloat(renderSamples[index])
-                                let barHeight = max(1, sample * size.height)
-                                let y = (size.height - barHeight) / 2
-                                let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                                context.fill(
-                                    Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                    with: .color(Color.paper.opacity(0.3))
-                                )
-                            }
-                        }
-
-                        let hoverSample = CGFloat(renderSamples[max(0, hoverIndex)])
-                        let lineHeight = max(1, hoverSample * size.height)
-                        let lineY = (size.height - lineHeight) / 2
-                        let lineRect = CGRect(x: hx - 0.5, y: lineY, width: 1, height: lineHeight)
-                        context.fill(Path(lineRect), with: .color(Color.ink.opacity(0.25)))
+                    if let hoverX {
+                        context.fill(Path(CGRect(x: hoverX - 0.5, y: 0, width: 1, height: size.height)), with: .color(Color.ink.opacity(0.35)))
                     }
                 }
-
-                MouseTrackingView(
-                    onMove: { x in
-                        hoverX = min(max(x, 0), size.width)
-                    },
-                    onExit: {
-                        hoverX = nil
-                    }
-                )
+                MouseTrackingView(onMove: { hoverX = min(max($0, 0), proxy.size.width) }, onExit: { hoverX = nil })
             }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let width = max(size.width, 1)
-                        let fraction = min(max(value.location.x / width, 0), 1)
-                        onSeek(fraction)
-                    }
-            )
+            .gesture(DragGesture(minimumDistance: 0).onChanged { onSeek(min(max($0.location.x / max(proxy.size.width, 1), 0), 1)) })
+        }
+    }
+
+    private func rect(_ index: Int, _ level: Float, _ size: CGSize) -> CGRect {
+        let height = max(1, CGFloat(level) * size.height)
+        return CGRect(x: CGFloat(index) * Self.step, y: (size.height - height) / 2, width: Self.bar, height: height)
+    }
+
+    /// Three shapes, the quieter kind in front: lows behind, then mids, then highs.
+    private func bands(_ context: GraphicsContext, _ size: CGSize, _ count: Int, _ played: CGFloat) {
+        let low = WaveformResampler.resample(columns.map(\.low), to: count)
+        let mid = WaveformResampler.resample(columns.map { $0.mid * 0.72 }, to: count)
+        let high = WaveformResampler.resample(columns.map { $0.high * 0.38 }, to: count)
+        for (part, opacity) in [(CGRect(x: 0, y: 0, width: played, height: size.height), 0.42),
+                                (CGRect(x: played, y: 0, width: size.width - played, height: size.height), 1.0)] where part.width > 0 {
+            var side = context
+            side.clip(to: Path(part))
+            side.opacity = opacity
+            // As one picture: faded one by one, the colours would mix where they overlap.
+            side.drawLayer { layer in
+                for (levels, color) in [(low, MocaTheme.Band.low), (mid, MocaTheme.Band.mid), (high, MocaTheme.Band.high)] {
+                    var shape = Path()
+                    for (index, level) in levels.enumerated() { shape.addRect(rect(index, level, size)) }
+                    layer.fill(shape, with: .color(color))
+                }
+            }
+        }
+    }
+
+    private func rgb(_ context: GraphicsContext, _ size: CGSize, _ count: Int, _ played: CGFloat) {
+        let levels = WaveformResampler.resample(samples, to: count), colors = WaveformResampler.resample(columns, to: count)
+        for (index, (level, color)) in zip(levels, colors).enumerated() {
+            let bar = rect(index, level, size), peak = max(color.red, color.green, color.blue)
+            // The height already says how loud it is: quiet parts keep their colour, bright enough to see.
+            let lift = peak < 0.65 ? 0.65 / max(peak, 0.001) : 1
+            func part(_ value: Float) -> Double { peak < 0.001 ? 0.5 : Double(min(max(value * lift, 0), 1)) }
+            context.fill(Path(bar), with: .color(Color(.sRGB, red: part(color.red), green: part(color.green), blue: part(color.blue),
+                                                       opacity: bar.midX < played ? 0.42 : 1)))
         }
     }
 }
@@ -508,130 +469,5 @@ struct PendingWaveformView: View {
         let ripple = 0.90 + 0.14 * sin((time * 0.9) + normalizedIndex * 2.4)
         let animated = baseSample * breathe * travelingSwell * ripple
         return min(max(animated, 0.08), 0.98)
-    }
-}
-
-struct PendingColoredWaveformView: View {
-    let samples: [Float]
-    let progress: Double
-    let onSeek: (Double) -> Void
-
-    @State private var hoverX: CGFloat? = nil
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            GeometryReader { proxy in
-                let size = proxy.size
-                let time = timeline.date.timeIntervalSinceReferenceDate
-
-                ZStack {
-                    Canvas { context, size in
-                        guard !samples.isEmpty else { return }
-
-                        let barWidth: CGFloat = 2
-                        let barSpacing: CGFloat = 1
-                        let barCount = max(1, Int((size.width + barSpacing) / (barWidth + barSpacing)))
-                        let renderSamples = WaveformResampler.resample(samples, to: barCount)
-                        let clampedProgress = min(max(progress, 0), 1)
-                        let progressIndex = min(Int(Double(barCount) * clampedProgress), barCount - 1)
-
-                        for index in 0..<barCount {
-                            let sample = CGFloat(renderSamples[index])
-                            let barHeight = max(1, sample * size.height)
-                            let x = CGFloat(index) * (barWidth + barSpacing)
-                            let y = (size.height - barHeight) / 2
-                            let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                            let isPlayed = index <= progressIndex
-                            let color = isPlayed
-                                ? placeholderColor(
-                                    for: index,
-                                    barCount: barCount,
-                                    time: time
-                                )
-                                : Color.secondary.opacity(0.45)
-                            context.fill(
-                                Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                with: .color(color)
-                            )
-                        }
-
-                        if let hx = hoverX, hx >= 0 {
-                            let hoverIndex = min(Int(hx / (barWidth + barSpacing)), barCount - 1)
-
-                            if hoverIndex > progressIndex {
-                                for index in (progressIndex + 1)...hoverIndex {
-                                    let x = CGFloat(index) * (barWidth + barSpacing)
-                                    guard x + barWidth <= hx else { break }
-                                    let sample = CGFloat(renderSamples[index])
-                                    let barHeight = max(1, sample * size.height)
-                                    let y = (size.height - barHeight) / 2
-                                    let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                                    context.fill(
-                                        Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                        with: .color(Color.ink.opacity(0.15))
-                                    )
-                                }
-                            } else if hoverIndex < progressIndex {
-                                for index in hoverIndex...progressIndex {
-                                    let x = CGFloat(index) * (barWidth + barSpacing)
-                                    let sample = CGFloat(renderSamples[index])
-                                    let barHeight = max(1, sample * size.height)
-                                    let y = (size.height - barHeight) / 2
-                                    let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                                    context.fill(
-                                        Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                        with: .color(Color.paper.opacity(0.3))
-                                    )
-                                }
-                            }
-
-                            let hoverSample = CGFloat(renderSamples[max(0, hoverIndex)])
-                            let lineHeight = max(1, hoverSample * size.height)
-                            let lineY = (size.height - lineHeight) / 2
-                            let lineRect = CGRect(x: hx - 0.5, y: lineY, width: 1, height: lineHeight)
-                            context.fill(Path(lineRect), with: .color(Color.ink.opacity(0.25)))
-                        }
-                    }
-
-                    MouseTrackingView(
-                        onMove: { x in
-                            hoverX = min(max(x, 0), size.width)
-                        },
-                        onExit: {
-                            hoverX = nil
-                        }
-                    )
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let width = max(size.width, 1)
-                            let fraction = min(max(value.location.x / width, 0), 1)
-                            onSeek(fraction)
-                        }
-                )
-            }
-        }
-    }
-
-    private func placeholderColor(
-        for index: Int,
-        barCount: Int,
-        time: TimeInterval
-    ) -> Color {
-        let normalizedIndex = Double(index) / Double(max(barCount - 1, 1))
-        let phase = time * 2.4 + normalizedIndex * 8.0
-        let red = 0.5 + 0.5 * sin(phase)
-        let green = 0.5 + 0.5 * sin(phase + (2 * .pi / 3))
-        let blue = 0.5 + 0.5 * sin(phase + (4 * .pi / 3))
-
-        return Color(
-            .sRGB,
-            red: 0.26 + red * 0.74,
-            green: 0.26 + green * 0.74,
-            blue: 0.26 + blue * 0.74,
-            opacity: 0.96
-        )
     }
 }
