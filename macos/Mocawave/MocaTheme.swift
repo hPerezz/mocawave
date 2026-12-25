@@ -55,7 +55,8 @@ enum MocaTheme {
     enum Band {
         static let low = Color(red: 0.13, green: 0.38, blue: 0.90)
         static let mid = Color(red: 0.95, green: 0.55, blue: 0.15)
-        static let high = Color.look(dark: Color(red: 0.96, green: 0.95, blue: 0.92), light: Color(red: 0.16, green: 0.13, blue: 0.12))
+        // Cream in light mode: a dark center reads as a hole, and white gets lost on the background.
+        static let high = Color.look(dark: Color(red: 0.96, green: 0.95, blue: 0.92), light: Color(red: 1, green: 0.85, blue: 0.57))
     }
 
     /// Energy from calm to peak. Always shown with a level (a cup's fill, a label), never on its own,

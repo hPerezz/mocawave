@@ -107,7 +107,6 @@ struct DJSettings: View {
     @AppStorage(MocaLanguage.key) private var language = MocaLanguage.system
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     @AppStorage(WaveLook.key) private var wave = WaveLook.bands
-    @Environment(\.colorScheme) private var scheme
     @AppStorage(DJSignalQueue.freelyKey) private var freely = 200
     @AppStorage(DJCloudCopy.key) private var cloudOn = false
     @ObservedObject private var cloud = DJCloudCopy.shared
@@ -227,10 +226,7 @@ struct DJSettings: View {
                     ForEach(WaveLook.allCases, id: \.self) { item in pick(item.name, on: item == wave) { wave = item } }
                 }
             }
-            if wave == .bands {
-                note(scheme == .dark ? "Blue is the lows, orange the mids and white the highs, like on the club players."
-                                     : "Blue is the lows, orange the mids and black the highs.")
-            }
+            if wave == .bands { note("Blue is the lows, orange the mids and the light center the highs, like on the club players.") }
         }
         section {
             row("Key Notation") {

@@ -882,13 +882,13 @@
         }
       }
     },
-    "Blue is the lows, orange the mids and white the highs, like on the club players.": {
+    "Blue is the lows, orange the mids and the light center the highs, like on the club players.": {
       "extractionState": "manual",
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Azul é o grave, laranja o médio e branco o agudo, como nos players de clube."
+            "value": "Azul é o grave, laranja o médio e o miolo claro o agudo, como nos players de clube."
           }
         }
       }
@@ -5635,17 +5635,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cues"
-          }
-        }
-      }
-    },
-    "Blue is the lows, orange the mids and black the highs.": {
-      "extractionState": "manual",
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Azul é o grave, laranja o médio e preto o agudo."
           }
         }
       }

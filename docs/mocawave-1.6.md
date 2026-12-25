@@ -166,7 +166,7 @@ Depois comece uma conversa nova, com o Mocawave aberto. Se o Claude para Mac est
 **Geral** tem idioma (inglês ou português; feche e abra o app para trocar), tema claro ou
 escuro, a notação do tom, Camelot (8A) ou notas (Am), e a **onda** do player:
 
-- **3 bandas:** azul é o grave, laranja o médio e branco o agudo (preto no tema claro).
+- **3 bandas:** azul é o grave, laranja o médio e o miolo claro o agudo.
 - **RGB:** uma cor só por trecho, conforme o som que domina.
 - **Uma cor:** só o volume.
 
