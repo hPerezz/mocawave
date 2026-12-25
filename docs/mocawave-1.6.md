@@ -88,8 +88,10 @@ funcionar; o resto do app continua.
   onde uma entra e a outra está. **1?** em laranja avisa que o "1" do compasso não é certo em uma das duas: ouça antes.
   Para corrigir, toque a faixa, pare em um "1", clique nela com o botão direito e escolha **O "1" é aqui**.
 - **Auto Mix:** ligue o botão acima da lista e toque uma faixa do set. Quando ela chega à linha tracejada, a próxima entra
-  sozinha, na batida, e os graves passam de uma para a outra no meio da mixagem. Com **1?**, a troca é curta, de 2
-  compassos. Com mais de 6% de diferença de BPM, é um corte de 1 compasso. Pausar no meio deixa só a faixa nova.
+  sozinha, na batida, e os graves passam de uma para a outra no meio da mixagem. A anterior toca até a outra linha
+  tracejada, e a contagem embaixo da onda diz quanto falta para cada uma. Se o BPM é diferente,
+  a próxima começa no BPM da anterior e só vai para o dela depois que a anterior saiu de vez. Pausar no meio deixa só a
+  faixa nova.
 - **Pedir uma mudança:** escreva no chat conectado, com o Mocawave aberto. Por exemplo: "deixa a abertura mais calma".
 - **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
   encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.

@@ -733,7 +733,9 @@ final class AudioPlayerViewModel: ObservableObject {
             let handlePlaybackCompletion: @MainActor @Sendable () -> Void = { [weak self] in
                 self?.handlePlaybackCompletion(generation: expectedGeneration)
             }
-            playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: totalFrames, at: nil) {
+            // Read to the end is not heard to the end: the last second is still on its way out.
+            playerNode.scheduleSegment(audioFile, startingFrame: startFrame, frameCount: totalFrames, at: nil,
+                                       completionCallbackType: .dataPlayedBack) { _ in
                 Task { @MainActor in handlePlaybackCompletion() }
             }
         }

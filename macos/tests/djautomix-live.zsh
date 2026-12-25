@@ -74,13 +74,14 @@ import SwiftUI
         // name: first bpm, second bpm, sure, second to start from
         let cases: [String: (Double, Double, Bool, Double)] = [
             "same": (120, 120, true, 24), "faster": (115, 117, true, 26), "slower": (124, 120, true, 23),
-            "loose": (122, 124, false, 24), "third": (120, 123, true, 24), "far": (120, 138, true, 24), "inside": (120, 122, true, 36), "paused": (120, 122, true, 24), "jumped": (120, 124, true, 28), "off": (120, 122, true, 24),
+            "loose": (122, 124, false, 24), "third": (120, 123, true, 24), "far": (120, 138, true, 24), "inside": (120, 122, true, 36), "paused": (120, 122, true, 24), "jumped": (120, 124, true, 28), "off": (120, 122, true, 24), "crooked": (120, 122, true, 25),
         ]
         let (one, two, sure, from) = cases[name]!
         let a = folder.appendingPathComponent("\(name)-a.wav"), b = folder.appendingPathComponent("\(name)-b.wav")
         try track(a, bpm: one, first: 0.4, seconds: 0.4 + 24.5 * 240 / one)
         try track(b, bpm: two, first: 1.1, seconds: 90)
-        let first = DJBars(lines: [0.4], period: 240 / one, sure: sure)!, second = DJBars(lines: [1.1], period: 240 / two, sure: true)!
+        let first = DJBars(lines: [0.4], period: 240 / one, sure: sure)!, second = DJBars(lines: [name == "crooked" ? 1.155 : 1.1], period: 240 / two, sure: true)!
+        // "crooked": the beat of the second is marked 55 ms late, as in some real files. By ear it still lands.
         // The second track comes in at bar 16 and the first is gone by bar 24.
         let mix = DJMix.options(first, 0.4 + 24.5 * 240 / one, second, 90).first { $0.bars == 8 }!
         let slots = [DJSetSchedule.Slot(url: a, moment: 0, start: 0, duration: 0.4 + 24.5 * 240 / one, overlap: 0, estimated: false),
@@ -105,12 +106,13 @@ import SwiftUI
         }
         await wait(20) { mixer.isMixing }
         precondition(mixer.isMixing && mixer.change == .init(from: a, to: b), "\(name): the next track never came in")
-        let next = store.selected.viewModel
+        let next = store.selected.viewModel, began = DJDeckClock.now
         precondition(next !== playing && next.loadedURL == b && next.isPlaying && playing.isPlaying, "\(name): both play, and the player shows the new one")
         // What the room would show as the playing track's second when the change happened.
         let at = playing.deckTime(at: DJDeckClock.now)!
-        let entered = name == "inside" ? from + 1 : plan.start
-        precondition(abs(at - entered) < (name == "inside" ? 0.4 : 0.1), "\(name): came in at \(at), not \(entered)")
+        // Started in the middle of a mix, the next track enters as soon as it is open.
+        let entered = name == "inside" ? from : plan.start
+        precondition(at > entered - 0.1 && at < entered + (name == "inside" ? 2.5 : 0.1), "\(name): came in at \(at), not \(entered)")
         let right = listen(next)
         if name == "paused" {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -123,7 +125,9 @@ import SwiftUI
             print("paused: only the new track is left"); return
         }
         await wait(30) { !mixer.isMixing }
-        precondition(!mixer.isMixing && next.isPlaying && playing.loadedURL == nil, "\(name): the first track is gone, the next goes on")
+        // Both are heard for as long as the player shows.
+        let lasted = (DJDeckClock.now - began) * plan.speed, shown = mix.leaves - mix.into
+        precondition(name == "inside" || abs(lasted - shown) < 0.15, "\(name): the first was heard for \(lasted), and the player shows \(shown)")
         try? await Task.sleep(nanoseconds: 300_000_000)
         let ours = left.hits.map(\.time)
         var pairs: [Double] = []
@@ -134,7 +138,7 @@ import SwiftUI
         let worst = pairs.map { abs($0) }.max() ?? 99
         let text = pairs.isEmpty ? "-" : String(format: "%.1f to %.1f ms apart over %d beats", pairs.min()!, pairs.max()!, pairs.count)
         print("\(name): \(plan.style), in at \(String(format: "%.2f", at)) (planned \(String(format: "%.2f", plan.start))), \(text)")
-        if plan.matched { precondition(pairs.count >= (plan.style == .blend ? 6 : 3) && worst < 5, "\(name): beats \(worst) ms apart") }
+        if plan.matched { precondition(pairs.count >= 6 && worst < 5, "\(name): beats \(worst) ms apart") }
         if name == "jumped" {
             // Moved right after a mix, while it was still going back to its own tempo.
             precondition(next.deckRate != 1)
@@ -163,6 +167,6 @@ if [[ -z $(find "$lib" -name libMocawave.a) || -n $(find "$repo/macos/Mocawave" 
 fi
 swiftc $flags -parse-as-library -I "$lib" -L "$lib" -lMocawave "$temp/Fixture.swift" -o "$temp/automix"
 status_all=0; pids=()
-for name in ${=MOCA_AUTOMIX_CASES:-same faster slower third loose far inside paused jumped off}; do "$temp/automix" "$temp" $name 2> "$temp/$name.log" || { echo "FAILED $name"; grep -h "Fatal\|rror" "$temp/$name.log" | head -3; false; } & pids+=($!); done
+for name in ${=MOCA_AUTOMIX_CASES:-same faster slower third loose far inside paused jumped crooked off}; do "$temp/automix" "$temp" $name 2> "$temp/$name.log" || { echo "FAILED $name ($?)"; grep -ha "Fatal\|rror\|Precond" "$temp/$name.log" | head -3; false; } & pids+=($!); done
 for pid in $pids; do wait $pid || status_all=1; done
 exit $status_all

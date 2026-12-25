@@ -1,7 +1,17 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "%@ enters at %@": {
+    "%@ entered at %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ entrou em %@"
+          }
+        }
+      }
+    },
+    "%@ enters in %@": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
@@ -51,12 +61,22 @@
         }
       }
     },
-    "%@ leaves at %@": {
+    "%@ leaves in %@": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ sai em %@"
+          }
+        }
+      }
+    },
+    "%@ left at %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ saiu em %@"
           }
         }
       }

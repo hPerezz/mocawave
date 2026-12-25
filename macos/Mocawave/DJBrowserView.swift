@@ -1555,14 +1555,22 @@ private struct DJBrowserPlayer: View {
     private var mixLabels: some View {
         HStack(spacing: 12) {
             if let url = around.previous, let time = around.leaves {
-                Text("\(name(url)) leaves at \(DJSetClock.length(time))").lineLimit(1)
+                let left = DJCountdown(to: time, from: vm.currentTime, rate: vm.deckRate)
+                Group {
+                    if let text = left.text { Text("\(name(url)) leaves in \(text)") } else { Text("\(name(url)) left at \(DJSetClock.length(time))") }
+                }
+                .lineLimit(1).foregroundColor(left.isClose ? .primary : .secondary).help(Text(DJSetClock.length(time)))
             }
             Spacer(minLength: 0)
             if let url = around.next, let time = around.enters {
-                Text("\(name(url)) enters at \(DJSetClock.length(time))").lineLimit(1)
+                let left = DJCountdown(to: time, from: vm.currentTime, rate: vm.deckRate)
+                Group {
+                    if let text = left.text { Text("\(name(url)) enters in \(text)") } else { Text("\(name(url)) entered at \(DJSetClock.length(time))") }
+                }
+                .lineLimit(1).foregroundColor(left.isClose ? .primary : .secondary).help(Text(DJSetClock.length(time)))
             }
         }
-        .font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary)
+        .font(.system(size: 11).monospacedDigit())
         .frame(height: 14)
     }
 

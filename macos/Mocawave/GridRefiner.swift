@@ -27,10 +27,11 @@ nonisolated enum GridRefiner {
         private var rest: [[Float]] = [[], [], []]
         private var seen = 0
 
-        init(rate: Double) {
+        /// `top` is where the high band starts.
+        init(rate: Double, top: Double = 2000) {
             self.rate = rate
             low = Self.lowPass(150, rate)
-            body = Self.lowPass(2000, rate)
+            body = Self.lowPass(top, rate)
         }
 
         private static func lowPass(_ cutoff: Double, _ rate: Double) -> vDSP.Biquad<Float>? {

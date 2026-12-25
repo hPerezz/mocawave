@@ -19,6 +19,15 @@ nonisolated struct DJBars: Equatable, Sendable {
     func time(_ bar: Int) -> Double {
         max(0, bar < lines.count ? lines[bar] : lines[lines.count - 1] + Double(bar - lines.count + 1) * period)
     }
+
+    /// Seconds one bar takes from a point on, measured over the bars that follow it.
+    func length(from time: Double, bars: Int) -> Double {
+        let last = lines[lines.count - 1]
+        let first = time >= last ? lines.count - 1 + Int(((time - last) / period).rounded())
+            : lines.indices.min { abs(lines[$0] - time) < abs(lines[$1] - time) } ?? 0
+        let count = max(1, bars)
+        return (self.time(first + count) - self.time(first)) / Double(count)
+    }
 }
 
 /// One mix a DJ can count: the next track comes in on a phrase head and whole phrases later the first is gone.
@@ -37,6 +46,8 @@ nonisolated struct DJMix: Equatable, Sendable {
     var sureOut = true
     var sureIn = true
     var sure: Bool { sureOut && sureIn }
+    /// Speed that puts the next track on the beat of the one playing.
+    var speed = 1.0
 
     static func options(_ playing: DJBars, _ length: Double, _ next: DJBars, _ nextLength: Double, after earliest: Double = 0) -> [DJMix] {
         let limit = DJSetSchedule.cap(length, nextLength) * 1.15
@@ -52,8 +63,13 @@ nonisolated struct DJMix: Equatable, Sendable {
             if bars == 0, playing.time(head + 4) <= length + playing.period / 2 { bars = 4 }
             guard bars >= 4, bars <= longest, bars <= DJBars.phrase || Double(bars) * playing.period <= limit,
                   next.time(bars) < nextLength / 2 else { continue }
-            found.append(.init(bars: bars, out: out, into: next.time(0), leaves: next.time(bars), overlap: length - out + next.time(0),
-                               sureOut: playing.sure, sureIn: next.sure))
+            let into = next.time(0), here = playing.length(from: out, bars: bars)
+            // Half and double time run together too.
+            var speed = next.length(from: into, bars: bars) / here
+            while speed > 1.42 { speed /= 2 }
+            while speed < 0.71 { speed *= 2 }
+            found.append(.init(bars: bars, out: out, into: into, leaves: into + Double(bars) * here * speed, overlap: length - out + into,
+                               sureOut: playing.sure, sureIn: next.sure, speed: speed))
         }
         return found
     }
@@ -260,6 +276,21 @@ nonisolated struct DJMixPoints: Equatable, Sendable {
         leaves = mix(previous, url)?.leaves
         enters = mix(url, next)?.out
     }
+}
+
+/// "4:36", then "10s", "9s"… until a point of the track, at the speed it is playing.
+nonisolated struct DJCountdown: Equatable, Sendable {
+    static let close = 10
+    /// Whole seconds left. Nothing once the point has passed.
+    let seconds: Int?
+
+    init(to point: Double, from now: Double, rate: Double = 1) {
+        let left = (point - now) / max(0.1, rate)
+        seconds = left.isFinite && left > 0 ? Int(left.rounded(.up)) : nil
+    }
+
+    var isClose: Bool { seconds.map { $0 <= Self.close } ?? false }
+    var text: String? { seconds.map { $0 < 60 ? "\($0)s" : String(format: "%d:%02d", $0 / 60, $0 % 60) } }
 }
 
 /// How two neighbours meet: tempo and key, in the words a DJ would use.

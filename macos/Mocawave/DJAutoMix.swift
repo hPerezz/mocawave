@@ -6,16 +6,9 @@ nonisolated struct DJHandover: Equatable, Sendable {
     enum Style: Sendable {
         /// Beats together for the whole mix, one low end at a time.
         case blend
-        /// The "1" of one side is not certain: the first leaves within two bars, so loose kicks do not pile up.
-        case quick
-        /// The tempos are too far apart to run together: the first leaves within a bar.
-        case cut
         /// No beat is known: a plain fade.
         case fade
     }
-
-    /// Furthest a track may be sped up or slowed down to meet the one playing.
-    static let reach = 0.06
 
     let style: Style
     /// Second of the playing track where the next one comes in.
@@ -30,7 +23,7 @@ nonisolated struct DJHandover: Equatable, Sendable {
     let bar: Double
 
     /// Whether both beats run together.
-    var matched: Bool { style == .blend || style == .quick }
+    var matched: Bool { style == .blend }
 
     init?(from index: Int, in slots: [DJSetSchedule.Slot], bars: [URL: DJBars]) {
         guard slots.indices.contains(index), slots.indices.contains(index + 1) else { return nil }
@@ -42,23 +35,14 @@ nonisolated struct DJHandover: Equatable, Sendable {
             into = 0; speed = 1; bar = 2
             return
         }
-        let here = ours.length(from: mix.out, bars: mix.bars), there = theirs.length(from: mix.into, bars: mix.bars)
-        var ratio = there / here
-        while ratio > 1.42 { ratio /= 2 }
-        while ratio < 0.71 { ratio *= 2 }
-        let together = abs(ratio - 1) <= Self.reach
-        style = !together ? .cut : mix.sure ? .blend : .quick
+        let here = ours.length(from: mix.out, bars: mix.bars)
+        style = .blend
         start = mix.out
-        let count: Double
-        switch style {
-        case .blend: count = Double(mix.bars)
-        case .quick: count = 2
-        default: count = 1
-        }
-        length = max(0.1, min(count * here, playing.duration - mix.out))
+        // The first is heard until the moment the player shows for it.
+        length = max(0.1, min(here * Double(mix.bars), playing.duration - mix.out))
         into = mix.into
-        speed = together ? ratio : 1
-        bar = there
+        speed = mix.speed
+        bar = theirs.length(from: mix.into, bars: mix.bars)
     }
 
     struct Side: Equatable, Sendable {
@@ -79,12 +63,9 @@ nonisolated struct DJHandover: Equatable, Sendable {
         switch style {
         case .blend:
             into = sin(min(1, p * 2) * .pi / 2)
-            out = cos(max(0, p * 2 - 1) * .pi / 2)
+            // Stays up after the low end is gone and only falls away over the last bars.
+            out = cos(pow(max(0, p * 2 - 1), 2) * .pi / 2)
             swap = min(1, max(0, (p - 0.48) / 0.04))
-        case .quick, .cut:
-            into = min(1, p * 20)
-            out = cos(p * .pi / 2)
-            swap = min(1, p * 20)
         case .fade:
             into = sin(p * .pi / 2)
             out = cos(p * .pi / 2)
@@ -93,17 +74,6 @@ nonisolated struct DJHandover: Equatable, Sendable {
         let sum = (into * into + out * out).squareRoot()
         if sum > 1 { into /= sum; out /= sum }
         return (.init(level: Float(out), low: Self.lowOut * Float(swap)), .init(level: Float(into), low: Self.lowOut * Float(1 - swap)))
-    }
-}
-
-nonisolated extension DJBars {
-    /// Seconds one bar takes from a point on, measured over the bars that follow it.
-    func length(from time: Double, bars: Int) -> Double {
-        let last = lines[lines.count - 1]
-        let first = time >= last ? lines.count - 1 + Int(((time - last) / period).rounded())
-            : lines.indices.min { abs(lines[$0] - time) < abs(lines[$1] - time) } ?? 0
-        let count = max(1, bars)
-        return (self.time(first + count) - self.time(first)) / Double(count)
     }
 }
 
@@ -132,6 +102,7 @@ final class DJAutoMixer: ObservableObject {
         let tab: PlayerTab
         let fromPlay: UInt64
         var settling: Double?
+        var ear: Ear?
         var toPlay: UInt64 = 0
         /// Clock second where the next track sounds, and seconds the mix takes.
         var host = 0.0, seconds = 0.0
@@ -139,6 +110,12 @@ final class DJAutoMixer: ObservableObject {
         var offset = 0.0
         var speed = 1.0
         var player: AudioPlayerViewModel { tab.viewModel }
+    }
+
+    /// What listening to both tracks found: seconds the next one has to move. Heard in the background.
+    private final class Ear {
+        var gap: Double?
+        var isDone = false
     }
 
     private enum Stage { case idle, opening(Pair), armed(Pair), mixing(Pair, PlayerTab) }
@@ -208,8 +185,21 @@ final class DJAutoMixer: ObservableObject {
         guard tab.viewModel.open(url: change.to, autoplay: false) else { unreadable.insert(change.to); return }
         var pair = Pair(plan: plan, change: change, from: player, tab: tab, fromPlay: player.playCount)
         pair.speed = plan.matched ? plan.speed * player.deckRate : 1
+        if plan.matched { pair.ear = listen(plan, change) }
         stage = .opening(pair)
         tab.viewModel.setDeckSpeed(pair.speed)
+    }
+
+    private func listen(_ plan: DJHandover, _ change: Change) -> Ear {
+        let ear = Ear()
+        Task {
+            ear.gap = await Task.detached(priority: .userInitiated) {
+                DJBeatLock.gap(change.from, at: plan.start, change.to, at: plan.into, length: plan.length, speed: plan.speed,
+                               beat: plan.bar / plan.speed / 4)
+            }.value
+            ear.isDone = true
+        }
+        return ear
     }
 
     /// Whether the playing track still heads for this mix: nobody paused it, moved it, changed the set or turned this off.
@@ -234,7 +224,8 @@ final class DJAutoMixer: ObservableObject {
         if pair.settling == nil { next.setDeckSpeed(pair.speed); pair.settling = now; stage = .opening(pair) }
         next.readDeckClock()
         pair.from.readDeckClock()
-        guard now - pair.settling! > 0.6 else { return }
+        // Listening takes a fraction of a second. On a disk that does not answer, the marked beats have to do.
+        guard now - pair.settling! > 0.6, pair.ear?.isDone != false || now - pair.settling! > 3 else { return }
         guard let time = pair.from.deckTime(at: now) else { return drop(pair) }
         let rate = pair.from.deckRate
         guard plan.start - time <= Self.starts * rate else { return }
@@ -245,9 +236,11 @@ final class DJAutoMixer: ObservableObject {
         pair.offset = late > 0 && plan.style == .blend ? min(1, late / plan.length) : 0
         let whole = pair.offset > 0 ? plan.length - late : plan.length
         pair.seconds = max(min(whole, left), min(1, left)) / rate
-        let into = plan.into + (plan.matched ? late * plan.speed : 0)
+        var into = plan.into + (plan.matched ? (late + (pair.ear?.gap ?? 0)) * plan.speed : 0)
         guard into < next.duration - 1 else { unreadable.insert(pair.change.to); return drop(pair) }
         pair.host = now + (begin - time) / rate
+        // Moved to before its first sound, it starts that much later instead.
+        if into < 0 { pair.host -= into / pair.speed; into = 0 }
         next.setDeck(plan.sides(at: 0).into)
         next.seek(to: into)
         next.play(atClock: pair.host)
