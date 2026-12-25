@@ -79,7 +79,6 @@ The high-level flow is:
 | `BPMAnalysis/KeyAnalyzer.swift` | Musical key analyzer. Builds spectral/HPCP features across segments, scores major/minor candidates, and returns key plus Camelot notation. |
 | `BPMAnalysis/EnsembleBPMAnalyzer.swift` | Alternative/legacy BPM analyzer using multiple onset and tempo-estimation strategies. |
 | `BPMAnalysis/StemBPMAnalyzer.swift` | Alternative/legacy BPM analyzer with stem/frequency-oriented processing helpers. |
-| `BPMAnalysis/librosa_bpm_analyzer.py` and `BPMAnalyzer3.py` | Python analyzer scripts retained as auxiliary/legacy BPM analysis resources. |
 
 ### Assets and Tests
 
