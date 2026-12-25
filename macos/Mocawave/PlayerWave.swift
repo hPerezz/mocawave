@@ -42,7 +42,7 @@ struct PlayerWave: View {
                              progress: vm.progress, onSeek: vm.seekToFraction)
             }
             if !sections.isEmpty {
-                SectionStrip(sections: sections) { vm.seekToFraction($0) }.frame(height: Self.strip)
+                SectionStrip(sections: sections, progress: vm.progress) { vm.seekToFraction($0) }.frame(height: Self.strip)
             }
         }
         .onAppear { vm.prepareColoredWaveform() }
@@ -50,9 +50,11 @@ struct PlayerWave: View {
     }
 }
 
-/// The sections of the track, by colour and name. A click goes to the start of one.
+/// The sections of the track, by colour and name, as quiet as over the stems: a tint with a line where each one starts,
+/// stronger on the one that plays. A click goes to the start of one.
 struct SectionStrip: View {
     let sections: [WaveformSection]
+    let progress: Double
     let go: (Double) -> Void
 
     var body: some View {
@@ -60,13 +62,15 @@ struct SectionStrip: View {
             ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
                 let end = index + 1 < sections.count ? sections[index + 1].start : 1
                 let width = max(1, box.size.width * CGFloat(end - section.start) - 1.5)
+                let current = progress >= section.start && progress < end
                 Button { go(section.start) } label: {
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 2.5).fill(section.color)
+                        Rectangle().fill(section.color.opacity(current ? 0.54 : 0.22))
+                        Rectangle().fill(section.color).frame(width: 2)
                         if width > 14, let name = section.name, let letter = section.label {
                             Text(verbatim: width > 38 ? name : letter)
-                                .font(.system(size: 10, weight: .semibold)).foregroundColor(.black.opacity(0.85))
-                                .lineLimit(1).fixedSize().padding(.leading, width > 38 ? 5 : 4)
+                                .font(.system(size: 10, weight: .medium)).foregroundColor(.ink.opacity(current ? 1 : 0.93))
+                                .lineLimit(1).fixedSize().padding(.leading, width > 38 ? 7 : 5)
                         }
                     }
                     .frame(width: width, height: box.size.height).clipped().contentShape(Rectangle())
