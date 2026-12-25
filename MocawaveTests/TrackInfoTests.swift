@@ -59,10 +59,12 @@ final class TrackInfoTests: XCTestCase {
                                       agrees: info.labels.style?.agree.contains(audio.name) ?? false)
         let localRows = Dictionary(uniqueKeysWithValues: analysis.rows)
         XCTAssertEqual(localRows["Genre"], "Downtempo & Warmup")
-        XCTAssertEqual(localRows["Energy"], "E4")
-        XCTAssertEqual(localRows["LUFS"], "-10.8")
-        XCTAssertEqual(localRows["Groove"], "4x4")
-        XCTAssertEqual(localRows["Model"], "Deep House 21%, Ambient 16%, House 14%")
+        // The measured values are read, but the track details show them once, so this list does not repeat them.
+        XCTAssertEqual(audio.energy, 4)
+        XCTAssertEqual(audio.lufs ?? 0, -10.8, accuracy: 0.01)
+        XCTAssertEqual(audio.groove, "4x4")
+        XCTAssertEqual(audio.styles?.prefix(3).map(\.label), ["Deep House", "Ambient", "House"])
+        XCTAssertTrue(["Energy", "LUFS", "Groove", "Model"].allSatisfy { localRows[$0] == nil })
         XCTAssertTrue(analysis.agrees)
         XCTAssertEqual(SourceDropdown(source: tag, beatportURL: nil, agrees: false).rows.first?.1,
                        "Электронная музыка")
