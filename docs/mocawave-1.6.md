@@ -2,6 +2,8 @@
 
 Guia para instalar, analisar as suas músicas, montar um set e levar para o rekordbox.
 
+A 1.6 está em desenvolvimento: instala pelo código, com os passos abaixo. Na App Store está só a 1.2.
+
 ## 1. Instalar
 
 Precisa de um Mac com Apple silicon e do Xcode (App Store, aberto uma vez). No Terminal:
@@ -42,8 +44,7 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
 
 ### Playlists do rekordbox
 
-Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para o rekordbox 6 e 7, que pode ficar aberto, e a
-janela do Terminal precisa estar rodando.
+Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para o rekordbox 6 e 7, que pode ficar aberto.
 
 - A seção recolhe inteira, e cada pasta também. O botão ↻ lê de novo.
 - O Mocawave só lê uma cópia. Nada muda no rekordbox.
@@ -153,5 +154,6 @@ escuro e a notação do tom: Camelot (8A) ou notas (Am).
 | O que aparece | O que fazer |
 |---|---|
 | A Moca não responde | Em **Ajustes › Análise**, clique em **Ligar a Moca**. Se não ligar, rode `zsh scripts/setup-moca.zsh`. O motivo fica em `~/Library/Logs/Mocawave/moca.log` |
+| O copinho se mexe ou cai sem parar | Corrigimos um defeito assim no build 88. Feche o app, rode `git pull` e o script de novo. Se continuar, mande um vídeo e a versão do macOS |
 | "Quit Mocawave 1.6 first" | Feche o app e rode o script de novo. Há uma versão nova para instalar |
 | As faixas não ganham descrição | Veja **Ajustes › Status**: falta a chave ou o ffmpeg |

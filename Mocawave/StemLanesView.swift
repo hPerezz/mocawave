@@ -568,10 +568,22 @@ struct QuietButton: View {
     }
 }
 
+/// A movement that repeats while something waits, read from the clock. A repeating `withAnimation` would also catch
+/// whatever else moves in the same update, like the mascot while the window resizes, and repeat that for ever.
+struct MocaSweep<Content: View>: View {
+    var paused = false
+    @ViewBuilder let content: (_ seconds: Double) -> Content
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: paused || MocaMotion.reduceMotion)) { time in
+            content(paused || MocaMotion.reduceMotion ? 0 : time.date.timeIntervalSinceReferenceDate)
+        }
+    }
+}
+
 /// Thin progress bar; indeterminate (nil) shows a sliding highlight instead.
 struct StemProgressBar: View {
     let progress: Double?
-    @State private var sweep = false
 
     var body: some View {
         GeometryReader { geo in
@@ -583,17 +595,15 @@ struct StemProgressBar: View {
                         .frame(width: max(geo.size.height, geo.size.width * progress))
                         .animation(.linear(duration: 1), value: progress)   // the agent reports ~1×/s: glide
                 } else {
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.7))
-                        .frame(width: geo.size.width * 0.25)
-                        .offset(x: sweep ? geo.size.width * 0.75 : 0)
+                    MocaSweep { seconds in
+                        Capsule()
+                            .fill(Color.accentColor.opacity(0.7))
+                            .frame(width: geo.size.width * 0.25)
+                            .offset(x: geo.size.width * 0.75 * (0.5 - 0.5 * cos(seconds / 0.9 * .pi)))
+                    }
                 }
             }
             .clipShape(Capsule())
-        }
-        .onAppear {
-            guard progress == nil, !MocaMotion.reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { sweep = true }
         }
         .accessibilityElement()
         .accessibilityLabel("Separation progress")
@@ -609,7 +619,6 @@ struct StemSkeletonRow: View {
     let progress: Double?
     let height: CGFloat
     let columns: StemLaneColumns
-    @State private var shimmer = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -636,10 +645,13 @@ struct StemSkeletonRow: View {
                         .animation(.linear(duration: 1), value: progress)
                     }
                     if !MocaMotion.reduceMotion {
-                        LinearGradient(colors: [.clear, Color.ink.opacity(0.07), .clear],
-                                       startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 90)
-                            .offset(x: shimmer ? geo.size.width : -90)
+                        // Diagonal sweep: each lane a beat after the one above.
+                        MocaSweep { seconds in
+                            LinearGradient(colors: [.clear, Color.ink.opacity(0.07), .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 90)
+                                .offset(x: -90 + (geo.size.width + 90) * (seconds / 1.6 - Double(index) * 0.05).truncatingRemainder(dividingBy: 1))
+                        }
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -652,13 +664,6 @@ struct StemSkeletonRow: View {
             .frame(width: columns.trailing)
         }
         .frame(height: height)
-        .onAppear {
-            guard !MocaMotion.reduceMotion else { return }
-            // Diagonal sweep: each lane a beat after the one above.
-            withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false).delay(Double(index) * 0.08)) {
-                shimmer = true
-            }
-        }
         .accessibilityHidden(true)
     }
 }

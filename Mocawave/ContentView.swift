@@ -1267,6 +1267,8 @@ struct ContentView: View {
                            value: viewModel.isDropMoment)
         }
         .frame(width: VolumeFaceView.preferredWidth * 1.6, height: 78, alignment: .bottom)
+        // Goes straight to its place: an animation around it, or the window's, never carries the mascot along.
+        .transaction { $0.animation = nil }
         .contentShape(Rectangle())
     }
 
