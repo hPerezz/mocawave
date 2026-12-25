@@ -7,7 +7,7 @@ Guia para instalar, analisar as suas músicas, montar um set e levar para o reko
 Precisa de um Mac com Apple silicon e do Xcode (App Store, aberto uma vez). No Terminal:
 
 ```bash
-git clone -b codex/mocawave-1.6 https://github.com/hPerezz/mocawave.git
+git clone -b mocawave-1.5 https://github.com/hPerezz/mocawave.git
 ```
 
 ```bash
