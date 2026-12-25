@@ -289,7 +289,7 @@ actor MidiClient {
 
     /// Already installed, or already made on the agent (GET only: never starts a job) → installed set.
     func existing(sourcePath: String, progress: @Sendable @escaping (MidiState) async -> Void) async -> MidiSet? {
-        if api.midiBase != AgentAPI.studio, let set = Self.installed(sourcePath: sourcePath) { return set }
+        if !api.isStudioMidi, let set = Self.installed(sourcePath: sourcePath) { return set }
         let poll = api.midiStatus(path: sourcePath)
         var status = await send(poll)
         if api.midiBase == AgentAPI.studio {
@@ -444,28 +444,43 @@ actor MidiClient {
         return MidiSet(directory: directory, manifest: manifest)
     }
 
+    /// The result already in `dir`, when it was made from this file the same way.
+    static func kept(in dir: URL, like manifest: MidiManifest, sourcePath: String) -> MidiSet? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
+              let old = try? StemManifest.decoder.decode(MidiManifest.self, from: data),
+              old.source.path == sourcePath, old.version == manifest.version, old.bpm == manifest.bpm else { return nil }
+        return MidiSet(directory: dir, manifest: old)
+    }
+
     /// Downloads every file of the result into a staging folder, then swaps it into place.
     private func install(key: String, manifest: MidiManifest, sourcePath: String,
                          progress: @Sendable @escaping (MidiState) async -> Void) async -> Result<MidiSet, MidiError> {
         let fm = FileManager.default
-        let studio = api.midiBase == AgentAPI.studio
+        let studio = api.isStudioMidi
         var dir = Self.directory(for: sourcePath)
+        var tempo = api.studioTempo ?? 120
+        // Until a track is measured the app knows its tempo to the nearest whole number; the cloud answers with the exact one.
+        if api.fromCloud, tempo == tempo.rounded(), abs(manifest.bpm - tempo) <= 0.5 { tempo = manifest.bpm }
         if studio {
             guard key.count == 64, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
                   Self.validStudioManifest(manifest, source: URL(fileURLWithPath: sourcePath),
-                                           expectedBPM: api.studioTempo ?? 120) else {
+                                           expectedBPM: tempo) else {
                 return .failure(.agent("Invalid Studio result"))
             }
             dir = Self.root.appendingPathComponent("Studio-26").appendingPathComponent(key)
                 .appendingPathComponent(dir.lastPathComponent, isDirectory: true)
             if let set = Self.validatedStudio(directory: dir, source: URL(fileURLWithPath: sourcePath),
-                                              expectedBPM: api.studioTempo ?? 120, expectedManifest: manifest) {
+                                              expectedBPM: tempo, expectedManifest: manifest) {
                 return .success(set)
             }
             if Task.isCancelled { return .failure(.cancelled) }
             if fm.fileExists(atPath: dir.path) {
                 return .failure(.disk("Existing Studio export failed validation"))
             }
+        } else if api.fromCloud, fm.fileExists(atPath: dir.path) {
+            // New tags change the size of a music file and not its sound. What is already in this folder may have been
+            // worked on, so the cloud never takes its place.
+            return Self.kept(in: dir, like: manifest, sourcePath: sourcePath).map { .success($0) } ?? .failure(.disk("Another track has this folder"))
         }
         let staging = dir.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).staging")
         do {
@@ -507,7 +522,7 @@ actor MidiClient {
                     return .failure(.cancelled)
                 }
                 guard Self.validatedStudio(directory: staging, source: URL(fileURLWithPath: sourcePath),
-                                           expectedBPM: api.studioTempo ?? 120, expectedManifest: manifest) != nil else {
+                                           expectedBPM: tempo, expectedManifest: manifest) != nil else {
                     try? fm.removeItem(at: staging)
                     return .failure(Task.isCancelled ? .cancelled : .agent("Invalid Studio artifacts"))
                 }
@@ -520,7 +535,7 @@ actor MidiClient {
                     try fm.moveItem(at: staging, to: dir)
                 } catch {
                     if let set = Self.validatedStudio(directory: dir, source: URL(fileURLWithPath: sourcePath),
-                                                      expectedBPM: api.studioTempo ?? 120, expectedManifest: manifest) {
+                                                      expectedBPM: tempo, expectedManifest: manifest) {
                         try? fm.removeItem(at: staging)
                         return .success(set)
                     }

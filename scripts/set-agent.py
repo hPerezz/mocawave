@@ -22,6 +22,9 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/look        {"root", "files": {name: [size, changed]}} -> {"want": [names]}, the app's own files to hand over
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
+    GET  /stems?path=       what somebody already made of this audio: {"status": "ready", "key", "manifest"} or "unknown"
+    GET  /midi?path=&bpm=   the same for MIDI; without bpm, the older kind
+    GET  /stems/file?key=&name=  and  /midi/file?key=&name=   one of its files, straight from the cloud
     POST /mcp/<secret>      Claude's side of the same tools (MCP over HTTP)
 
 Sent to Claude: the artist's words and, for the tracks it looks at, title, artist, tags, tempo, key, energy,
@@ -376,9 +379,9 @@ def save(name, value, *others):
 
 
 def made(name, folder):
-    """Where the MIDI or the stems made on this Mac are: named in the .env file, or a folder next to this repo."""
-    beside = Path(__file__).resolve().parents[1].parent.parent / folder
-    return [Path(p).expanduser() for p in (saved(name) or "").split(":") if p] or ([beside] if beside.is_dir() else [])
+    """Where the MIDI or the stems made on this Mac are: named in the .env file, or the folders of the programs that make them."""
+    usual = Path(__file__).resolve().parents[1].parent.parent / folder, Path.home() / "Library/Caches/MocawaveStudio/v1"
+    return [Path(p).expanduser() for p in (saved(name) or "").split(":") if p] or [p for p in usual if p.is_dir()]
 
 
 CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", saved,
@@ -772,9 +775,40 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.trusted():
             return self.reply(403, {"error": "forbidden", "message": "Only Mocawave can use this."})
+        url = urllib.parse.urlparse(self.path)
+        if url.path.split("/")[1] in ("stems", "midi"):
+            return self.made(url.path[1:], dict(urllib.parse.parse_qsl(url.query)))
         if self.path != "/":
             return self.reply(405)
         self.reply(200, state())
+
+    def made(self, route, asked):
+        """Stems and MIDI from the cloud, in the words of the programs that make them."""
+        kind, _, file = route.partition("/")
+        try:
+            if not file:
+                found = CLOUD.ready(kind, asked.get("path", ""), float(asked["bpm"]) if asked.get("bpm") else None)
+                if found["status"] == "ready":
+                    print(f"cloud: {kind} found", flush=True)
+                return self.reply(200 if found["status"] == "ready" else 404, found)
+            if file != "file":
+                return self.reply(404, {"status": "unknown"})
+            answer, size = CLOUD.piece(kind, asked.get("key", ""), asked.get("name", ""))
+        except CloudProblem as problem:
+            return self.reply(404 if problem.code == "not_found" else 502, {"error": problem.code, "message": str(problem)})
+        except ValueError:
+            return self.reply(400, {"error": "bad_request", "message": "The request is not valid."})
+        self.close_connection = True
+        with answer:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                shutil.copyfileobj(answer, self.wfile, 1 << 18)
+            except OSError:   # the app went away, or the internet did: the app sees a file that is not whole
+                pass
 
     def do_POST(self):
         if not self.trusted():

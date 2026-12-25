@@ -9,7 +9,14 @@ actor StemClient {
     private let session: URLSession
 
     init(base: URL = AgentAPI.defaultBase, session: URLSession? = nil) {
-        api = AgentAPI(base: base)
+        self.init(api: AgentAPI(base: base), session: session)
+    }
+
+    /// What anybody on the list already separated from the same audio. It only finds: it never separates.
+    static var cloud: StemClient { StemClient(api: .cloud()) }
+
+    init(api: AgentAPI, session: URLSession? = nil) {
+        self.api = api
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 600
@@ -57,10 +64,14 @@ actor StemClient {
         return .failure(Task.isCancelled ? .cancelled : .agent("timed out"))
     }
 
-    /// Opening a track is read-only for both services. Prefer the Studio result
+    /// Opening a track is read-only for every service. The cloud comes first when the artist uses it, then the Studio result
     /// and keep the legacy lookup for older caches and offline Studio sessions.
     static func restore(_ url: URL, agentPath: String, store: StemStore = .shared,
                         progress: @Sendable @escaping (StemsState) async -> Void) async -> StemSet? {
+        guard !Task.isCancelled else { return nil }
+        if DJSetAgent.usesCloud, let set = await cloud.existing(url, agentPath: agentPath, store: store, progress: progress) {
+            return set
+        }
         guard !Task.isCancelled else { return nil }
         if await AgentAPI.availableStudio(for: agentPath), !Task.isCancelled,
            let set = await StemClient(base: AgentAPI.studio).existing(
@@ -137,7 +148,7 @@ actor StemClient {
     private func download(key: String, manifest: StemManifest, for url: URL, source: String, store: StemStore,
                           progress: @Sendable @escaping (StemsState) async -> Void) async -> Result<StemSet, StemError> {
         guard !Task.isCancelled else { return .failure(.cancelled) }
-        if api.base == AgentAPI.studio, !Self.validStudioManifest(manifest, source: URL(fileURLWithPath: source)) {
+        if api.base == AgentAPI.studio || api.fromCloud, !Self.validStudioManifest(manifest, source: URL(fileURLWithPath: source)) {
             return .failure(.agent("Studio returned an incomplete or mismatched stem set"))
         }
         let staging: URL
@@ -174,6 +185,12 @@ actor StemClient {
             try? FileManager.default.removeItem(at: staging)
             return .failure(Task.isCancelled ? .cancelled : .disk(error.localizedDescription))
         }
+    }
+}
+
+extension AgentAPI {
+    static func cloud(tempo: Double? = nil) -> AgentAPI {
+        AgentAPI(base: DJSetAgent.base, midiBase: DJSetAgent.base, studioTempo: tempo, fromCloud: true)
     }
 }
 

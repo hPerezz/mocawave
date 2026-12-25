@@ -14,7 +14,7 @@ final class DJCloudCopy: ObservableObject {
     @Published private(set) var handing = false
     @Published private(set) var problem: String?
 
-    private var sent = "", next = Date.distantPast
+    private var sent = "", next = Date.distantPast, asked = false
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: Self.key) }
     var working: Bool { handing || state?.busy == true }
@@ -27,12 +27,18 @@ final class DJCloudCopy: ObservableObject {
         }
     }
 
+    /// Something was just made outside the app's own folder: the next look, within a minute, does not wait.
+    func soon() { asked = true }
+
     func copy(now: Bool = false) async {
         guard !handing else { return }
         handing = true
         defer { handing = false }
         let library = await Task.detached(priority: .utility) { Self.library() }.value
-        guard now || library.mark != sent || Date() > next else { return }
+        guard now || asked || library.mark != sent || Date() > next else { return }
+        let wasAsked = asked
+        asked = false
+        defer { if problem != nil || state?.problem != nil { asked = asked || wasAsked } }
         do {
             guard let found = await DJSetAgent.state()?.cloud else { return }
             state = found

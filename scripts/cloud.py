@@ -5,9 +5,14 @@ on this Mac, become the tables of supabase/migrations with cloud_bundle.py, and 
 person who signed in: the rules of the database decide what that person can see and write. The music files themselves
 never leave the Mac, and nothing is ever deleted up there.
 
+Stems and MIDI are kept once for each recording and way of making them (the table `renders`). Whoever has the same audio
+gets them from there: Moca answers the app like the programs that make them do, see `ready` and `piece`.
+
+    MOCA_PRIVATE in the .env file, words with a comma between them, keeps for yourself the stems and MIDI of the music files
+    with one of them in their path: they are copied, and never shared. For music that is not out yet.
     MOCAWAVE_CLOUD_URL and MOCAWAVE_CLOUD_KEY (the publishable one) in the .env file say which project it is.
 """
-import hashlib, json, mimetypes, os, re, shutil, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import hashlib, json, mimetypes, os, re, shutil, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,12 +58,17 @@ def safe(name):
     return re.sub(r"[^\w/!\-.*'() &$@=;:+,?]", "_", name.replace("#", "s"), flags=re.ASCII)
 
 
+def plain_text(words):
+    return unicodedata.normalize("NFC", words).strip().casefold()
+
+
 class Cloud:
     def __init__(self, folder, setting, stems=(), midi=()):
         self.folder, self.setting, self.stems, self.midi = Path(folder), setting, [str(p) for p in stems], [str(p) for p in midi]
         self.copy = self.folder / "library"
         self.lock = threading.RLock()       # the session and the files of the copy
         self.busy, self.done, self.total, self.problem = False, 0, 0, None
+        self.offered = {}                   # what `ready` answered with: key -> the row of `renders`
 
     # What it knows
 
@@ -76,7 +86,7 @@ class Cloud:
 
     # Talking to the project
 
-    def call(self, path, body=None, method=None, token=None, headers=(), size=None, timeout=60):
+    def call(self, path, body=None, method=None, token=None, headers=(), size=None, timeout=60, whole=True):
         url, key = self.setting("MOCAWAVE_CLOUD_URL"), self.setting("MOCAWAVE_CLOUD_KEY")
         if not url or not key:
             raise Problem("not_ready", "This copy of Mocawave does not know its cloud yet.")
@@ -88,7 +98,10 @@ class Cloud:
         if size is not None:
             call.add_header("Content-Length", str(size))
         try:
-            with urllib.request.urlopen(call, timeout=timeout) as answer:
+            answer = urllib.request.urlopen(call, timeout=timeout)
+            if not whole:
+                return answer   # a file, read by who asked
+            with answer:
                 return json.loads(answer.read() or b"null")
         except urllib.error.HTTPError as error:
             told = error.read()[:600].decode(errors="replace")
@@ -259,13 +272,26 @@ class Cloud:
         tables, _ = gather(str(self.copy), [f"{self.copy}/Application Support/mocawave/stems", *self.stems], self.midi, ids, copy.get("root"), copy.get("files"))
         write(self.folder / "ids.json", ids)
 
+        made = [(kind, row, self.pieces(kind, row, user, copy.get("root", ""))) for kind in ("midi", "stems") for row in tables.get(kind, [])]
+        whole = memory.setdefault("whole", {})
+        shared = self.shared(made)
+        for kind, row, pieces in made:   # what went up before there was a place to share it
+            if whole.get(row["folder"]) == self.address(kind, row, user):
+                self.share(kind, row, pieces, user, shared)
+        uploads, claimed = [], set()
+        for kind, row, pieces in made:
+            render = self.render(kind, row, pieces)
+            key = render and (row["track_id"], kind, render["recipe"])
+            if key and (key in shared or key in claimed):
+                continue   # once is enough
+            claimed.add(key)
+            uploads += [(kind, row, *piece) for piece in pieces if files_sent.get(piece[0]) != piece[2]]
+
         changed = {}
         for name, rows in tables.items():
             known = rows_sent.setdefault(name, {})
             keyed = {"|".join(str(r[k]) for k in KEYS[name].split(",") if k != "owner"): r for r in rows}
             changed[name] = {k: r for k, r in keyed.items() if known.get(k) != mark(r)}
-        uploads = [(kind, row, *item) for kind in ("midi", "stems") for row in tables.get(kind, []) for item in self.pieces(kind, row, user, copy.get("root", ""))
-                   if files_sent.get(item[0]) != item[2]]
         self.total = sum(map(len, changed.values())) + len(uploads)
 
         count = self.total - len(uploads)
@@ -299,15 +325,24 @@ class Cloud:
             self.done += 1
             keep()
 
-        whole = memory.setdefault("whole", {})
-        for kind in ("midi", "stems"):
-            for row in tables.get(kind, []):
-                folder = self.address(kind, row, user)
-                pieces = self.pieces(kind, row, user, copy.get("root", ""))
-                if pieces and whole.get(row["folder"]) != folder and all(files_sent.get(p[0]) == p[2] for p in pieces):
-                    self.ask(f"/rest/v1/{kind}?owner=eq.{user}&folder=eq.{urllib.parse.quote(row['folder'], safe='')}", lambda: {"cloud_folder": folder},
-                             method="PATCH", headers={"Content-Profile": "mocawave", "Prefer": "return=minimal"})
-                    whole[row["folder"]] = folder
+        for kind, row, pieces in made:
+            own = self.address(kind, row, user)
+            if pieces and all(files_sent.get(p[0]) == p[2] for p in pieces):
+                self.share(kind, row, pieces, user, shared)
+                folder = whole.get(row["folder"]) or own
+            else:
+                render = self.render(kind, row, pieces)
+                folder = render and shared.get((row["track_id"], kind, render["recipe"]))
+                if not folder:
+                    continue
+                for source, path, size in pieces:   # the app does not have to hand these over
+                    files_sent[source] = size
+                    if path and Path(path).is_relative_to(self.copy.resolve()) and self.heavy(source):
+                        Path(path).unlink(missing_ok=True)
+            if whole.get(row["folder"]) != folder:
+                self.ask(f"/rest/v1/{kind}?owner=eq.{user}&folder=eq.{urllib.parse.quote(row['folder'], safe='')}", lambda: {"cloud_folder": folder},
+                         method="PATCH", headers={"Content-Profile": "mocawave", "Prefer": "return=minimal"})
+                whole[row["folder"]] = folder
         memory["last"] = time.time()
         keep()
         return count, len(uploads)
@@ -332,6 +367,79 @@ class Cloud:
         else:
             found = [(p, p, os.path.getsize(p)) for base, _, names in os.walk(folder) for n in sorted(names) if not n.startswith(".") for p in [f"{base}/{n}"]]
         return [f for f in found if not f[0].endswith(".log") and f[2] <= BIGGEST]
+
+    # One copy for everybody
+
+    def render(self, kind, row, pieces):
+        """How a folder of stems or MIDI is shared: the files its manifest names and nothing else. None when it is not whole,
+        or when it is music to keep private."""
+        there = {self.inside(source, row): (path, size) for source, path, size in pieces}
+        manifest = read(Path(there["manifest.json"][0]), None) if there.get("manifest.json", (None,))[0] else None
+        listed = manifest and manifest.get("stems" if kind == "stems" else "files")
+        if not listed or not all(isinstance(f, dict) for f in listed):
+            return None
+        path = plain_text((manifest.get("source") or {}).get("path") or "")
+        if any(word in path for word in map(plain_text, (self.setting("MOCA_PRIVATE") or "").split(",")) if word):
+            return None
+        names = [f.get("file" if kind == "stems" else "name") for f in listed]
+        if not all(name in there and there[name][1] == f.get("bytes", there[name][1]) for name, f in zip(names, listed)):
+            return None
+        recipe = manifest.get("model") if kind == "stems" else f"midi-{manifest.get('version')}@{float(manifest.get('bpm') or 0):.5f}"
+        source = {k: v for k, v in (manifest.get("source") or {}).items() if k in ("size", "duration")}
+        return recipe and {"recipe": recipe, "files": {safe(name): {"name": name, "bytes": there[name][1]} for name in names},
+                           "manifest": {**{k: v for k, v in manifest.items() if k != "source_mtime_ns"}, "source": source}}
+
+    def shared(self, made):
+        """What is already there for these recordings: (track, kind, recipe) -> folder."""
+        tracks = sorted({row["track_id"] for _, row, _ in made})
+        return {(r["track_id"], r["kind"], r["recipe"]): r["folder"] for n in range(0, len(tracks), 100)
+                for r in self.ask(f"/rest/v1/renders?select=track_id,kind,recipe,folder&track_id=in.({self.some(tracks[n:n + 100])})", headers={"Accept-Profile": "mocawave"})}
+
+    def share(self, kind, row, pieces, user, shared):
+        render = self.render(kind, row, pieces)
+        if not render or (row["track_id"], kind, render["recipe"]) in shared:
+            return
+        folder = self.address(kind, row, user)
+        self.ask("/rest/v1/renders?on_conflict=track_id,kind,recipe", lambda: [{**render, "track_id": row["track_id"], "kind": kind, "folder": folder, "made_at": row.get("made_at"), "added_by": user}],
+                 headers={"Content-Profile": "mocawave", "Prefer": "resolution=ignore-duplicates,return=minimal"})
+        shared[row["track_id"], kind, render["recipe"]] = folder
+
+    def ready(self, kind, path, bpm=None):
+        """The answer of the programs that make stems and MIDI, for the same audio made by anyone. Without a sign-in, the
+        internet or a match it is just unknown, and the app makes it here. A whole number of BPM is what the app shows
+        before it has the exact tempo, so it also finds the MIDI whose tempo rounds to it."""
+        nothing = {"status": "unknown"}
+        try:
+            path = os.path.realpath(path)
+            if not self.session() or not (audio := known(path, {})[0]):
+                return nothing
+            rows = self.ask(f"/rest/v1/renders?select=recipe,folder,files,manifest&track_id=in.({self.some([track_id(audio)])})&kind=in.({self.some([kind])})&order=added_at.desc",
+                            headers={"Accept-Profile": "mocawave"}, timeout=8)
+            size = os.path.getsize(path)
+        except (Problem, OSError, ValueError):
+            return nothing
+        fits = (lambda r: "roformer" in r.lower()) if kind == "stems" else (lambda r: r == f"midi-26@{bpm:.5f}") if bpm else (lambda r: r.startswith("midi-1@"))
+        row = next((r for r in rows if fits(r["recipe"])), None)
+        if not row and kind == "midi" and bpm and bpm == int(bpm):
+            near = [(abs(float(r["recipe"].split("@")[1]) - bpm), i) for i, r in enumerate(rows) if r["recipe"].startswith("midi-26@")]
+            row = rows[min(near)[1]] if near and min(near)[0] <= 0.5 else None
+        if not row:
+            return nothing
+        key = hashlib.sha256(f"{row['folder']}|{path}|{size}".encode()).hexdigest()
+        self.offered[key] = row
+        return {"status": "ready", "key": key, "manifest": {**row["manifest"], "source": {**row["manifest"].get("source", {}), "path": path, "size": size}}}
+
+    def piece(self, kind, key, name):
+        """One file of what `ready` answered with, straight from the cloud: the open answer and its size."""
+        row = self.offered.get(key)
+        found = row and next(((at, f["bytes"]) for at, f in row["files"].items() if name in (f["name"], f["name"].removesuffix(".flac") if kind == "stems" else None)), None)
+        if not found or row["folder"].split("/")[1] != kind:
+            raise Problem("not_found", "Moca does not know this file.")
+        answer = self.ask(f"/storage/v1/object/authenticated/{BUCKET}/{urllib.parse.quote(row['folder'] + '/' + found[0])}", whole=False)
+        if int(answer.headers.get("Content-Length") or found[1]) != found[1]:
+            answer.close()
+            raise Problem("cut", "The file in the cloud is not whole.")
+        return answer, found[1]
 
     def put(self, name, rows, user):
         if name in SHARED:

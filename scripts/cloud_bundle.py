@@ -106,8 +106,8 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
                 sets = json.loads(plistlib.load(file).get("DJLiveSetStore.drafts.v1", b"[]"))
     except OSError:
         sets = []
-    made = {"stems": [(os.path.dirname(f), v) for r in stem_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f))],
-            "midi": [(os.path.dirname(f), v) for r in midi_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f))]}
+    made = {"stems": [(os.path.dirname(f), v) for r in stem_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f)) and v.get("stems")],
+            "midi": [(os.path.dirname(f), v) for r in midi_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f)) and not v.get("stems")]}
 
     paths = {p for name in ("DJFiles", "DJLoudness", "DJSignals", "DJSound", "DJHeard", "DJParts") for p in store[name]}
     paths |= {p for v in per_track.values() for p in v}
@@ -169,7 +169,7 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
             left["MIDI of a track no longer here"] += 1
             continue
         files = {os.path.basename(f): base64.b64encode(open(f, "rb").read()).decode() for f in sorted(glob.glob(f"{folder}/*.mid"))}
-        out["midi"].append({"track_id": track, "folder": at(folder), "bpm": v.get("bpm"), "bar_one": v.get("tick0_seconds"), "parts": v.get("parts"), "files": files, "made_at": v.get("created")})
+        out["midi"].append({"track_id": track, "folder": at(folder), "bpm": v.get("bpm"), "bar_one": v.get("tick0_seconds"), "parts": v.get("parts"), "files": files, "made_at": v.get("created") or when(os.path.getmtime(f"{folder}/manifest.json"))})
 
     for s in sets:
         swap = lambda urls: [t for u in urls or [] if (t := row(u))]

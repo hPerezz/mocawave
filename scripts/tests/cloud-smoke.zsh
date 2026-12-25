@@ -11,7 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 repo, t = sys.argv[1:]; home = os.environ["HOME"]
 one, two = f"{home}/Music/220.wav", f"{home}/Music/330.wav"
 KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
-        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id"}
+        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id",
+        "renders": "track_id,kind,recipe"}
 class Fake:
     tables, files, wrote, live, tokens, member, broken = {k: {} for k in KEYS}, {}, [], "tok0", 0, True, False
 class Project(BaseHTTPRequestHandler):
@@ -38,6 +39,10 @@ class Project(BaseHTTPRequestHandler):
                 if name.startswith(prefix):
                     head, _, rest = name[len(prefix):].partition("/"); seen[head] = {"name": head, "id": None if rest else "x", "metadata": None if rest else {"size": len(data)}}
             return self.say(200, list(seen.values()))
+        if url.path.startswith("/storage/v1/object/authenticated/mocawave/"):
+            data = Fake.files.get(urllib.parse.unquote(url.path.split("/mocawave/", 1)[1]))
+            if data is None: return self.say(404, {})
+            self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); return self.wfile.write(data)
         if url.path.startswith("/storage/v1/object/mocawave/"):
             name = urllib.parse.unquote(url.path.split("/mocawave/", 1)[1])
             if not re.fullmatch(r"[\w/!\-.*'() &$@=;:+,?]*", name, re.A): return self.say(400, {"error": "InvalidKey"})
@@ -60,7 +65,7 @@ class Project(BaseHTTPRequestHandler):
         self.say(201)
     do_GET = do_POST = do_PATCH = do_DELETE = handle_all
 project = ThreadingHTTPServer(("127.0.0.1", 0), Project); threading.Thread(target=project.serve_forever, daemon=True).start()
-open(f"{t}/env", "w").write(f"MOCAWAVE_CLOUD_URL=http://127.0.0.1:{project.server_port}\nMOCAWAVE_CLOUD_KEY=public-key\nMOCA_MIDI={t}/midi\nMOCA_STEMS={t}/none\n")
+open(f"{t}/env", "w").write(f"MOCAWAVE_CLOUD_URL=http://127.0.0.1:{project.server_port}\nMOCAWAVE_CLOUD_KEY=public-key\nMOCA_MIDI={t}/midi\nMOCA_STEMS={t}/none\nMOCA_PRIVATE=other, my b\u00e4nd\n")
 
 # The app's own folder, handed over file by file
 root = f"{home}/app/Library"; sup = "Application Support"
@@ -150,6 +155,44 @@ try:
         assert (note["about"], note["by"], note["recipe"], note["at"]) == ("From A.", "astra", "gpt-6.3-astra/listen-1", "2026-12-01T10:00:00Z") and got["unheard"] == [], got
         assert got["sounds"]["t1"]["bass"] == 0.5 and note["genres"] == ["Deep House"] and ask("measure", wanted)["sounds"]["t1"]["recipe"] == "mocawave-ears/1"
         spans = ask("parts", {"path": one, "cloud": True}); assert spans["voice"] == [{"from": 1, "to": 2}] and spans["cost"] == 0 and "kick" not in spans, spans
+    # Stems and MIDI, once for everybody. A's went up whole; the same audio under another name gets them, ready to open.
+    def raw(path):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/{path}", headers={"X-Mocawave": "1"}), timeout=30) as r: return r.read()
+        except urllib.error.HTTPError as e: return e.code
+    find = lambda kind, path, **more: json.loads(raw(kind + "?" + urllib.parse.urlencode({"path": path, **more})) if raw(kind + "?" + urllib.parse.urlencode({"path": path, **more})) != 404 else b"null")
+    assert not T["renders"] and find("stems", one) is None, "a folder that is not whole is not shared"
+    names = ["vocals", "drums", "bass"]; stems = lambda path, model="BS-Roformer-SW.ckpt": {"version": 1, "model": model, "source": {"path": path, "size": 5, "duration": 1.0}, "source_mtime_ns": 7,
+                                                                                         "stems": [{"name": n, "file": n + ".flac", "bytes": 1000 + i} for i, n in enumerate(names)]}
+    def split(folder, path, model="BS-Roformer-SW.ckpt"):
+        for i, n in enumerate(names): put(f"{folder}/{n}.flac", n[0].encode() * (1000 + i))
+        put(f"{folder}/manifest.json", stems(path, model))
+    split(f"{sup}/mocawave/stems/s2", one); split(f"{sup}/mocawave/stems/s3", one); _, wrote, _ = backup()
+    assert len(T["renders"]) == 1 and len([w for w in wrote if w.endswith("vocals.flac")]) == 1, "two copies on one Mac, one in the cloud"
+    row = next(iter(T["renders"].values())); assert home not in json.dumps(row) and "source_mtime_ns" not in row["manifest"] and set(row["files"]) == {n + ".flac" for n in names}, row
+    assert backup()[:2] == ([], []) and {r["cloud_folder"] for r in T["stems"].values() if not r["folder"].endswith("s1")} == {row["folder"]}
+    twin = f"{home}/Music/the same.wav"; open(twin, "wb").write(open(one, "rb").read()); os.utime(twin, (1, 1)); got = find("stems", twin)
+    assert got["status"] == "ready" and got["manifest"]["source"] == {"path": os.path.realpath(twin), "size": os.path.getsize(twin), "duration": 1.0} and len(got["key"]) == 64
+    assert raw(f"stems/file?key={got['key']}&name=drums") == b"d" * 1001 and raw(f"stems/file?key={got['key']}&name=manifest.json") == 404 and raw(f"midi/file?key={got['key']}&name=drums") == 404
+    assert find("stems", two) is None and raw("stems/file?key=x&name=drums") == 404 and ask("stems?path=" + urllib.parse.quote(one), headers={})["error"] == "forbidden"
+    # Somebody else made it first: the files stay here and the row points at theirs.
+    for r in T["renders"].values(): r["folder"], r["added_by"] = r["folder"].replace("me/", "friend/"), "friend"
+    split(f"{sup}/mocawave/stems/s4", one); want, wrote, _ = backup(); assert not [w for w in wrote if "/" in w] and not os.path.exists(f"{t}/cloud/library/{sup}/mocawave/stems/s4/bass.flac"), wrote
+    assert next(r for r in T["stems"].values() if r["folder"].endswith("s4"))["cloud_folder"].startswith("friend/") and backup()[:2] == ([], [])
+    split(f"{sup}/mocawave/stems/s5", two, "htdemucs_6s"); backup(); assert len(T["renders"]) == 2 and find("stems", two) is None, "a rougher model is kept, not offered"
+    # Music that is not out yet: kept for its owner, shared with nobody.
+    song = f"{home}/Music/My Bänd - demo.wav"; subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=440:duration=1", song], check=True)
+    split(f"{sup}/mocawave/stems/s6", song); _, wrote, _ = backup(); assert any(w.endswith("s6/bass.flac") for w in wrote) and len(T["renders"]) == 2 and find("stems", song) is None
+    # MIDI goes by tempo, and the older kind only when no tempo is asked.
+    def midi(folder, version, bpm):
+        os.makedirs(f"{t}/midi/{folder}/kit", exist_ok=True); open(f"{t}/midi/{folder}/bass.mid", "wb").write(b"MThd" + folder.encode()); open(f"{t}/midi/{folder}/kit/D#2.wav", "wb").write(b"RI")
+        json.dump({"version": version, "bpm": bpm, "source": {"path": two, "size": 1}, "files": [{"name": "bass.mid", "bytes": 4 + len(folder)}, {"name": "kit/D#2.wav", "bytes": 2}]}, open(f"{t}/midi/{folder}/manifest.json", "w"))
+    midi("new", 26, 124.006); midi("old", 1, 124.0); backup()
+    fresh, older = find("midi", two, bpm=124.006), find("midi", two); assert find("midi", two, bpm=124.0)["key"] == fresh["key"] and find("midi", two, bpm=125.0) is None
+    assert fresh["manifest"]["version"] == 26 and older["manifest"]["version"] == 1 and find("midi", two, bpm=123.9) is None
+    assert raw(f"midi/file?key={fresh['key']}&name=bass.mid") == b"MThdnew" and raw(f"midi/file?key={older['key']}&name=kit/D%232.wav") == b"RI"
+    Fake.files[row["folder"] + "/bass.flac"] = b"short"; got = find("stems", one); assert raw(f"stems/file?key={got['key']}&name=bass") == 502, "a file that is not whole is refused"
+    Fake.broken = True; assert find("stems", one) is None; Fake.broken = False
     # Only this Mac, broken notes, or no internet: nothing is reused, and it says what listening needs.
     assert ask("listen", {**wanted, "cloud": False})["error"] == "no_ears" and ask("listen", {**wanted, "tracks": [{"id": "t2", "path": two}]})["error"] == "no_ears"
     Fake.broken = True; assert ask("listen", wanted)["error"] == "no_ears"; Fake.broken = False
@@ -157,12 +200,12 @@ try:
     put(f"{sup}/Mocawave-1.6/DJHeard.json", {one: {**notes("From A."), "by": "astra", "recipe": note["recipe"], "at": note["at"]}}); _, wrote, _ = backup(); assert "analyses" not in wrote, wrote
 
     assert ask("cloud/file/" + urllib.parse.quote("../../out.txt", safe=""), b"x")["error"] == "bad_request" and not os.path.exists(f"{t}/out.txt")
-    assert ask("cloud/leave", {})["email"] is None and not os.path.exists(f"{t}/cloud/session.json") and len(T["tracks"]) == 2
+    assert ask("cloud/leave", {})["email"] is None and not os.path.exists(f"{t}/cloud/session.json") and len(T["tracks"]) == 3
 finally:
     child.terminate(); child.wait()
 for base, _, names in os.walk(t):
     for n in names:
         if n != "env" and b"right-one" in open(f"{base}/{n}", "rb").read(): raise SystemExit("the password was written in " + n)
 assert os.stat(f"{t}/cloud").st_mode & 0o77 == 0
-print("PASS: only what changed goes up, every version stays, one person's analysis serves the others, and the password is never kept")
+print("PASS: only what changed goes up, every version stays, one person's analyses, stems and MIDI serve the others, and the password is never kept")
 PY

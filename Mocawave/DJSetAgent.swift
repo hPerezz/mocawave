@@ -128,7 +128,7 @@ nonisolated enum DJSetAgent {
 
     /// The artist keeps a copy in the cloud, so Moca may also reuse what somebody already worked out for the same recording.
     static let cloudKey = "MocaCloudCopy"
-    private static var usesCloud: Bool { UserDefaults.standard.bool(forKey: cloudKey) }
+    nonisolated static var usesCloud: Bool { UserDefaults.standard.bool(forKey: cloudKey) }
 
     /// Tracks listened to from start to end. This one names the files, for the helper on this Mac to open.
     static func listen(_ tracks: [[String: Any]]) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound]) {

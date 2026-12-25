@@ -1735,6 +1735,8 @@ final class AudioPlayerViewModel: ObservableObject {
                 self?.midiState = .ready(saved)
                 return
             }
+            if DJSetAgent.usesCloud, AgentAPI.isStudioPath(path), await self?.cloudMidi(for: url, path: path) == true { return }
+            guard !Task.isCancelled, self?.currentURL == url else { return }
             if await AgentAPI.availableStudio(for: path), !Task.isCancelled {
                 // The status key includes BPM. Wait for analysis rather than querying a 120-BPM key.
                 let tempo = await Self.awaitStudioTempo { [weak self] in
@@ -1759,13 +1761,39 @@ final class AudioPlayerViewModel: ObservableObject {
             }
             #endif
             guard !Task.isCancelled else { return }
-            let set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
+            var set = await MidiClient.shared.existing(sourcePath: path) { [weak self] state in
                 await self?.applyMidiProgress(state, for: url)
+            }
+            if set == nil, DJSetAgent.usesCloud, !Task.isCancelled {
+                set = await MidiClient(api: .cloud()).existing(sourcePath: path) { [weak self] state in
+                    await self?.applyMidiProgress(state, for: url)
+                }
             }
             guard let self, !Task.isCancelled, self.currentURL == url else { return }
             self.midiState = set.map { .ready($0) } ?? .idle
         }
     }
+
+    #if MOCA_LIVE_DEV
+    /// The Studio MIDI anybody on the list already made of this audio at this tempo. True when it is ready to use.
+    private func cloudMidi(for url: URL, path: String) async -> Bool {
+        let tempo = await Self.awaitStudioTempo { [weak self] in
+            guard let self, self.currentURL == url else { return nil }
+            return self.beatGrid?.bpm ?? self.displayBPM.map(Double.init)
+        }
+        guard let tempo, !Task.isCancelled, currentURL == url else { return false }
+        let set = await MidiClient(api: .cloud(tempo: tempo)).existing(sourcePath: path) { [weak self] state in
+            await self?.applyMidiProgress(state, for: url)
+        }
+        guard let set, !Task.isCancelled, currentURL == url else { return false }
+        clearStudioMidiPreparation()
+        studioGuide = set
+        midiState = .ready(set)
+        midiRoute = "Studio 26"
+        StudioSelection.local.remember(set, for: URL(fileURLWithPath: path))
+        return true
+    }
+    #endif
 
     @MainActor static func awaitStudioTempo(timeout: TimeInterval = 5, _ current: () -> Double?) async -> Double? {
         let deadline = Date().addingTimeInterval(timeout)
@@ -1802,6 +1830,8 @@ final class AudioPlayerViewModel: ObservableObject {
         midiState = .queued(position: 0)
         midiTask = Task { [weak self] in
             #if MOCA_LIVE_DEV
+            if DJSetAgent.usesCloud, AgentAPI.isStudioPath(path), await self?.cloudMidi(for: url, path: path) == true { return }
+            guard !Task.isCancelled, self?.currentURL == url else { return }
             let route = await StudioStartup.shared.route(for: path)
             guard !Task.isCancelled, self?.currentURL == url else { return }
             let studio = route == .studio
@@ -1844,6 +1874,7 @@ final class AudioPlayerViewModel: ObservableObject {
                     StudioSelection.local.remember(set, for: URL(fileURLWithPath: path))
                 }
                 self.midiState = .ready(set)
+                DJCloudCopy.shared.soon()
                 self.addDebugLog("MIDI: \(set.manifest.files.count) files in \(set.directory.path)")
             case .failure(.offline): self.midiState = .offline
             case .failure(.needsStems): self.midiState = .needsStems
@@ -1890,6 +1921,16 @@ final class AudioPlayerViewModel: ObservableObject {
         #endif
         stemsState = .queued(position: 0)
         stemsTask = Task { [weak self] in
+            if DJSetAgent.usesCloud, let set = await StemClient.cloud.existing(url, agentPath: path, progress: { [weak self] state in
+                await self?.applyStemsProgress(state, for: url)
+            }) {
+                guard let self, !Task.isCancelled, self.currentURL == url else { return }
+                self.studioStemsPhase = nil
+                await self.loadStemSet(set, for: url)
+                return
+            }
+            guard !Task.isCancelled, self?.currentURL == url else { return }
+            self?.stemsState = .queued(position: 0)
             #if MOCA_LIVE_DEV
             let route = await StudioStartup.shared.route(for: path)
             guard !Task.isCancelled, self?.currentURL == url else { return }
@@ -1907,6 +1948,7 @@ final class AudioPlayerViewModel: ObservableObject {
             guard let self, !Task.isCancelled, self.currentURL == url else { return }
             switch result {
             case .success(let set):
+                DJCloudCopy.shared.soon()
                 await self.loadStemSet(set, for: url)
             case .failure(.offline):
                 self.stemsState = .offline

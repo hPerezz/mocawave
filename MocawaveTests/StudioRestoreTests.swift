@@ -172,6 +172,24 @@ final class StudioRestoreTests: XCTestCase {
         }
     }
 
+    func testMidiAlreadyHereIsKeptWhenOnlyTheTagsChanged() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func manifest(_ path: String, size: Int, bpm: Double) throws -> MidiManifest {
+            try StemManifest.decoder.decode(MidiManifest.self, from: Data("""
+            {"version":1,"source":{"path":"\(path)","size":\(size)},"bpm":\(bpm),"tick0_seconds":0,"parts":{},"files":[{"name":"bass.mid","kind":"midi","part":"bass","bytes":4}]}
+            """.utf8))
+        }
+        let here = try manifest("/Music/a.mp3", size: 10, bpm: 124)
+        XCTAssertNil(MidiClient.kept(in: dir, like: here, sourcePath: "/Music/a.mp3"))
+        try StemManifest.encoder.encode(here).write(to: dir.appendingPathComponent("manifest.json"))
+        let offered = try manifest("/Music/a.mp3", size: 12, bpm: 124)
+        XCTAssertEqual(MidiClient.kept(in: dir, like: offered, sourcePath: "/Music/a.mp3")?.manifest.source.size, 10)
+        XCTAssertNil(MidiClient.kept(in: dir, like: offered, sourcePath: "/Music/b.mp3"))
+        XCTAssertNil(MidiClient.kept(in: dir, like: try manifest("/Music/a.mp3", size: 12, bpm: 126), sourcePath: "/Music/a.mp3"))
+    }
+
     func testCancelledRestoreSkipsFallback() async {
         let source = URL(fileURLWithPath:"/Music/unknown.mp3")
         let task = Task { () -> StemSet? in

@@ -140,6 +140,10 @@ struct AgentAPI: Sendable {
     static let defaultMidiBase = URL(string: "http://127.0.0.1:47322")!
     var midiBase: URL = AgentAPI.defaultMidiBase
     var studioTempo: Double?
+    /// Moca answers like the programs that make stems and MIDI, with what somebody already made of the same audio.
+    var fromCloud = false
+    /// Drums, bass and vocals at one tempo, the kind Studio makes, whoever made it.
+    var isStudioMidi: Bool { midiBase == Self.studio || (fromCloud && studioTempo != nil) }
     nonisolated static let studio = URL(string: "http://127.0.0.1:47323")!
 
     #if MOCA_LIVE_DEV
@@ -196,7 +200,9 @@ struct AgentAPI: Sendable {
 
     private func client(_ request: URLRequest) -> URLRequest {
         var copy = request
-        if copy.url?.host == Self.studio.host && copy.url?.port == Self.studio.port {
+        if fromCloud {
+            copy.setValue("1", forHTTPHeaderField: "X-Mocawave")
+        } else if copy.url?.host == Self.studio.host && copy.url?.port == Self.studio.port {
             copy.setValue("studio-v1", forHTTPHeaderField: "X-Mocawave")
         }
         return copy
@@ -234,7 +240,7 @@ struct AgentAPI: Sendable {
 
     /// `GET /midi?path=…`: same answer as `makeMidi`, never enqueues.
     func midiStatus(path: String) -> URLRequest {
-        if let studioTempo, midiBase == Self.studio {
+        if let studioTempo, isStudioMidi {
             return client(URLRequest(url: url("midi", ["path": path, "bpm": String(studioTempo)], base: midiBase)))
         }
         return client(URLRequest(url: url("midi", ["path": path], base: midiBase)))
