@@ -114,6 +114,9 @@ nonisolated struct DJHeard: Codable, Equatable, Sendable {
     var tags: DJTagSet
     /// astra heard the audio itself. local wrote from what this Mac measured in it.
     var by: String
+    /// Which version of the listening wrote this, and when. nil in notes from before they said so.
+    var recipe: String? = nil
+    var at: String? = nil
 
     var ear: String { by == "astra" ? String(localized: "Heard by GPT-6.3 Astra") : String(localized: "Measured on this Mac, written by Moca") }
 }

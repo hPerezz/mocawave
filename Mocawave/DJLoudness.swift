@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 
+/// When the arithmetic here changes, so does its version in RECIPES, scripts/cloud_bundle.py.
 /// How loud a file really is, how much of that is kick and bass, and whether its peaks are cut. Measured on this Mac in about a second.
 nonisolated struct DJLoudness: Codable, Equatable, Sendable {
     /// Integrated loudness, as streaming services and broadcasters measure it (ITU-R BS.1770).
@@ -16,6 +17,8 @@ nonisolated struct DJLoudness: Codable, Equatable, Sendable {
     var clipped: Double
     var bytes: Int
     var modified: Double
+    /// When it was measured. nil from before this was written down.
+    var at: Date? = nil
 
     /// Now and then is a click nobody hears. This many is a harsh master.
     var isHarsh: Bool { clipped >= 60 }
@@ -67,7 +70,7 @@ nonisolated struct DJLoudness: Codable, Equatable, Sendable {
         }.sorted()
         let beat = firstKick(bass.map { 10 * log10($0 + 1e-14) })
         return DJLoudness(lufs: lufs, low: levels[min(levels.count - 1, levels.count * 4 / 5)] - lufs, kick: beat.kick, bar: beat.bar, peak: 20 * log10(Double(max(peak, 1e-6))),
-                          clipped: Double(runs) / (Double(frames) / rate / 60), bytes: stamp.bytes, modified: stamp.modified)
+                          clipped: Double(runs) / (Double(frames) / rate / 60), bytes: stamp.bytes, modified: stamp.modified, at: Date())
     }
 
     /// From the level of kick and bass every hundredth of a second. A beat goes on when six of the next eight seconds are

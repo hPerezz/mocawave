@@ -12,14 +12,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cloud_bundle import gather  # noqa: E402
+from audio_id import track_id  # noqa: E402
+from cloud_bundle import gather, known  # noqa: E402
 
 BUCKET = "mocawave"
 BIGGEST = 157_286_400   # what the bucket takes in one file
-KEYS = {"tracks": "id", "track_analyses": "track_id,kind", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
+KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
         "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id"}
-SHARED = ("tracks", "track_analyses")   # one row for everybody, changed only by who added it
-DATED = ("track_analyses", "track_tags", "sets", "folders")
+SHARED = {"tracks": "id", "analyses": "track_id,kind,recipe"}   # for everybody: what somebody else already has like this is not sent again
+DATED = ("track_tags", "sets", "folders")
 
 
 class Problem(Exception):
@@ -255,7 +256,7 @@ class Cloud:
         keep = lambda: write(self.folder / f"sent-{user}.json", memory)
         ids = read(self.folder / "ids.json", {})
         # `library` stands for the app's own Library folder, which is what it calls root.
-        tables, _ = gather(str(self.copy), [f"{self.copy}/Application Support/mocawave/stems", *self.stems], self.midi, ids, copy.get("root"))
+        tables, _ = gather(str(self.copy), [f"{self.copy}/Application Support/mocawave/stems", *self.stems], self.midi, ids, copy.get("root"), copy.get("files"))
         write(self.folder / "ids.json", ids)
 
         changed = {}
@@ -334,18 +335,53 @@ class Cloud:
 
     def put(self, name, rows, user):
         if name in SHARED:
-            key = "id" if name == "tracks" else "track_id"
-            wanted = ",".join(sorted({r[key] for r in rows}))
-            others = self.ask(f"/rest/v1/{name}?select={KEYS[name]}&added_by=neq.{user}&{key}=in.({wanted})", headers={"Accept-Profile": "mocawave"})
-            taken = {tuple(o[k] for k in KEYS[name].split(",")) for o in others}
-            rows = [r for r in rows if tuple(r[k] for k in KEYS[name].split(",")) not in taken]
+            same = SHARED[name].split(",")
+            only = "".join(f"&{k}=in.({self.some({r[k] for r in rows})})" for k in same)
+            others = self.ask(f"/rest/v1/{name}?select={SHARED[name]}&added_by=neq.{user}{only}", headers={"Accept-Profile": "mocawave"})
+            taken = {tuple(o[k] for k in same) for o in others}
+            rows = [r for r in rows if tuple(r[k] for k in same) not in taken]
         if not rows:
             return
         extra = {"added_by" if name in SHARED else "owner": user}
         if name in DATED:
             extra["updated_at"] = datetime.now(timezone.utc).isoformat()
         self.ask(f"/rest/v1/{name}?on_conflict={KEYS[name]}", lambda: [{**r, **extra} for r in rows],
-                 headers={"Content-Profile": "mocawave", "Prefer": "resolution=merge-duplicates,return=minimal"}, timeout=120)
+                 headers={"Content-Profile": "mocawave", "Prefer": f"resolution={'ignore' if name == 'analyses' else 'merge'}-duplicates,return=minimal"}, timeout=120)
+
+    @staticmethod
+    def some(values):
+        """A list for a filter. Quoted, because recipes have dots."""
+        return urllib.parse.quote(",".join(f'"{v}"' for v in sorted(values)))
+
+    # What somebody already worked out
+
+    def found(self, paths, recipes):
+        """{path: {kind: row}} for the same audio, made with one of these recipes: {kind: [best, next]}. Never stops the
+        work that asked: without a sign-in or an answer there is just nothing to reuse."""
+        try:
+            if not paths or not self.session():
+                return {}
+            files = {}
+            for path in paths:
+                if audio := known(path, {})[0]:
+                    files.setdefault(track_id(audio), []).append(path)
+            if not files:
+                return {}
+            wanted = self.some({r for some in recipes.values() for r in some})
+            rows = self.ask(f"/rest/v1/analyses?select=track_id,kind,recipe,data,made_at,added_at&track_id=in.({self.some(files)})"
+                            f"&kind=in.({self.some(recipes)})&recipe=in.({wanted})&order=made_at.desc.nullslast,added_at.desc",
+                            headers={"Accept-Profile": "mocawave"}, timeout=8)
+        except (Problem, OSError, ValueError):
+            return {}
+        best = {}
+        for row in rows:
+            order = recipes.get(row["kind"], [])
+            if row["recipe"] in order and isinstance(row["data"], dict):
+                for path in files.get(row["track_id"], []):
+                    now = best.setdefault(path, {}).get(row["kind"])
+                    if not now or order.index(row["recipe"]) < order.index(now["recipe"]):
+                        best[path][row["kind"]] = row
+        return best
 
     def trim(self, sets, tracks, changed):
         """A set that got shorter: the places after its end go away."""

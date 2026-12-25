@@ -126,20 +126,24 @@ nonisolated enum DJSetAgent {
                           uniquingKeysWith: { first, _ in first })
     }
 
+    /// The artist keeps a copy in the cloud, so Moca may also reuse what somebody already worked out for the same recording.
+    static let cloudKey = "MocaCloudCopy"
+    private static var usesCloud: Bool { UserDefaults.standard.bool(forKey: cloudKey) }
+
     /// Tracks listened to from start to end. This one names the files, for the helper on this Mac to open.
     static func listen(_ tracks: [[String: Any]]) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound]) {
         struct Answer: Decodable {
-            struct Row: Decodable { let id, about, vocals, by: String; let traits, genres, moods, moments, sounds: [String] }
+            struct Row: Decodable { let id, about, vocals, by: String; let recipe, at: String?; let traits, genres, moods, moments, sounds: [String] }
             let tracks: [Row]
             let sounds: [String: DJSound]?
         }
-        let answer: Answer = try await ask("listen", ["tracks": tracks, "vocabulary": vocabulary])
+        let answer: Answer = try await ask("listen", ["tracks": tracks, "vocabulary": vocabulary, "cloud": usesCloud])
         let notes = Dictionary(answer.tracks.map { row in
             var seen = Set<String>()
             let traits = row.traits.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32)) }
                 .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
             let tags = DJTagSet(genres: row.genres, moods: row.moods, moments: row.moments, sounds: row.sounds).cleaned()
-            return (row.id, DJHeard(traits: Array(traits.prefix(6)), about: String(row.about.prefix(300)), vocals: row.vocals, tags: tags, by: row.by))
+            return (row.id, DJHeard(traits: Array(traits.prefix(6)), about: String(row.about.prefix(300)), vocals: row.vocals, tags: tags, by: row.by, recipe: row.recipe, at: row.at))
         }, uniquingKeysWith: { first, _ in first })
         return (notes, answer.sounds ?? [:])
     }
@@ -147,14 +151,14 @@ nonisolated enum DJSetAgent {
     /// Only the measurements, made on this Mac. Nothing is sent anywhere, so nothing is paid.
     static func measure(_ tracks: [[String: Any]]) async throws -> [String: DJSound] {
         struct Answer: Decodable { let sounds: [String: DJSound] }
-        let answer: Answer = try await ask("measure", ["tracks": tracks])
+        let answer: Answer = try await ask("measure", ["tracks": tracks, "cloud": usesCloud])
         return answer.sounds
     }
 
-    /// What the helper has at hand. The key itself is never told, only that there is one.
     /// When voices and solos play in one track, heard by Astra. About half a minute.
-    static func parts(_ url: URL) async throws -> DJTrackParts { try await ask("parts", ["path": url.path]) }
+    static func parts(_ url: URL) async throws -> DJTrackParts { try await ask("parts", ["path": url.path, "cloud": usesCloud]) }
 
+    /// What the helper has at hand. The key itself is never told, only that there is one.
     struct State: Decodable, Equatable, Sendable {
         /// astra, opus, sonnet or haiku.
         var listener: String

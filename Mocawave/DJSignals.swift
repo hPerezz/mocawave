@@ -9,6 +9,8 @@ final class DJSignalQueue: ObservableObject {
         var energy: Int?
         /// Who says which genre. nil in files from before tags, which are asked again.
         var votes: [DJTagVote]?
+        /// When they were asked. nil from before this was written down.
+        var at: Date? = nil
     }
 
     @Published private(set) var labels: [URL: Labels] = [:] { didSet { known = [:] } }
@@ -231,7 +233,7 @@ final class DJSignalQueue: ObservableObject {
                     switch result {
                     case .success(let found):
                         var known = parts[url] ?? DJTrackParts()
-                        (known.voice, known.solo, known.searched) = (found.voice, found.solo, true)
+                        (known.voice, known.solo, known.searched, known.recipe, known.at) = (found.voice, found.solo, true, found.recipe, found.at)
                         parts[url] = known
                         write(parts, to: partsFolder.appendingPathComponent("DJParts.json"))
                         parting?.done += 1
@@ -522,7 +524,8 @@ final class DJSignalQueue: ObservableObject {
                                      votes: DJTagger.votes(
                                         heard: info.localSources.flatMap { $0.styles ?? [] }.map { ($0.label, $0.p) },
                                         stores: info.storeSources.compactMap { source in (source.subGenre.flatMap { $0.isEmpty ? nil : $0 } ?? source.genre).map { (source.name, $0) } },
-                                        file: info.localSources.first { $0.kind == "tag" }?.genre))
+                                        file: info.localSources.first { $0.kind == "tag" }?.genre),
+                                     at: Date())
                 save()
             case .offline:
                 // The agent is not running: let a later visit ask again.

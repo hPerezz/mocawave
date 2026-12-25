@@ -71,7 +71,7 @@ export MOCA_EARS="$temp/ears" MOCA_ENV_FILE="$temp/.env" MOCA_ASTRA_URL="http://
 CLAUDE_BIN="$temp/claude" MOCA_SET_AGENT_PORT=$port python3 "$repo/scripts/set-agent.py" > "$temp/log" 2>&1 &
 server=$!
 python3 - $port "$temp" <<'PY'
-import json, sys, time, urllib.error, urllib.request
+import calendar, json, sys, time, urllib.error, urllib.request
 base = f"http://127.0.0.1:{sys.argv[1]}"
 def call(path, body=None, **headers):
     data = None if body is None else json.dumps(body).encode()
@@ -100,16 +100,23 @@ from pathlib import Path
 temp = Path(sys.argv[2])
 with wave.open(str(temp / "song.wav"), "wb") as song: song.setparams((1, 2, 44100, 0, "NONE", "")); song.writeframes(bytes(44100 * 4))
 ask = {"vocabulary": words, "tracks": [{"id": "t1", "path": str(temp / "song.wav"), "title": "Song"}, {"id": "t2", "path": str(temp / "claude"), "title": "Not audio"}]}
+def when(row):
+    """Everything made now says how and when."""
+    assert time.time() - 60 < calendar.timegm(time.strptime(row.pop("at"), "%Y-%m-%dT%H:%M:%SZ")) <= time.time() + 1
+    return row.pop("recipe")
 heard = json.load(call("/listen", ask))
 level = {"voice": 0.1, "drums": 0, "bass": 0, "percussion": 0, "aggressive": 0.2, "dark": 0.5}
-assert heard["sounds"] == {"t1": level} == json.load(call("/measure", ask))["sounds"], heard
+again = json.load(call("/measure", ask))["sounds"]
+assert when(heard["sounds"]["t1"]) == when(again["t1"]) == "mocawave-ears/1" and when(heard["tracks"][0]) == "claude-opus-5-6/listen-1"
+assert heard["sounds"] == {"t1": level} == again, heard
 assert heard["tracks"][0]["by"] == "local" and heard["unheard"] == ["t2"] and not json.load(call("/"))["astra"], heard
 (temp / ".env").write_text("# mine\nOPENAI_API_KEY='sk-good'\n")
 heard = json.load(call("/listen", ask))
 assert json.load(call("/"))["astra"] and heard["tracks"][0]["by"] == "astra" and heard["tracks"][0]["id"] == "t1", heard
 assert heard["tracks"][0]["traits"] == ["No Vocals"] and heard["tracks"][0]["cost"] == 0.012 and heard["unheard"] == ["t2"], heard
 # Voices and solos: short silences are closed, nothing runs past the end, and stray moments are left out.
-assert json.load(call("/parts", {"path": str(temp / "song.wav")})) == {"voice": [{"from": 0, "to": 2}], "solo": [], "searched": True, "cost": 0.012}
+found = json.load(call("/parts", {"path": str(temp / "song.wav")})); assert when(found) == "gpt-6.3-astra/parts-1"
+assert found == {"voice": [{"from": 0, "to": 2}], "solo": [], "searched": True, "cost": 0.012}
 assert status("/parts", {"path": str(temp / "claude")}) == 502 and status("/parts", {}) == 502
 # With no listening models on this Mac the key is enough, and without either it says what to do.
 (temp / "ears").rename(temp / "away")

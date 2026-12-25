@@ -10,7 +10,7 @@ import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.pars
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 repo, t = sys.argv[1:]; home = os.environ["HOME"]
 one, two = f"{home}/Music/220.wav", f"{home}/Music/330.wav"
-KEYS = {"tracks": "id", "track_analyses": "track_id,kind", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
+KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
         "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id"}
 class Fake:
     tables, files, wrote, live, tokens, member, broken = {k: {} for k in KEYS}, {}, [], "tok0", 0, True, False
@@ -43,11 +43,15 @@ class Project(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[\w/!\-.*'() &$@=;:+,?]*", name, re.A): return self.say(400, {"error": "InvalidKey"})
             Fake.files[name] = raw; Fake.wrote.append(name); return self.say(200, {})
         table = url.path.rsplit("/", 1)[1]; rows = Fake.tables[table]; keys = KEYS[table].split(",")
-        if self.command == "GET": return self.say(200, [{k: r[k] for k in keys} for r in rows.values() if r["added_by"] != "me"])
+        if self.command == "GET":
+            some = lambda name: set(json.loads("[" + q[name][4:-1] + "]")); named = [n for n in ("id", "track_id", "kind", "recipe") if n in q]
+            return self.say(200, [{k: r.get(k) for k in q["select"].split(",")} for r in rows.values()
+                                  if ("added_by" not in q or r["added_by"] != "me") and all(r[n] in some(n) for n in named)])
         assert self.headers["Content-Profile"] == "mocawave"
         if self.command == "POST":
             for r in json.loads(raw):
-                Fake.wrote.append(table); k = tuple(str(r[x]) for x in keys); rows[k] = {**rows.get(k, {}), **r}
+                Fake.wrote.append(table); k = tuple(str(r[x]) for x in keys); new = {**rows.get(k, {}), **r}
+                rows[k] = rows.get(k, new) if "ignore-duplicates" in self.headers["Prefer"] else new
         if self.command == "PATCH":
             for r in rows.values():
                 if r["folder"] == q["folder"][3:]: r.update(json.loads(raw))
@@ -73,7 +77,7 @@ open(f"{t}/midi/a/bass_samples/bass_D#2.wav", "wb").write(b"RIFF"); open(f"{t}/m
 import socket
 with socket.socket() as free: free.bind(("127.0.0.1", 0)); port = str(free.getsockname()[1])
 def moca():
-    child = subprocess.Popen([sys.executable, "-B", f"{repo}/scripts/set-agent.py"], env={**os.environ, "MOCA_SET_AGENT_PORT": port, "MOCA_ENV_FILE": f"{t}/env", "MOCA_CLOUD": f"{t}/cloud"},
+    child = subprocess.Popen([sys.executable, "-B", f"{repo}/scripts/set-agent.py"], env={**os.environ, "MOCA_SET_AGENT_PORT": port, "MOCA_ENV_FILE": f"{t}/env", "MOCA_CLOUD": f"{t}/cloud", "MOCA_EARS": f"{t}/no-ears"},
                              stdout=open(f"{t}/log", "a"), stderr=subprocess.STDOUT)
     for _ in range(100):
         try: ask(""); return child
@@ -125,8 +129,32 @@ try:
 
     # The project fails in the middle: said, and made up for later. Somebody else's track is left alone.
     put(f"{sup}/Mocawave-1.6/DJLoudness.json", {one: {"lufs": -6.0}, two: {"lufs": -5.0}}); Fake.broken = True; backup("broken"); Fake.broken = False
-    theirs = next(k for k, r in T["track_analyses"].items() if r["data"] == {"lufs": -7.0}); T["track_analyses"][theirs]["added_by"] = "friend"; backup()
-    assert [r["data"]["lufs"] for r in T["track_analyses"].values() if r["kind"] == "loudness" and r["added_by"] == "me"] == [-5.0] and T["track_analyses"][theirs]["data"] == {"lufs": -7.0}
+    # Every version stays. What a friend already has made the same way is not sent again; made another way, it is.
+    backup(); loud = lambda: sorted((r["data"]["lufs"], r["recipe"]) for r in T["analyses"].values() if r["kind"] == "loudness" and r["added_by"] == "me")
+    assert loud() == [(n, "mocawave-loudness/1") for n in (-9.0, -8.0, -7.0, -6.0, -5.0)], loud()
+    for r in T["analyses"].values(): r["added_by"] = "friend"
+    put(f"{sup}/Mocawave-1.6/DJLoudness.json", {one: {"lufs": -3.0}, two: {"lufs": -5.0, "recipe": "mocawave-loudness/2"}}); backup()
+    assert loud() == [(-5.0, "mocawave-loudness/2")], loud()
+
+    # Three people, one recording. A paid for listening; B and C, with no key and no models, get the same notes with who made them and when.
+    ids = {r["title"]: r["id"] for r in T["tracks"].values()}; words = {g: ["Deep House"] for g in ("genres", "moods", "moments", "sounds")}
+    def add(title, kind, recipe, data, at="2026-12-01T10:00:00Z", by="A"):
+        T["analyses"][ids[title], kind, recipe, at] = {"track_id": ids[title], "kind": kind, "recipe": recipe, "result": at, "data": data, "made_at": at, "added_at": at, "added_by": by}
+    notes = lambda about: {"about": about, "traits": ["Warm Chords"], "vocals": "none", "tags": {"genres": ["Deep House"], "moods": [], "moments": [], "sounds": []}}
+    levels = {n: 0.5 for n in ("voice", "drums", "bass", "percussion", "aggressive", "dark")}
+    add("220", "heard", "gpt-6.3-astra/listen-1", notes("From A.")); add("220", "heard", "gpt-6.3-astra/listen-0", notes("An older way."), "2026-12-20T10:00:00Z"); add("220", "sound", "mocawave-ears/1", levels)
+    add("220", "voices", "gpt-6.3-astra/parts-1", {"voice": [{"from": 1, "to": 2}], "solo": [], "searched": True, "kick": 0.5}); add("330", "heard", "gpt-6.3-astra/listen-1", {"about": 7})
+    wanted = {"vocabulary": words, "cloud": True, "tracks": [{"id": "t1", "path": one, "title": "x"}]}
+    for person in ("B", "C"):
+        got = ask("listen", wanted); note = got["tracks"][0]
+        assert (note["about"], note["by"], note["recipe"], note["at"]) == ("From A.", "astra", "gpt-6.3-astra/listen-1", "2026-12-01T10:00:00Z") and got["unheard"] == [], got
+        assert got["sounds"]["t1"]["bass"] == 0.5 and note["genres"] == ["Deep House"] and ask("measure", wanted)["sounds"]["t1"]["recipe"] == "mocawave-ears/1"
+        spans = ask("parts", {"path": one, "cloud": True}); assert spans["voice"] == [{"from": 1, "to": 2}] and spans["cost"] == 0 and "kick" not in spans, spans
+    # Only this Mac, broken notes, or no internet: nothing is reused, and it says what listening needs.
+    assert ask("listen", {**wanted, "cloud": False})["error"] == "no_ears" and ask("listen", {**wanted, "tracks": [{"id": "t2", "path": two}]})["error"] == "no_ears"
+    Fake.broken = True; assert ask("listen", wanted)["error"] == "no_ears"; Fake.broken = False
+    # What came from A does not go back up as B's.
+    put(f"{sup}/Mocawave-1.6/DJHeard.json", {one: {**notes("From A."), "by": "astra", "recipe": note["recipe"], "at": note["at"]}}); _, wrote, _ = backup(); assert "analyses" not in wrote, wrote
 
     assert ask("cloud/file/" + urllib.parse.quote("../../out.txt", safe=""), b"x")["error"] == "bad_request" and not os.path.exists(f"{t}/out.txt")
     assert ask("cloud/leave", {})["email"] is None and not os.path.exists(f"{t}/cloud/session.json") and len(T["tracks"]) == 2
@@ -136,5 +164,5 @@ for base, _, names in os.walk(t):
     for n in names:
         if n != "env" and b"right-one" in open(f"{base}/{n}", "rb").read(): raise SystemExit("the password was written in " + n)
 assert os.stat(f"{t}/cloud").st_mode & 0o77 == 0
-print("PASS: only what changed goes up, nothing is lost on the way, and the password is never kept")
+print("PASS: only what changed goes up, every version stays, one person's analysis serves the others, and the password is never kept")
 PY

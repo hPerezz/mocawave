@@ -23,6 +23,8 @@ actor AudioCache {
         let coloredWaveformData: WaveformAnalyzer.ColoredWaveformData?
         let fileSize: UInt64
         let modificationDate: Date
+        /// The last time any of it was analyzed. nil from before this was written down.
+        var at: Date? = Date()
     }
 
     private var cache: [String: CacheEntry] = [:]

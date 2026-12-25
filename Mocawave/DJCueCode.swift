@@ -69,6 +69,9 @@ nonisolated struct DJTrackParts: Codable, Equatable, Sendable {
 
     /// Someone looked for voices and solos, so none here means it has none.
     var searched: Bool?
+    /// Which version of the listening found the voices and solos, and when. nil from before it said so.
+    var recipe: String? = nil
+    var at: String? = nil
     var found: Bool { searched == true || !voice.isEmpty || !solo.isEmpty }
 
     /// Seconds per bar, measured on the kick.

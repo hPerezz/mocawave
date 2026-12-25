@@ -23,6 +23,18 @@ from audio_id import audio_id, track_id  # noqa: E402
 
 HOME = os.path.expanduser("~")
 
+# The version of each way of listening. Raise it when the instructions, the models or the arithmetic change enough for the
+# answers to differ: older ones stay in the cloud, and nobody gets them in place of a new one.
+LISTEN, PARTS, EARS = "listen-1", "parts-1", "mocawave-ears/1"
+ASTRA = "gpt-6.3-astra"   # who heard what was made before each answer carried its own recipe
+# Measured by the app itself, in Swift. The ones not here carry a version of their own.
+RECIPES = {"energy": "track-info/1", "sound": EARS, "loudness": "mocawave-loudness/1", "overview": "mocawave-overview/1", "voices": f"{ASTRA}/{PARTS}"}
+NOT_DATA = ("path", "stamp", "size", "bytes", "modified", "fileSize", "modificationDate", "by", "recipe", "at", "version", "detectorVersion", "edited")
+
+
+def checksum(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:32]
+
 
 def read(path, fallback=None):
     try:
@@ -34,6 +46,11 @@ def read(path, fallback=None):
 
 def when(seconds):
     return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+
+
+def moment(at):
+    """Swift counts its dates from 2001; Moca writes them out."""
+    return when(at + 978307200) if isinstance(at, (int, float)) else at
 
 
 def short(path):
@@ -70,14 +87,16 @@ def known(path, cache):
     return old[2:] if old else (None, None)
 
 
-def gather(app, stem_folders, midi_folders, cache=None, really=None):
+def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None):
     """`cache` remembers what each file is called between calls. `really` says where the folders in `app` are for the
-    app, when `app` is a copy of them."""
+    app, when `app` is a copy of them, and `stamps` when each file changed there: name -> [size, changed]."""
+    stamps = stamps or {}
+    changed = lambda f: (stamps.get(os.path.relpath(f, app)) or [0, os.path.getmtime(f)])[1]
     cache = {} if cache is None else cache
     at = lambda folder: short(really + folder[len(app):] if really and folder.startswith(app + "/") else folder)
     support, own = f"{app}/Application Support/mocawave", f"{app}/Application Support/Mocawave-1.6"
     store = {name: read(f"{own}/{name}.json", {}) for name in ("DJFiles", "DJLoudness", "DJSignals", "DJSound", "DJHeard", "DJParts", "DJTags")}
-    per_track = {name: {v["path"]: v for f in glob.glob(f"{own}/{name}/*.json") if (v := read(f)) and v.get("path")} for name in ("DJAnalysis", "DJGroove", "DJWaveforms")}
+    per_track = {name: {v["path"]: {**v, "at": when(changed(f))} for f in glob.glob(f"{own}/{name}/*.json") if (v := read(f)) and v.get("path")} for name in ("DJAnalysis", "DJGroove", "DJWaveforms")}
     cues = read(f"{support}/cues.json", {})
     overview = read(f"{support}/audio_cache.json", {}).get("entries", {})
     try:
@@ -116,26 +135,29 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None):
         first = lambda table: next((table[p] for p in files if table.get(p)), None)
         analysis = first(per_track["DJAnalysis"]) or {}
         meta = analysis.get("metadata") or {}
-        found = {"metadata": (meta, None), "energy": (first(store["DJSignals"]), None), "sound": (first(store["DJSound"]), None),
-                 "loudness": (first(store["DJLoudness"]), None), "voices": (first(store["DJParts"]), None),
-                 "groove": (first(per_track["DJGroove"]), None), "waveform": (first(per_track["DJWaveforms"]), None)}
-        heard = first(store["DJHeard"])
-        found["heard"] = (heard, (heard or {}).get("by"))
+        groove, waveform, heard = first(per_track["DJGroove"]), first(per_track["DJWaveforms"]), first(store["DJHeard"])
+        found = {"energy": first(store["DJSignals"]), "sound": first(store["DJSound"]), "loudness": first(store["DJLoudness"]), "voices": first(store["DJParts"]),
+                 "metadata": meta and {**meta, "recipe": f"mocawave-file/{analysis.get('version', 0)}", "at": analysis.get("at")},
+                 "groove": groove and {**groove, "recipe": f"mocawave-groove/{groove.get('version', 0)}"},
+                 "waveform": waveform and {**waveform, "recipe": f"mocawave-waveform/{waveform.get('version', 0)}"},
+                 "heard": heard and {"recipe": f"{ASTRA if heard.get('by') == 'astra' else 'claude'}/{LISTEN}", **heard}}
         marks = next((c for p in files if (c := cues.get(hashlib.sha256(p.encode()).hexdigest()))), None)
-        found["sections"] = (marks and {**marks["analysis"], **pick(marks, "edited", "detectorVersion")}, None)
-        found["overview"] = (next((c for p in files if (c := overview.get(keys[p]))), None), None)
+        mine = marks["analysis"] if marks and marks.get("edited") else None
+        found["sections"] = marks and not mine and {**marks["analysis"], "recipe": f"mocawave-cues/{marks.get('detectorVersion', 0)}", "at": marks.get("at")}
+        found["overview"] = next((c for p in files if (c := overview.get(keys[p]))), None)
         out["tracks"].append({"id": track, "audio_id": audio, "title": meta.get("title") or os.path.splitext(os.path.basename(files[0]))[0], "artist": meta.get("artist"),
                               "seconds": meta.get("duration"), "bpm": meta.get("bpm"), "camelot": meta.get("key")})
-        for kind, (data, by) in found.items():
-            data = {k: v for k, v in (data or {}).items() if k not in ("path", "stamp", "size", "bytes", "modified", "fileSize", "modificationDate", "by")}
+        for kind, whole in found.items():
+            data = {k: v for k, v in (whole or {}).items() if k not in NOT_DATA}
             if data:
-                out["track_analyses"].append({"track_id": track, "kind": kind, "data": data, "made_by": by})
+                out["analyses"].append({"track_id": track, "kind": kind, "recipe": whole.get("recipe") or RECIPES[kind], "result": checksum(data),
+                                        "data": data, "made_at": moment(whole.get("at"))})
         for path in filter(os.path.isfile, files):
             info = os.stat(path)
             out["track_files"].append({"track_id": track, "path": short(path), "bytes": info.st_size, "format": audio.split(":")[0], "modified": when(info.st_mtime)})
         tags, edits = first(store["DJTags"].get("copinho", {})), first(store["DJTags"].get("edits", {}))
-        if tags or edits:
-            out["track_tags"].append({"track_id": track, "suggested": tags, "edited": edits})
+        if tags or edits or mine:
+            out["track_tags"].append({"track_id": track, "suggested": tags, "edited": edits, "cues": mine})
 
     for folder, v in made["stems"]:
         if not (track := row(v.get("source", {}).get("path"))):
@@ -178,5 +200,5 @@ if __name__ == "__main__":
         json.dump(tables, file, ensure_ascii=False)
     for name, rows in tables.items():
         print(f"{name}: {len(rows)}")
-    print("kinds:", dict(collections.Counter(r["kind"] for r in tables.get("track_analyses", []))))
+    print("kinds:", dict(collections.Counter(r["kind"] for r in tables.get("analyses", []))))
     print("left out:", left or "nothing", f"\n{os.path.getsize(a.out) / 1e6:.1f} MB")

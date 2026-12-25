@@ -198,6 +198,8 @@ actor CueStore {
         var edited: Bool
         var fileSize: UInt64
         var modificationDate: Date
+        /// When it was detected or last corrected. nil from before this was written down.
+        var at: Date? = nil
     }
 
     private var entries: [String: Entry]
@@ -222,7 +224,7 @@ actor CueStore {
     func store(_ analysis: CueAnalysis, edited: Bool, for url: URL) {
         guard let (key, size, date) = Self.identity(of: url) else { return }
         entries[key] = Entry(analysis: analysis, detectorVersion: Self.detectorVersion,
-                             edited: edited || (entries[key]?.edited ?? false), fileSize: size, modificationDate: date)
+                             edited: edited || (entries[key]?.edited ?? false), fileSize: size, modificationDate: date, at: Date())
         if let data = try? JSONEncoder().encode(entries) {
             try? data.write(to: fileURL, options: .atomic)
         }

@@ -37,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cloud import Cloud, Problem as CloudProblem  # noqa: E402
+from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS  # noqa: E402
 
 PORT = int(os.environ.get("MOCA_SET_AGENT_PORT", "47324"))
 MODEL = os.environ.get("MOCA_SET_MODEL", "claude-opus-5-6")
@@ -483,11 +484,63 @@ def ask_astra(key, path, length, instructions, text, schema, effort="low"):
     return json.loads(said), round(cost, 4)
 
 
+def stamped(recipe):
+    """What goes along with each analysis: what made it, and when."""
+    return {"recipe": recipe, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
+def listen_recipe(chosen):
+    return f"{LISTENERS[chosen] or ASTRA}/{LISTEN}"
+
+
+def reused(body, paths, **recipes):
+    """What the cloud already knows about these files, when the artist keeps a copy there: {path: {kind: row}}."""
+    found = CLOUD.found(paths, recipes) if body.get("cloud") is True else {}
+    if found:
+        print(f"cloud: {sum(map(len, found.values()))} analyses reused", flush=True)
+    return found
+
+
+def files(body):
+    """The tracks of a request that are really here: id -> path."""
+    return {t["id"]: t["path"] for t in (body.get("tracks") or [])[:12] if isinstance(t, dict) and isinstance(t.get("path"), str)
+            and Path(t["path"]).suffix.lower() in AUDIO and Path(t["path"]).is_file()}
+
+
+def old_notes(id, row):
+    """Somebody's notes in the shape the app asked for, or None when they do not fit it."""
+    data = row["data"]
+    tags = data.get("tags") if isinstance(data.get("tags"), dict) else {}
+    notes = {"traits": data.get("traits"), **{group: tags.get(group, []) for group in ("genres", "moods", "moments", "sounds")}}
+    if (data.get("vocals") not in ("none", "some", "lead") or not isinstance(data.get("about"), str)
+            or not all(isinstance(v, list) and all(isinstance(word, str) for word in v) for v in notes.values())):
+        return None
+    return {**notes, "id": id, "about": data["about"], "vocals": data["vocals"], "by": "astra" if row["recipe"].startswith(ASTRA + "/") else "local",
+            "recipe": row["recipe"], "at": row.get("made_at")}
+
+
+LEVELS = ("voice", "drums", "bass", "percussion", "aggressive", "dark")
+
+
+def old_levels(row):
+    data = row["data"]
+    if all(isinstance(data.get(name), (int, float)) for name in LEVELS):
+        return {**{name: data[name] for name in LEVELS}, "recipe": row["recipe"], "at": row.get("made_at")}
+
+
+def old_parts(row):
+    data = row["data"]
+    spans = [data.get(name, []) for name in ("voice", "solo")]
+    if data.get("searched") is True and all(isinstance(some, list) and all(
+            isinstance(s, dict) and all(isinstance(s.get(end), (int, float)) for end in ("from", "to")) for s in some) for some in spans):
+        return {"voice": spans[0], "solo": spans[1], "searched": True, "cost": 0, "recipe": row["recipe"], "at": row.get("made_at")}
+
+
 def astra(key, path, row, schema, words):
     """The notes of one track."""
     notes, cost = ask_astra(key, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
                             json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False), schema)
-    return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost}
+    return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost, **stamped(listen_recipe("astra"))}
 
 
 def joined(spans, pause, shortest, length):
@@ -509,6 +562,9 @@ def parts(body):
     path = body.get("path")
     if not isinstance(path, str) or Path(path).suffix.lower() not in AUDIO or not Path(path).is_file():
         raise Failure("bad_request", "This track could not be read.")
+    recipe = f"{ASTRA}/{PARTS}"
+    if (row := reused(body, [path], voices=[recipe]).get(path, {}).get("voices")) and (old := old_parts(row)):
+        return old
     key = astra_key() if listener() == "astra" else None
     if not key:
         raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings and add an OpenAI key.")
@@ -522,7 +578,7 @@ def parts(body):
         heard, cost = ask_astra(key, path, length, PARTS_PROMPT % length, "Return the times.", schema, "medium")
     except (ValueError, KeyError):
         raise Failure("failed", "Astra could not listen right now. Try again.")
-    return {"voice": joined(heard["voice"], 6, 1.5, length), "solo": joined(heard["solo"], 12, 5, length), "searched": True, "cost": cost}
+    return {"voice": joined(heard["voice"], 6, 1.5, length), "solo": joined(heard["solo"], 12, 5, length), "searched": True, "cost": cost, **stamped(recipe)}
 
 
 def measured(body, alone=False):
@@ -541,19 +597,28 @@ def sounds(paths, heard):
         played, feel = sound["instruments"], sound["feel"]
         return {"voice": round(sum(sound["voice"]) / max(1, len(sound["voice"])), 3),
                 **{name: played.get(name, {}).get("typical", 0) for name in ("drums", "bass", "percussion")},
-                "aggressive": feel["aggressive"], "dark": feel["dark"]}
+                "aggressive": feel["aggressive"], "dark": feel["dark"], **stamped(EARS_RECIPE)}
     return {id: level(heard[path]) for id, path in paths.items() if "voice" in heard.get(path, {})}
 
 
 def measure(body):
-    _, paths, heard = measured(body)
-    return {"sounds": sounds(paths, heard)}
+    here = files(body)
+    found = reused(body, list(here.values()), sound=[EARS_RECIPE])
+    old = {id: levels for id, path in here.items() if (row := found.get(path, {}).get("sound")) and (levels := old_levels(row))}
+    _, paths, heard = measured({**body, "tracks": [t for t in body.get("tracks") or [] if not isinstance(t, dict) or t.get("id") not in old]})
+    return {"sounds": {**old, **sounds(paths, heard)}}
 
 
 def listen(body):
     words = body.get("vocabulary") or {}
     chosen = listener()
     key = astra_key() if chosen == "astra" else None
+    # Astra hears best, so its notes are good for everyone. Whoever chose Astra gets only those.
+    here = files(body)
+    found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), listen_recipe(chosen)])), sound=[EARS_RECIPE])
+    old = {id: notes for id, path in here.items() if (row := found.get(path, {}).get("heard")) and (notes := old_notes(id, row))}
+    known = {id: levels for id in old if (row := found[here[id]].get("sound")) and (levels := old_levels(row))}
+    body = {**body, "tracks": [t for t in body.get("tracks") or [] if not isinstance(t, dict) or t.get("id") not in old]}
     tracks, paths, heard = measured(body, alone=key is not None)
     rows = []
     for track in tracks:
@@ -590,11 +655,11 @@ def listen(body):
             print(f"astra: {len(answer_rows)} tracks, US$ {sum(row['cost'] for row in answer_rows):.2f}", flush=True)
         else:
             prompt = LISTEN_PROMPT.replace("HEARING `voice`", READING + " `voice`")
-            answer_rows = [{**row, "by": "local"} for row in answer(prompt, schema, {"vocabulary": words, "tracks": rows}, LISTENERS[chosen])["tracks"]
+            answer_rows = [{**row, "by": "local", **stamped(listen_recipe(chosen))} for row in answer(prompt, schema, {"vocabulary": words, "tracks": rows}, LISTENERS[chosen])["tracks"]
                            if row["id"] in asked]
     done = {row["id"] for row in answer_rows}
-    return {"tracks": answer_rows, "unheard": [t["id"] for t in tracks if t["id"] not in done],
-            "sounds": sounds(paths, heard)}
+    return {"tracks": [*old.values(), *answer_rows], "unheard": [t["id"] for t in tracks if t["id"] not in done],
+            "sounds": {**known, **sounds(paths, heard)}}
 
 
 reading = threading.Lock()

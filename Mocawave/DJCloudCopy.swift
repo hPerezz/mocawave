@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 final class DJCloudCopy: ObservableObject {
     static let shared = DJCloudCopy()
-    nonisolated static let key = "MocaCloudCopy"
+    nonisolated static let key = DJSetAgent.cloudKey
 
     @Published private(set) var state: DJSetAgent.Cloud?
     @Published private(set) var handing = false

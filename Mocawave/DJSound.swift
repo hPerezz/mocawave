@@ -4,6 +4,9 @@ import Foundation
 nonisolated struct DJSound: Codable, Equatable, Sendable {
     /// 0…1 each: how much singing there is over the track, how present each part is, and how it feels.
     var voice, drums, bass, percussion, aggressive, dark: Double
+    /// Which version of the models measured this, and when. nil from before they said so.
+    var recipe: String? = nil
+    var at: String? = nil
 
     /// 1 to 5. The steps split 126 dance tracks into fairly even groups, except vocals, where 1 is a track with next to none.
     /// `low` is measured in the file itself (`DJLoudness.low`), so bass shows even without the listening models.
