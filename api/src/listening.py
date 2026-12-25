@@ -1,0 +1,328 @@
+"""What Moca knows about a track: tags, folders, notes by ear, measurements, and when voices and solos play."""
+import base64, concurrent.futures, json, os, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
+
+from claude import Failure, answer, environment
+from cloud import Cloud
+from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS
+from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, listener, made, saved)
+from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, TAGS_PROMPT
+from tools import IDS, TEXT
+
+CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", saved,
+              made("MOCA_STEMS", "dj-stack/stems/cache"), made("MOCA_MIDI", "midi-agent/cache"))
+
+
+def listing(name, /, **properties):
+    row = {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+    return {"type": "object", "properties": {name: {"type": "array", "items": row}}, "required": [name], "additionalProperties": False}
+
+
+def tags(body):
+    words = body.get("vocabulary") or {}
+    def some(group):
+        return {"type": "array", "items": {"type": "string", "enum": words[group]}}
+    try:
+        schema = listing("tracks", id=TEXT, **{group: some(group) for group in ("genres", "moods", "moments", "sounds")})
+    except KeyError:
+        raise Failure("bad_request", "The vocabulary is missing.")
+    return answer(TAGS_PROMPT, schema, {"vocabulary": words, "tracks": body.get("tracks") or []})
+
+
+def folders(body):
+    return answer(FOLDERS_PROMPT, listing("folders", name=TEXT, why=TEXT, tracks=IDS), {"tracks": body.get("tracks") or []})
+
+
+def labels(path):
+    """What the stores and the analysis agent already found, if they did."""
+    try:
+        with urllib.request.urlopen(LABELS + urllib.parse.quote(path), timeout=5) as reply:
+            info = json.load(reply).get("info") or {}
+    except (OSError, ValueError):
+        return {}
+    sources = info.get("sources") or []
+    audio = next((s for s in sources if s.get("kind") == "audio"), {})
+    found = {"groove": audio.get("groove"), "loudness": audio.get("lufs"),
+             "sounds like": [style["label"] for style in audio.get("styles") or []],
+             "stores": [f"{s['name']}: {s.get('sub_genre') or s.get('genre')}" for s in sources if s.get("kind") == "store" and s.get("genre")]}
+    for name in ("year", "label"):
+        found[name] = ((info.get("labels") or {}).get(name) or {}).get("value")
+    return {name: value for name, value in found.items() if value}
+
+
+def has_ears():
+    return (EARS / ".venv/bin/python").exists() and (EARS / "models").is_dir()
+
+
+def seconds(path):
+    """The length of a file, from a tool every Mac has. None when it cannot be read."""
+    try:
+        told = subprocess.run(["/usr/bin/afinfo", path], capture_output=True, text=True, errors="replace", timeout=30).stdout
+        return round(float(told.split("estimated duration:")[1].split()[0]))
+    except (OSError, subprocess.TimeoutExpired, IndexError, ValueError):
+        return None
+
+
+hearing = threading.Lock()   # one set of ears: two would fight for the processor
+
+
+def hear(paths):
+    """{path: measurements}. Files that cannot be heard are left out."""
+    python = EARS / ".venv/bin/python"
+    if not has_ears():
+        raise Failure("no_ears", "To hear your tracks, Moca needs an OpenAI key, in Settings, or the local models: zsh scripts/setup-ears.zsh")
+    with hearing:
+        try:
+            done = subprocess.run(["nice", "-n", "10", str(python), "-B", str(Path(__file__).with_name("listen.py"))],
+                                  input="".join(json.dumps({"path": path}) + "\n" for path in paths), text=True,
+                                  env={**environment(), "MOCA_EARS": str(EARS), "TF_CPP_MIN_LOG_LEVEL": "3"},
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60 + 40 * len(paths))
+        except subprocess.TimeoutExpired:
+            raise Failure("timeout", "Listening took too long. Try again.")
+    heard = {}
+    for line in done.stdout.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if row.get("error"):
+            print(f"unheard: {row['error']}", file=sys.stderr, flush=True)
+        elif row.get("path"):
+            heard[row["path"]] = row
+    if paths and not heard and done.returncode:
+        raise Failure("no_ears", "The listening models did not start.")
+    return heard
+
+
+def find_ffmpeg():
+    return next((path for path in (shutil.which("ffmpeg"), "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if path and os.access(path, os.X_OK)), None)
+
+
+def ask_astra(key, path, length, instructions, text, schema, effort="low"):
+    """What GPT-6.3 Astra answers after hearing one file from start to end, and what it cost."""
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise Failure("no_ffmpeg", "Astra needs ffmpeg to receive your tracks. Install it with: brew install ffmpeg")
+    # A request holds 64 MiB of decoded sound: mono fits 12 minutes at full rate, and 20 at half.
+    rate = "44100" if length < 700 else "24000"
+    try:
+        sound = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", path, "-t", "1195", "-vn", "-ac", "1", "-ar", rate,
+                                "-b:a", "128k", "-f", "mp3", "-"], capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Failure("no_ears", "ffmpeg could not prepare the audio.")
+    if sound.returncode or not sound.stdout:
+        raise ValueError("ffmpeg could not read the file")
+    body = {"model": ASTRA, "store": False, "reasoning": {"effort": effort}, "instructions": instructions,
+            "input": [{"role": "user", "content": [
+                {"type": "input_audio", "audio_url": "data:audio/mpeg;base64," + base64.b64encode(sound.stdout).decode()},
+                {"type": "input_text", "text": text}]}],
+            "text": {"format": {"type": "json_schema", "name": "notes", "strict": True, "schema": schema}}}
+    call = urllib.request.Request(ASTRA_URL, json.dumps(body).encode(),
+                                  {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(call, timeout=300) as reply:
+                result = json.load(reply)
+            break
+        except urllib.error.HTTPError as error:
+            try:
+                problem = json.loads(error.read()).get("error") or {}
+            except ValueError:
+                problem = {}
+            code = str(problem.get("code") or problem.get("type") or "")
+            if error.code == 401:
+                raise Failure("key", "OpenAI refused the key. Check it in Settings.")
+            if "quota" in code or "billing" in code:
+                raise Failure("credit", "The OpenAI account has no credit left.")
+            if error.code in (403, 404):
+                raise Failure("key", f"This OpenAI key cannot use {ASTRA}.")
+            if attempt == 2 or error.code not in (429, 500, 502, 503, 504):
+                print(f"astra: {error.code} {code}", file=sys.stderr, flush=True)
+                raise Failure("failed", "Astra could not listen right now. Try again.")
+            time.sleep(4 * (attempt + 1))
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 2:
+                raise Failure("offline", "OpenAI did not answer. Check the internet and try again.")
+    said = "".join(part.get("text", "") for item in result.get("output") or [] for part in item.get("content") or []
+                   if part.get("type") == "output_text")
+    used = result.get("usage") or {}
+    cost = used.get("input_tokens", 0) * ASTRA_PRICE["in"] + used.get("output_tokens", 0) * ASTRA_PRICE["out"]
+    return json.loads(said), round(cost, 4)
+
+
+def stamped(recipe):
+    """What goes along with each analysis: what made it, and when."""
+    return {"recipe": recipe, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+
+
+def listen_recipe(chosen):
+    return f"{LISTENERS[chosen] or ASTRA}/{LISTEN}"
+
+
+def reused(body, paths, **recipes):
+    """What the cloud already knows about these files, when the artist keeps a copy there: {path: {kind: row}}."""
+    found = CLOUD.found(paths, recipes) if body.get("cloud") is True else {}
+    if found:
+        print(f"cloud: {sum(map(len, found.values()))} analyses reused", flush=True)
+    return found
+
+
+def files(body):
+    """The tracks of a request that are really here: id -> path."""
+    return {t["id"]: t["path"] for t in (body.get("tracks") or [])[:12] if isinstance(t, dict) and isinstance(t.get("path"), str)
+            and Path(t["path"]).suffix.lower() in AUDIO and Path(t["path"]).is_file()}
+
+
+def old_notes(id, row):
+    """Somebody's notes in the shape the app asked for, or None when they do not fit it."""
+    data = row["data"]
+    tags = data.get("tags") if isinstance(data.get("tags"), dict) else {}
+    notes = {"traits": data.get("traits"), **{group: tags.get(group, []) for group in ("genres", "moods", "moments", "sounds")}}
+    if (data.get("vocals") not in ("none", "some", "lead") or not isinstance(data.get("about"), str)
+            or not all(isinstance(v, list) and all(isinstance(word, str) for word in v) for v in notes.values())):
+        return None
+    return {**notes, "id": id, "about": data["about"], "vocals": data["vocals"], "by": "astra" if row["recipe"].startswith(ASTRA + "/") else "local",
+            "recipe": row["recipe"], "at": row.get("made_at")}
+
+
+LEVELS = ("voice", "drums", "bass", "percussion", "aggressive", "dark")
+
+
+def old_levels(row):
+    data = row["data"]
+    if all(isinstance(data.get(name), (int, float)) for name in LEVELS):
+        return {**{name: data[name] for name in LEVELS}, "recipe": row["recipe"], "at": row.get("made_at")}
+
+
+def old_parts(row):
+    data = row["data"]
+    spans = [data.get(name, []) for name in ("voice", "solo")]
+    if data.get("searched") is True and all(isinstance(some, list) and all(
+            isinstance(s, dict) and all(isinstance(s.get(end), (int, float)) for end in ("from", "to")) for s in some) for some in spans):
+        return {"voice": spans[0], "solo": spans[1], "searched": True, "cost": 0, "recipe": row["recipe"], "at": row.get("made_at")}
+
+
+def astra(key, path, row, schema, words):
+    """The notes of one track."""
+    notes, cost = ask_astra(key, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
+                            json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False), schema)
+    return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost, **stamped(listen_recipe("astra"))}
+
+
+def joined(spans, pause, shortest, length):
+    """Stretches in order, with short silences closed and stray moments left out."""
+    found = []
+    for start, end in sorted((max(0, s["from"]), min(length, s["to"])) for s in spans):
+        if end <= start:
+            continue
+        if found and start - found[-1][1] <= pause:
+            found[-1][1] = max(found[-1][1], end)
+        else:
+            found.append([start, end])
+    return [{"from": round(a, 2), "to": round(b, 2)} for a, b in found if b - a >= shortest]
+
+
+def parts(body):
+    """When the voice sings and when a sax or a trumpet leads. Checked against separated tracks: the voice is within a few
+    seconds, a solo is roughly there and its end is better than its start."""
+    path = body.get("path")
+    if not isinstance(path, str) or Path(path).suffix.lower() not in AUDIO or not Path(path).is_file():
+        raise Failure("bad_request", "This track could not be read.")
+    recipe = f"{ASTRA}/{PARTS}"
+    if (row := reused(body, [path], voices=[recipe]).get(path, {}).get("voices")) and (old := old_parts(row)):
+        return old
+    key = astra_key() if listener() == "astra" else None
+    if not key:
+        raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings and add an OpenAI key.")
+    length = seconds(path)
+    if not length:
+        raise Failure("bad_request", "This track could not be read.")
+    span = {"type": "array", "items": {"type": "object", "properties": {"from": {"type": "number"}, "to": {"type": "number"}},
+                                       "required": ["from", "to"], "additionalProperties": False}}
+    schema = {"type": "object", "properties": {"voice": span, "solo": span}, "required": ["voice", "solo"], "additionalProperties": False}
+    try:
+        heard, cost = ask_astra(key, path, length, PARTS_PROMPT % length, "Return the times.", schema, "medium")
+    except (ValueError, KeyError):
+        raise Failure("failed", "Astra could not listen right now. Try again.")
+    return {"voice": joined(heard["voice"], 6, 1.5, length), "solo": joined(heard["solo"], 12, 5, length), "searched": True, "cost": cost, **stamped(recipe)}
+
+
+def measured(body, alone=False):
+    """The tracks of a request, their files by id, and what was measured by file. `alone` settles for the length when
+    this Mac has no models."""
+    tracks = [t for t in body.get("tracks") or [] if isinstance(t, dict) and isinstance(t.get("path"), str)][:12]
+    paths = {t["id"]: t["path"] for t in tracks if Path(t["path"]).suffix.lower() in AUDIO and Path(t["path"]).is_file()}
+    if alone and not has_ears():
+        return tracks, paths, {path: {"seconds": length} for path in paths.values() if (length := seconds(path))}
+    return tracks, paths, hear(list(paths.values())) if paths else {}
+
+
+def sounds(paths, heard):
+    """The few measurements the app turns into levels."""
+    def level(sound):
+        played, feel = sound["instruments"], sound["feel"]
+        return {"voice": round(sum(sound["voice"]) / max(1, len(sound["voice"])), 3),
+                **{name: played.get(name, {}).get("typical", 0) for name in ("drums", "bass", "percussion")},
+                "aggressive": feel["aggressive"], "dark": feel["dark"], **stamped(EARS_RECIPE)}
+    return {id: level(heard[path]) for id, path in paths.items() if "voice" in heard.get(path, {})}
+
+
+def measure(body):
+    here = files(body)
+    found = reused(body, list(here.values()), sound=[EARS_RECIPE])
+    old = {id: levels for id, path in here.items() if (row := found.get(path, {}).get("sound")) and (levels := old_levels(row))}
+    _, paths, heard = measured({**body, "tracks": [t for t in body.get("tracks") or [] if not isinstance(t, dict) or t.get("id") not in old]})
+    return {"sounds": {**old, **sounds(paths, heard)}}
+
+
+def listen(body):
+    words = body.get("vocabulary") or {}
+    chosen = listener()
+    key = astra_key() if chosen == "astra" else None
+    # Astra hears best, so its notes are good for everyone. Whoever chose Astra gets only those.
+    here = files(body)
+    found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), listen_recipe(chosen)])), sound=[EARS_RECIPE])
+    old = {id: notes for id, path in here.items() if (row := found.get(path, {}).get("heard")) and (notes := old_notes(id, row))}
+    known = {id: levels for id in old if (row := found[here[id]].get("sound")) and (levels := old_levels(row))}
+    body = {**body, "tracks": [t for t in body.get("tracks") or [] if not isinstance(t, dict) or t.get("id") not in old]}
+    tracks, paths, heard = measured(body, alone=key is not None)
+    rows = []
+    for track in tracks:
+        path = paths.get(track["id"])
+        if path not in heard:
+            continue
+        sound = heard[path]
+        rows.append({**{k: v for k, v in track.items() if k != "path"}, **labels(path), "folder": Path(path).parent.name,
+                     "seconds": sound["seconds"]})
+        if "voice" in sound:
+            rows[-1].update({"voice": " ".join(str(min(9, int(v * 10))) for v in sound["voice"]),
+                             "instruments": {name: f"{round(i['typical'] * 100)}, peak {round(i['peak'] * 100)} at {i['at']}s"
+                                             for name, i in sound["instruments"].items() if i["peak"] >= 0.2},
+                             "feel": sound["feel"]})
+    answer_rows = []
+    if rows:
+        def some(group):
+            return {"type": "array", "items": {"type": "string", "enum": words[group]}}
+        try:
+            schema = listing("tracks", id=TEXT, traits={"type": "array", "items": TEXT}, about=TEXT,
+                             vocals={"type": "string", "enum": ["none", "some", "lead"]}, known={"type": "boolean"},
+                             **{group: some(group) for group in ("genres", "moods", "moments", "sounds")})
+        except KeyError:
+            raise Failure("bad_request", "The vocabulary is missing.")
+        asked = {row["id"] for row in rows}
+        if key:
+            def one(row):
+                try:
+                    return astra(key, paths[row["id"]], row, schema, words)
+                except (ValueError, KeyError, IndexError) as error:
+                    print(f"unheard: {type(error).__name__}", file=sys.stderr, flush=True)
+            with concurrent.futures.ThreadPoolExecutor(3) as pool:
+                answer_rows = [row for row in pool.map(one, rows) if row]
+            print(f"astra: {len(answer_rows)} tracks, US$ {sum(row['cost'] for row in answer_rows):.2f}", flush=True)
+        else:
+            prompt = LISTEN_PROMPT.replace("HEARING `voice`", READING + " `voice`")
+            answer_rows = [{**row, "by": "local", **stamped(listen_recipe(chosen))} for row in answer(prompt, schema, {"vocabulary": words, "tracks": rows}, LISTENERS[chosen])["tracks"]
+                           if row["id"] in asked]
+    done = {row["id"] for row in answer_rows}
+    return {"tracks": [*old.values(), *answer_rows], "unheard": [t["id"] for t in tracks if t["id"] not in done],
+            "sounds": {**known, **sounds(paths, heard)}}

@@ -7,7 +7,7 @@ A track means about 6 minutes.
 
 1. The app reads title, artist, length, BPM, key and four sound traits from three short excerpts.
 2. The local agent (47321), when it is running, adds energy, loudness, groove, style guesses and what the stores say.
-3. `scripts/listen.py` measures voice over time, instruments and mood across the whole track. About 2 s a track, free.
+3. `api/src/listen.py` measures voice over time, instruments and mood across the whole track. About 2 s a track, free.
 4. GPT-6.3 Astra hears the whole track with those measurements beside it and writes 3 to 6 short tags, a description,
    vocals (none, some, lead), genres, moods and moments. About 6 s a track, three at a time, US$ 0.07 to 0.08 (measured).
 5. Notes are kept in `DJHeard.json`. Search, set rows, Analyze and Moca all read them. Audio files are never changed.

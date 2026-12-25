@@ -6,6 +6,21 @@ Supported audio document types are configured in `App-Info.plist`: MP3, WAV, AAC
 
 Planning a DJ set with 1.6: [install and use guide](docs/mocawave-1.6.md) (Portuguese).
 
+## Folders
+
+| Folder | What it is |
+| --- | --- |
+| [`macos/`](macos) | The Mac app, its tests and the `mocawave` command line |
+| [`api/`](api/README.md) | What Mocawave can do for Moca and for other chats (MCP), and the cloud database |
+| [`web/`](web/README.md) | Empty for now |
+| [`windows/`](windows/README.md) | Empty for now |
+| [`scripts/`](scripts) | Install, turn Moca on, connect a chat |
+| [`docs/`](docs) | Guides and decisions |
+
+To use Mocawave from Claude Code, Codex, ChatGPT for Mac or Claude for Mac: **Settings › Chats** in the app, or `zsh scripts/setup-chats.zsh`.
+
+The rest of this page is about the Mac app. Its files are in `macos/`.
+
 ## Project Overview
 
 - Platform: macOS 12.0+
@@ -111,19 +126,19 @@ The coordinator prevents duplicate identical work and serializes expensive opera
 
 ## Development
 
-Open `Mocawave.xcodeproj` in Xcode and run the `Mocawave` scheme.
+Open `macos/Mocawave.xcodeproj` in Xcode and run the `Mocawave` scheme.
 
 The project is an Xcode project, not a Swift Package, so `swift build` will not work from the repository root. Command-line builds require a full Xcode developer directory selected, for example:
 
 ```sh
 sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-xcodebuild -project Mocawave.xcodeproj -scheme Mocawave build
+xcodebuild -project macos/Mocawave.xcodeproj -scheme Mocawave build
 ```
 
 Run unit tests with:
 
 ```sh
-xcodebuild -project Mocawave.xcodeproj -scheme Mocawave test
+xcodebuild -project macos/Mocawave.xcodeproj -scheme Mocawave test
 ```
 
 ## Notes for Future Work

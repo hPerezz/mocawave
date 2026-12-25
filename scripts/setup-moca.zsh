@@ -5,7 +5,7 @@
 #   zsh scripts/setup-moca.zsh --remove   # take it out again; sets, notes and the key stay
 #
 # Two pieces, because the sandboxed app cannot launch programs:
-#  1. wave.mocawave.moca, which tells macOS how to run scripts/set-agent.py. It never starts at login, only when asked.
+#  1. wave.mocawave.moca, which tells macOS how to run api/src/server.py. It never starts at login, only when asked.
 #  2. "Mocawave Moca.app" in ~/Applications, without window or Dock icon, which asks for it when the app opens
 #     mocawave-moca://start.
 # Both point at this folder: run this again if it moves.
@@ -33,7 +33,7 @@ cat > "$plist" <<EOF
 <dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
-  <array><string>$(xml "$python")</string><string>-B</string><string>$(xml "$repo/scripts/set-agent.py")</string></array>
+  <array><string>$(xml "$python")</string><string>-B</string><string>$(xml "$repo/api/src/server.py")</string></array>
   <key>WorkingDirectory</key><string>$(xml "$repo")</string>
   <key>EnvironmentVariables</key>
   <dict>

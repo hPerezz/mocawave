@@ -4,7 +4,7 @@ Build 64 is a local Debug player. This branch builds on the stem MIDI and analyz
 
 ## Reproduce
 
-On Apple silicon with Xcode installed, run `/bin/zsh scripts/build-local-dev.zsh`. It builds and checks an ad hoc signed app in the user's Library/Caches/MocawaveDev15 directory. It does not install the app. Use an isolated test host for the Swift suite.
+On Apple silicon with Xcode installed, run `/bin/zsh macos/build-local-dev.zsh`. It builds and checks an ad hoc signed app in the user's Library/Caches/MocawaveDev15 directory. It does not install the app. Use an isolated test host for the Swift suite.
 
 ```sh
 scratch=$(mktemp -d)

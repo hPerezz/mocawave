@@ -24,12 +24,12 @@ if [[ -f ~/Library/Pioneer/rekordbox/master.db && ! -x ~/Library/Application\ Su
 fi
 
 # Build and install only when something changed.
-code=$({ git ls-files -s Mocawave Config App-Info.plist Mocawave.xcodeproj scripts/build-local-dev.zsh; git diff HEAD -- Mocawave Config App-Info.plist Mocawave.xcodeproj; git ls-files -o --exclude-standard Mocawave | xargs -I{} shasum "{}"; } | shasum | cut -d' ' -f1)
+code=$({ git ls-files -s macos; git diff HEAD -- macos; git ls-files -o --exclude-standard macos | xargs -I{} shasum "{}"; } | shasum | cut -d' ' -f1)
 mark="$HOME/Library/Caches/MocawaveDev16/installed"
 if [[ ! -d $app || $(cat "$mark" 2>/dev/null) != $code ]]; then
     if pgrep -f "$app/Contents/MacOS" >/dev/null; then say "Quit $name first," "then run this again. There is a new version to install."; exit 1; fi
     say "Building…" "the first time takes a few minutes."
-    zsh scripts/build-local-dev.zsh >/dev/null
+    zsh macos/build-local-dev.zsh >/dev/null
     mkdir -p ~/Applications
     # The new copy is whole before the old one goes away. Sets and notes live outside the app.
     rm -rf "$app.new"; ditto "$built" "$app.new"; rm -rf "$app"; mv "$app.new" "$app"
@@ -41,5 +41,5 @@ if zsh scripts/setup-moca.zsh >/dev/null; then
 else
     open "$app"
     say "Mocawave is open." "Moca could not be set up to turn on by itself: keep this window open while you talk to Moca."
-    exec python3 -B scripts/set-agent.py
+    exec python3 -B api/src/server.py
 fi

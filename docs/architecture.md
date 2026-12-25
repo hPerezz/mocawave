@@ -1,13 +1,13 @@
 # Mocawave: what's in it, and what runs where
 
-State of `omaya/stem-midi` (PR #6) on 2026-12-14. `main` is 1.2.
+State of `omaya/stem-midi` (PR #6) on 2026-12-14. `main` is 1.2. The folders and the section on chats are from 2026-12-25.
 
 **The idea.** Mocawave is a wave analyzer: open a file, see it, hear it, read its numbers. That part works offline, with
 Apple frameworks only and no server. Everything else is **Labs**: experiments we use internally first.
 
 ## Features today
 
-| Feature | Module (`Mocawave/`) | Needs a service? | Proposed build |
+| Feature | Module (`macos/Mocawave/`) | Needs a service? | Proposed build |
 |---|---|---|---|
 | Play, seek, open by drop / Finder / ⌘O | `AudioPlayerViewModel`, `AudioOpenCoordinator`, `AudioDecoding` | no | App Store |
 | Waveform, RGB by level | `WaveformAnalyzer`, `WaveformAnalysisCoordinator`, `WaveformView` | no | App Store |
@@ -24,7 +24,7 @@ Apple frameworks only and no server. Everything else is **Labs**: experiments we
 | Stem splitter, mixer, export to a DAW | `Stem*`, `LocalEngine` | **stems service** | Labs |
 | MIDI from drums and bass, MIDI viewer | `StemMidi`, `Modules/MidiExtractor/` | **MIDI service** | Labs |
 | Track info (genre, energy, label, store links) | `TrackInfo*`, `BrandMarks` | **track info service** | Labs |
-| `mocawave` command line | `MocawaveCLI/` | stems, MIDI | Labs (not in the app) |
+| `mocawave` command line | `macos/MocawaveCLI/` | stems, MIDI | Labs (not in the app) |
 
 ## Front or backend
 
@@ -52,6 +52,24 @@ They're already outside the app and talk to it over HTTP (`AgentAPI`). **Moving 
 
 **Rule:** the app never requires a service. With every service off, the wave analyzer is complete.
 
+## Mocawave inside other chats
+
+**Decision: both a connector and the app, in layers.** What Mocawave can do is one catalogue of tools
+([`api/src/tools.py`](../api/src/tools.py)). Moca uses it inside the app, and other chats use it over MCP. No tool is written for
+one model or one chat.
+
+| | Local connector (built) | Remote connector (next) |
+|---|---|---|
+| Who can use it | Claude Code, Codex, ChatGPT for Mac, Claude for Mac | Also ChatGPT and Claude on the web and on phones |
+| Needs | The app installed and open | An account, and what is in the cloud |
+| Can do | Everything: sets, rekordbox playlists, analysis, stems, MIDI, export | What doesn't need files that are only on the Mac |
+
+The app is required today because the audio, the sets and rekordbox are on the Mac. As work moves to the cloud, a tool changes
+where it runs and keeps its name and arguments, so no chat has to be set up again.
+
+Limits that hold for every chat: rekordbox is only read, a set is never deleted, audio files are never changed, keys are never
+shown, and what costs money says the price and waits.
+
 ## Shipping only what's ready
 
 Today Labs features are hidden by **runtime** flags (`FeatureFlags`). That isn't enough for the App Store. We compiled this
@@ -61,7 +79,7 @@ hiding them in the binary as grounds for removal, so what isn't ready has to be 
 
 It's possible:
 
-1. Move Labs files to `Mocawave/Labs/` and take the Labs code out of `AudioPlayerViewModel` and `ContentView`, behind one
+1. Move Labs files to `macos/Mocawave/Labs/` and take the Labs code out of `AudioPlayerViewModel` and `ContentView`, behind one
    small interface that is empty in the App Store build.
 2. Two build configurations from the same source:
 

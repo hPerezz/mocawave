@@ -69,7 +69,7 @@ funcionar; o resto do app continua.
 
 ## 4. Montar o set
 
-- **Com a Moca:** clique em **Novo set** e descreva a noite: duração, estilos, a música da virada e a hora dela.
+- **Com a Moca:** clique no **+** ao lado de **Sets**, na lateral, e descreva a noite: duração, estilos, a música da virada e a hora dela.
 - **À mão:** com o set aberto, busque no campo **Buscar faixas para incluir**.
 - **Mudar a ordem:** arraste a faixa pela lista. A borda mostra se ela combina com as vizinhas naquele lugar: verde
   combina, laranja é talvez, vermelho não combina.
@@ -99,7 +99,7 @@ funcionar; o resto do app continua.
 Só na primeira vez, nas Preferências do rekordbox:
 
 1. **View › Layout:** ligue **rekordbox xml**.
-2. **Advanced › Database › rekordbox xml:** escolha o arquivo que o Mocawave mostra em **Ajustes › rekordbox**.
+2. **Advanced › Database › rekordbox xml:** escolha o arquivo que o Mocawave indica em **Primeira vez?**, na janela de exportar.
 
 Em cada set:
 
@@ -125,7 +125,7 @@ Nos players, cada letra quer dizer sempre a mesma coisa. Se a faixa não tem aqu
 | H | vermelho | OUT | Entra a próxima |
 
 **IN low -2dB** avisa que, com o volume igualado, o bumbo e o baixo dessa faixa são 2 dB mais fracos que os da anterior.
-KICK e o aviso de grave o app mede sozinho. Para marcar VOX e SOLO, clique em **Achar vozes e solos** na janela de
+KICK e o aviso de grave o app mede sozinho. Para marcar VOX e SOLO, clique em **Achar** na janela de
 exportar: o GPT-6.3 Astra ouve cada faixa (cerca de US$ 0,07 por faixa na sua chave; o áudio vai para a OpenAI). A voz
 costuma ficar a poucos segundos do ponto certo. O solo é menos exato, então confira de ouvido.
 
@@ -137,7 +137,26 @@ O tom também vai no arquivo.
 
 O ponto de saída vai com o nome **OUT 16 bars**, e o de entrada, **IN**. Um **?** no fim avisa que o "1" não é certo.
 
-## 6. Ajustes
+## 6. Usar o Mocawave no Claude ou no ChatGPT
+
+Tudo o que a Moca faz também dá para pedir no chat que você já usa, por exemplo:
+
+- "Faz um set de 2 horas com a playlist Verão do rekordbox"
+- "Separa os stems dessa faixa e gera o MIDI do baixo"
+- "Quais faixas minhas cabem depois desta?"
+
+Em **Ajustes › Chats**, clique em **Conectar** ao lado de **Claude** (vale para o Claude Code e o Claude para Mac) ou de
+**ChatGPT** (vale para o Codex e o ChatGPT para Mac; precisa do Codex instalado). Para outro chat que funcione no Mac, clique em
+**Copiar instruções** e cole como mensagem.
+
+Depois comece uma conversa nova, com o Mocawave aberto. Se o Claude para Mac estava aberto, feche e abra de novo.
+
+- O ChatGPT e o Claude **na web ou no celular** ainda não funcionam: eles não alcançam o seu Mac.
+- O rekordbox é só lido. O set chega nele pelo arquivo do passo 5.
+- O chat não apaga sets nem altera os seus arquivos de música. Mudanças num set podem ser desfeitas pelo próprio chat.
+- Se algo custa dinheiro, o chat recebe o preço e só continua com o seu sim.
+
+## 7. Ajustes
 
 **Geral** tem idioma (inglês ou português; feche e abra o app para trocar), tema claro ou
 escuro e a notação do tom: Camelot (8A) ou notas (Am).
@@ -146,6 +165,7 @@ escuro e a notação do tom: Camelot (8A) ou notas (Am).
 
 - **Em breve**, só anunciado no app: contas (Beatport, Spotify, SoundCloud e outras) e sugestões de fora da biblioteca.
 - A tela de análise, stems e MIDI ainda está em inglês.
+- Usar o Mocawave pelo ChatGPT ou pelo Claude na web e no celular.
 - Separar stems e gerar MIDI dependem de serviços que não vêm neste repositório.
 - A importação no rekordbox foi conferida pelo formato do arquivo, não com um set importado de verdade.
 
@@ -156,4 +176,5 @@ escuro e a notação do tom: Camelot (8A) ou notas (Am).
 | A Moca não responde | Em **Ajustes › Análise**, clique em **Ligar a Moca**. Se não ligar, rode `zsh scripts/setup-moca.zsh`. O motivo fica em `~/Library/Logs/Mocawave/moca.log` |
 | O copinho se mexe ou cai sem parar | Corrigimos um defeito assim no build 88. Feche o app, rode `git pull` e o script de novo. Se continuar, mande um vídeo e a versão do macOS |
 | "Quit Mocawave 1.6 first" | Feche o app e rode o script de novo. Há uma versão nova para instalar |
+| O chat diz que o Mocawave está fechado | Abra o app e peça de novo. Se mudou a pasta do projeto de lugar, conecte outra vez em **Ajustes › Chats** |
 | As faixas não ganham descrição | Veja **Ajustes › Status**: falta a chave ou o ffmpeg |

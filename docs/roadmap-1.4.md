@@ -39,6 +39,6 @@ A aba ativa e o cabeçalho compartilham a superfície de vidro cinza. O play fic
 
 O build de desenvolvimento usa Xcode Debug, o identificador da Alpha e a indicação 1.4 DEV. O fluxo atual atualiza a cópia já instalada em ~/Applications/Mocawave 1.4.app. A versão 1.3 usa outro identificador.
 
-Para acompanhar as edições na branch codex/mocawave-1.4, inicie `python3 scripts/watch-local-dev.py` na raiz do repositório. O monitor observa alterações locais após a inicialização, espera os arquivos estabilizarem e executa `/bin/zsh scripts/build-local-dev.zsh`. Só substitui o aplicativo após validar a assinatura do Debug. Consulte ~/Library/Caches/MocawaveDev14/build.log se a compilação falhar.
+Para acompanhar as edições na branch codex/mocawave-1.4, inicie `python3 macos/watch-local-dev.py` na raiz do repositório. O monitor observa alterações locais após a inicialização, espera os arquivos estabilizarem e executa `/bin/zsh scripts/build-local-dev.zsh`. Só substitui o aplicativo após validar a assinatura do Debug. Consulte ~/Library/Caches/MocawaveDev14/build.log se a compilação falhar.
 
 O app aguarda uma pausa na reprodução e uma janela livre de diálogos antes de reiniciar. O Debug tenta reabrir arquivos acessíveis e recuperar a aba ativa, a posição, o modo Stems e os controles de mix. Seleção visual, popovers e painéis temporários não são restaurados. Ctrl+C encerra o monitor. Ele também sai ao detectar a troca de branch. Não há inicialização automática ao ligar o Mac.
