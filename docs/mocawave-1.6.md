@@ -14,9 +14,12 @@ git clone -b codex/mocawave-1.6 https://github.com/hPerezz/mocawave.git
 cd mocawave && zsh scripts/mocawave-1.6.zsh
 ```
 
-O script compila (alguns minutos na primeira vez), instala em `~/Applications/Mocawave 1.6.app`, abre o app e liga a
-Moca, a IA do app. **Deixe essa janela do Terminal aberta** enquanto conversa com a Moca. Nas próximas vezes, rode o
-mesmo script. Ele só compila de novo quando o código mudou. Para atualizar: `git pull` e rode o script.
+O script compila (alguns minutos na primeira vez), instala em `~/Applications/Mocawave 1.6.app` e abre o app. Também
+prepara a Moca, a IA do app, para **ligar sozinha quando o app precisar**: pode fechar o Terminal, e no dia a dia basta
+abrir o Mocawave. Para atualizar: `git pull` e rode o script de novo. Ele só compila quando o código mudou.
+
+Para isso ele cria `~/Applications/Mocawave Moca.app`, sem janela, e um serviço que não abre com o Mac. Se mudar a pasta
+de lugar, rode `zsh scripts/setup-moca.zsh`. Para tirar os dois: `zsh scripts/setup-moca.zsh --remove`.
 
 O que é opcional, e o que cada coisa libera:
 
@@ -149,6 +152,6 @@ escuro e a notação do tom: Camelot (8A) ou notas (Am).
 
 | O que aparece | O que fazer |
 |---|---|
-| A Moca não responde | Rode `zsh scripts/mocawave-1.6.zsh` e deixe a janela aberta |
+| A Moca não responde | Em **Ajustes › Análise**, clique em **Ligar a Moca**. Se não ligar, rode `zsh scripts/setup-moca.zsh`. O motivo fica em `~/Library/Logs/Mocawave/moca.log` |
 | "Quit Mocawave 1.6 first" | Feche o app e rode o script de novo. Há uma versão nova para instalar |
 | As faixas não ganham descrição | Veja **Ajustes › Status**: falta a chave ou o ffmpeg |

@@ -35,6 +35,17 @@ nonisolated enum DJSetAgent {
 
     static let base = URL(string: "http://127.0.0.1:47324")!
 
+    /// Turns the helper on when it is off. The app sets this; without it nothing is started.
+    nonisolated(unsafe) static var wake: @Sendable () async -> Bool = { false }
+
+    /// The helper is only started when something needs it: the first call that finds nobody there starts it and goes again.
+    private static func awake<Answer>(_ call: () async throws -> Answer) async throws -> Answer {
+        do { return try await call() } catch let error as URLError where error.code == .cannotConnectToHost {
+            guard await wake() else { throw error }
+            return try await call()
+        }
+    }
+
     private static func request(_ path: String, _ body: [String: Any], timeout: TimeInterval) throws -> URLRequest {
         var call = URLRequest(url: base.appendingPathComponent(path))
         call.httpMethod = "POST"
@@ -49,7 +60,7 @@ nonisolated enum DJSetAgent {
     static func chat(_ message: String, conversation: [[String: String]], context: String, step: (Event) async throws -> Void) async throws {
         do {
             let call = try request("chat", ["message": message, "conversation": conversation, "context": context], timeout: 600)
-            let (bytes, response) = try await URLSession.shared.bytes(for: call)
+            let (bytes, response) = try await awake { try await URLSession.shared.bytes(for: call) }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 throw Problem(code: "failed", message: String(localized: "Moca could not answer. Try again."))
             }
@@ -75,21 +86,22 @@ nonisolated enum DJSetAgent {
         } catch let error as URLError where error.code == .timedOut {
             throw Problem(code: "timeout", message: String(localized: "Moca took too long. Try again."))
         } catch is URLError {
-            throw Problem(code: "offline", message: String(localized: "Moca is not running on this Mac. Run zsh scripts/mocawave-1.6.zsh in Terminal, keep it open and try again."))
+            throw Problem(code: "offline", message: String(localized: "Moca did not start on this Mac. Settings › Analysis says what to do."))
         }
     }
 
     /// A request with one answer, for work without a conversation.
     private static func ask<Answer: Decodable>(_ path: String, _ body: [String: Any]) async throws -> Answer {
         do {
-            let (data, response) = try await URLSession.shared.data(for: request(path, body, timeout: 600))
+            let call = try request(path, body, timeout: 600)
+            let (data, response) = try await awake { try await URLSession.shared.data(for: call) }
             if (response as? HTTPURLResponse)?.statusCode == 200 { return try JSONDecoder().decode(Answer.self, from: data) }
             let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             throw Problem(code: answer?["error"] as? String ?? "failed", message: local(answer?["message"]) ?? String(localized: "Moca could not answer. Try again."))
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch is URLError {
-            throw Problem(code: "offline", message: String(localized: "Moca is not running on this Mac. Run zsh scripts/mocawave-1.6.zsh in Terminal, keep it open and try again."))
+            throw Problem(code: "offline", message: String(localized: "Moca did not start on this Mac. Settings › Analysis says what to do."))
         }
     }
 
@@ -142,8 +154,14 @@ nonisolated enum DJSetAgent {
         var key, astra, claude, ears, ffmpeg: Bool
     }
 
-    /// nil when the helper is not running.
+    /// nil when the helper is not running and could not be started.
     static func state() async -> State? {
+        if let now = await look() { return now }
+        return await wake() ? await look() : nil
+    }
+
+    /// Only looks: nothing is started.
+    static func look() async -> State? {
         var call = URLRequest(url: base)
         call.timeoutInterval = 5
         call.setValue("1", forHTTPHeaderField: "X-Mocawave")

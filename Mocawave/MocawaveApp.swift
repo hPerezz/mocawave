@@ -18,6 +18,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             DevPreview.start()
             #endif
             MediaTransport.shared.start(store: TabStore.shared)
+            DJSetAgent.wake = { await DJMocaStarter.start() }
             showMainWindow()
         }
         NSApp.activate(ignoringOtherApps: true)

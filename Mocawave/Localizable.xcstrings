@@ -581,6 +581,16 @@
         }
       }
     },
+    "After that Moca turns on by itself whenever Mocawave needs it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois disso, a Moca liga sozinha sempre que o Mocawave precisar."
+          }
+        }
+      }
+    },
     "All tracks": {
       "localizations": {
         "pt-BR": {
@@ -2661,6 +2671,16 @@
         }
       }
     },
+    "Moca did not start on this Mac. Settings › Analysis says what to do.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não ligou neste Mac. Veja o que fazer em Ajustes › Análise."
+          }
+        }
+      }
+    },
     "Moca does not know this model.": {
       "localizations": {
         "pt-BR": {
@@ -2681,22 +2701,22 @@
         }
       }
     },
-    "Moca is not running on this Mac. Run zsh scripts/mocawave-1.6.zsh in Terminal, keep it open and try again.": {
+    "Moca is off, so these cannot be changed now.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A Moca não está rodando neste Mac. Rode zsh scripts/mocawave-1.6.zsh no Terminal, deixe aberto e tente de novo."
+            "value": "A Moca está desligada, então não dá para mudar isto agora."
           }
         }
       }
     },
-    "Moca is not running, so these cannot be changed now. In Terminal, in the Mocawave folder:": {
+    "Moca needs a one-time setup. In Terminal, in the Mocawave folder:": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A Moca não está rodando, então não dá para mudar isto agora. No Terminal, na pasta do Mocawave:"
+            "value": "A Moca precisa ser preparada uma única vez. No Terminal, na pasta do Mocawave:"
           }
         }
       }
@@ -4997,6 +5017,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tentar de novo"
+          }
+        }
+      }
+    },
+    "Turn On Moca": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligar a Moca"
+          }
+        }
+      }
+    },
+    "Turning Moca on…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligando a Moca…"
           }
         }
       }

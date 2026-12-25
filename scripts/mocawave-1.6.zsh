@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Everything for a day with Mocawave 1.6: builds it when the code changed, installs it in ~/Applications, opens it and
-# keeps Moca, its AI, running in this window. Close the window or press Control-C to stop Moca; the app stays open.
+# Everything for a day with Mocawave 1.6: builds it when the code changed, installs it in ~/Applications, sets up Moca,
+# its AI, to turn on by itself, and opens the app. The window can be closed afterwards.
 set -euo pipefail
 cd "${0:A:h:h}"
 name="Mocawave 1.6"; app="$HOME/Applications/$name.app"; built="$HOME/Library/Caches/MocawaveDev16/DerivedData/Build/Products/Debug/$name.app"
@@ -35,8 +35,11 @@ if [[ ! -d $app || $(cat "$mark" 2>/dev/null) != $code ]]; then
     rm -rf "$app.new"; ditto "$built" "$app.new"; rm -rf "$app"; mv "$app.new" "$app"
     echo $code > "$mark"
 fi
-open "$app"
-
-if curl -s -m 3 -H "X-Mocawave: 1" http://127.0.0.1:47324/ | grep -q '"ok"'; then say "Mocawave is open." "Moca was already running."; exit 0; fi
-say "Mocawave is open." "Keep this window open while you talk to Moca."
-exec python3 -B scripts/set-agent.py
+if zsh scripts/setup-moca.zsh >/dev/null; then
+    open "$app"
+    say "Mocawave is open." "Moca turns on by itself when you need it. You can close this window."
+else
+    open "$app"
+    say "Mocawave is open." "Moca could not be set up to turn on by itself: keep this window open while you talk to Moca."
+    exec python3 -B scripts/set-agent.py
+fi

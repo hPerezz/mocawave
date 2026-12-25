@@ -111,7 +111,8 @@ struct DJSettings: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
-    private static let start = "zsh scripts/mocawave-1.6.zsh"
+    private static let setup = "zsh scripts/setup-moca.zsh"
+    @State private var waking = false
 
     private func close() { page = nil }
 
@@ -376,10 +377,26 @@ struct DJSettings: View {
 
     private var offline: some View {
         VStack(alignment: .leading, spacing: 6) {
-            warning("Moca is not running, so these cannot be changed now. In Terminal, in the Mocawave folder:")
-            HStack(spacing: 6) {
-                Text(Self.start).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                flat("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.start, forType: .string) }
+            if DJMocaStarter.isInstalled {
+                warning("Moca is off, so these cannot be changed now.")
+                if waking {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Turning Moca on…") }.frame(height: 28)
+                } else {
+                    flat("Turn On Moca") {
+                        waking = true
+                        Task {
+                            if await DJMocaStarter.start(again: true) { state = await DJSetAgent.look() }
+                            waking = false
+                        }
+                    }
+                }
+            } else {
+                warning("Moca needs a one-time setup. In Terminal, in the Mocawave folder:")
+                HStack(spacing: 6) {
+                    Text(Self.setup).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    flat("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.setup, forType: .string) }
+                }
+                note("After that Moca turns on by itself whenever Mocawave needs it.")
             }
         }
     }
