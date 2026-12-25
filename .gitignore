@@ -1,3 +1,5 @@
+.env.local
+.env.*.local
 # Keys never leave the Mac.
 .env
 .DS_Store
