@@ -316,6 +316,7 @@ struct MocawaveRootView: View {
                         .accessibilityHidden(store.settings != nil)
                         .disabled(store.settings != nil)
                         .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
+                        .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .overlay {
@@ -338,6 +339,7 @@ struct MocawaveRootView: View {
                     .environment(\.measuredTracks, browserSession.signals.sounds)
                     .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
                     .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
+                        .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
             }
         }
         .task { await DJCloudCopy.shared.watch() }

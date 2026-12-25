@@ -144,21 +144,19 @@ struct DJRekordboxMissingRow: View {
         if query.isEmpty || [title, track.artist ?? "", track.bpm.map(String.init) ?? "", key ?? ""].contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
             HStack(spacing: 12) {
                 HStack(spacing: 9) {
-                    Image(systemName: reach == .closed ? "lock" : "externaldrive.badge.xmark").frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: title).lineLimit(1)
-                        reason.font(.caption).lineLimit(1)
-                    }
+                    Image(systemName: reach == .closed ? "lock" : "externaldrive.badge.xmark").frame(width: 20, height: 20)
+                    Text(verbatim: title).lineLimit(1).layoutPriority(1)
+                    reason.font(.system(size: 11)).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(verbatim: track.artist ?? "—").lineLimit(1).frame(width: 140, alignment: .leading)
-                if showWaveform { Color.clear.frame(width: 124, height: 25) }
+                if showWaveform { Color.clear.frame(width: 124, height: 20) }
                 Text(verbatim: track.seconds.map { String(format: "%d:%02d", Int($0) / 60, Int($0) % 60) } ?? "—").monospacedDigit().frame(width: 58, alignment: .trailing)
                 Text(verbatim: track.bpm.map(String.init) ?? "—").frame(width: 62, alignment: .trailing)
                 Text(verbatim: key ?? "—").lineLimit(1).frame(width: 72, alignment: .trailing)
             }
             .font(.system(size: 12)).foregroundStyle(.secondary).opacity(0.75)
-            .padding(.horizontal, 18).frame(height: 40)
+            .padding(.horizontal, 18).frame(height: DJBrowserTrackRow.height)
             .overlay(alignment: .bottom) { Divider().opacity(0.45) }
             .help(Text(verbatim: track.path))
             .accessibilityElement(children: .combine)

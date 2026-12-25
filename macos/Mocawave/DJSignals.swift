@@ -49,6 +49,10 @@ final class DJSignalQueue: ObservableObject {
         var folders: [DJSmartFolder] = []
         /// Tracks the artist does not want in sets. nil in files from before this existed.
         var avoid: [String]?
+        /// Stars and comments, by path. nil in files from before this existed.
+        var opinions: [String: DJOpinion]?
+        /// Whether one track going into another works: from, to. nil in files from before this existed.
+        var mixes: DJMixBook.Saved?
     }
 
     struct Sorting: Equatable {
@@ -58,7 +62,9 @@ final class DJSignalQueue: ObservableObject {
     }
 
     /// Files that are the same as another, and which one. What was heard in one was heard in all.
-    var copies: [URL: URL] = [:] { didSet { if copies != oldValue { heard = shared(heard); sounds = shared(sounds) } } }
+    var copies: [URL: URL] = [:] { didSet { if copies != oldValue { heard = shared(heard); sounds = shared(sounds); shareOpinions(); mixes = DJMixBook(book.mixes ?? [:], copies: copies) } } }
+    /// The mixes the DJ judged, ready to be asked.
+    private(set) lazy var mixes = DJMixBook(book.mixes ?? [:], copies: copies)
 
     private func shared<Value>(_ notes: [URL: Value]) -> [URL: Value] {
         var notes = notes
@@ -175,6 +181,56 @@ final class DJSignalQueue: ObservableObject {
         saveBook()
     }
 
+    // MARK: Stars and comments
+
+    var opinions: [String: DJOpinion] { book.opinions ?? [:] }
+
+    func opinion(_ url: URL) -> DJOpinion? { book.opinions?[url.path] }
+
+    /// A song is one song, however many files of it there are.
+    func opine(_ url: URL, _ change: (inout DJOpinion) -> Void) {
+        let url = url.standardizedFileURL, shown = copies[url] ?? url
+        let old = opinion(url) ?? opinion(shown) ?? DJOpinion()
+        var next = old
+        change(&next)
+        next = next.cleaned()
+        guard next != old else { return }
+        next.at = Date()
+        for file in Set([url, shown] + copies.filter { $0.value == shown }.map(\.key)) {
+            book.opinions = opinions.merging([file.path: next]) { $1 }.filter { !$0.value.isEmpty }
+        }
+        saveBook()
+    }
+
+    func opineMix(_ a: URL, _ b: URL, _ change: (inout DJMixOpinion) -> Void) {
+        let old = mixes[a, b] ?? DJMixOpinion()
+        var next = old
+        change(&next)
+        next = next.cleaned()
+        guard next != old else { return }
+        next.at = Date()
+        let from = copies[a] ?? a, to = copies[b] ?? b
+        var saved = book.mixes ?? [:]
+        // Said once for the song: what was kept for another file of it goes.
+        for x in [from] + copies.filter({ $0.value == from }).map(\.key) {
+            for y in [to] + copies.filter({ $0.value == to }).map(\.key) { saved[x.path]?[y.path] = nil }
+        }
+        if !next.isEmpty { saved[from.path, default: [:]][to.path] = next }
+        saved = saved.filter { !$0.value.isEmpty }
+        mixes = DJMixBook(saved, copies: copies)
+        book.mixes = saved
+        saveBook()
+    }
+
+    private func shareOpinions() {
+        var all = opinions
+        for (copy, shown) in copies where all[shown.path] == nil { all[shown.path] = all[copy.path] }
+        for (copy, shown) in copies where all[copy.path] == nil { all[copy.path] = all[shown.path] }
+        guard all != opinions else { return }
+        book.opinions = all
+        saveBook()
+    }
+
     // MARK: Not for sets
 
     func avoids(_ url: URL) -> Bool { book.avoid?.contains(url.path) == true }
@@ -197,7 +253,13 @@ final class DJSignalQueue: ObservableObject {
     /// The question every place in a set is asked, ready to be asked away from the screen.
     func rubs(_ tracks: [URL], _ metadata: [URL: DJTrackMetadata]) -> DJRub.Between {
         let sides = Dictionary(tracks.map { ($0, pair($0, metadata[$0])) }, uniquingKeysWith: { first, _ in first })
-        return { a, b in sides[a].flatMap { a in sides[b].map { DJPair.rubs(a, $0) } } ?? [] }
+        let mixes = mixes
+        return { a, b in mixes.rubs(a, b) { sides[a].flatMap { a in sides[b].map { DJPair.rubs(a, $0) } } ?? [] } }
+    }
+
+    /// The same for two tracks whose mix is known.
+    func rubs(_ a: URL, _ b: URL, _ metadata: [URL: DJTrackMetadata], mix: DJMix?) -> [DJRub] {
+        mixes.rubs(a, b) { DJPair.rubs(pair(a, metadata[a]), pair(b, metadata[b]), mix: mix, length: metadata[a]?.duration) }
     }
 
     /// What is known of when things play: voices and solos as they were heard, kick and low end as measured here.

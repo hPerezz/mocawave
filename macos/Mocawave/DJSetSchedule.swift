@@ -354,6 +354,10 @@ nonisolated struct DJDropFit: Equatable, Sendable {
 
     /// The same place once the ears had a say: what rubs lowers the light and is the reason shown.
     func rubbed(by rubs: [DJRub]) -> DJDropFit {
+        if let mine = rubs.first(where: { $0.said != nil }) {
+            let light: Light = mine.said == true ? .yes : .no
+            return .init(light: light, reason: "\(light.word) · \(mine.text)")
+        }
         guard let worst = rubs.first(where: \.hard) ?? rubs.first else { return self }
         let level: Light = worst.hard ? .no : .maybe
         guard light == .yes || light == .unknown || light == .maybe && worst.hard else { return self }
@@ -365,7 +369,9 @@ nonisolated struct DJDropFit: Equatable, Sendable {
 nonisolated struct DJRub: Equatable, Sendable {
     let hard: Bool
     let text: String
-    var cost: Double { hard ? 1 : 0.45 }
+    /// The DJ heard this mix and said whether it works.
+    var said: Bool? = nil
+    var cost: Double { said.map { $0 ? -1.2 : 2 } ?? (hard ? 1 : 0.45) }
 
     typealias Between = @Sendable (URL, URL) -> [DJRub]
 }

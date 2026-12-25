@@ -5638,6 +5638,256 @@
           }
         }
       }
+    },
+    "Rate %lld of 5": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar nota %lld de 5"
+          }
+        }
+      }
+    },
+    "Click again to clear the rating": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique de novo para limpar a nota"
+          }
+        }
+      }
+    },
+    "%lld of 5 stars": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de 5 estrelas"
+          }
+        }
+      }
+    },
+    "Write a comment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escrever um comentário"
+          }
+        }
+      }
+    },
+    "Comment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentário"
+          }
+        }
+      }
+    },
+    "When it works, who it goes with, what to watch out for…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando funciona, com o que combina, o que cuidar…"
+          }
+        }
+      }
+    },
+    "Used when a set is put together": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usado ao montar um set"
+          }
+        }
+      }
+    },
+    "Rating": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota"
+          }
+        }
+      }
+    },
+    "Clear Rating": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar nota"
+          }
+        }
+      }
+    },
+    "Write a Comment…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escrever comentário…"
+          }
+        }
+      }
+    },
+    "Edit Comment…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar comentário…"
+          }
+        }
+      }
+    },
+    "Favorites": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoritas"
+          }
+        }
+      }
+    },
+    "Rated %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota em %@"
+          }
+        }
+      }
+    },
+    "Works": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona"
+          }
+        }
+      }
+    },
+    "Doesn't Work": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não funciona"
+          }
+        }
+      }
+    },
+    "Click again to clear the answer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique de novo para limpar a resposta"
+          }
+        }
+      }
+    },
+    "Listen": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir"
+          }
+        }
+      }
+    },
+    "Plays from just before the mix, with Auto Mix on": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca um pouco antes da passagem, com o Auto Mix ligado"
+          }
+        }
+      }
+    },
+    "Why, and what to do in this mix…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por quê, e o que fazer nessa passagem…"
+          }
+        }
+      }
+    },
+    "Did this mix work?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa passagem funcionou?"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora não"
+          }
+        }
+      }
+    },
+    "you said this mix works": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "você disse que essa passagem funciona"
+          }
+        }
+      }
+    },
+    "you said this mix does not work": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "você disse que essa passagem não funciona"
+          }
+        }
+      }
+    },
+    "Click to say if this mix works": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para dizer se essa passagem funciona"
+          }
+        }
+      }
+    },
+    "Rated the mix %@ → %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passagem avaliada: %@ → %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -38,8 +38,8 @@ nonisolated struct DJSetPlace: Equatable, Sendable {
                 var changed = set
                 changed.insert(track, moment: moment.id, before: before)
                 let schedule = DJSetSchedule(changed, durations: durations, bars: bars)
-                let rubbing = (previous.map { rubs($0, track) } ?? []) + (next.map { rubs(track, $0) } ?? [])
-                let fit = DJDropFit(side(track), after: previous.map(side), before: next.map(side)).rubbed(by: rubbing)
+                let into = previous.map { rubs($0, track) } ?? [], out = next.map { rubs(track, $0) } ?? [], rubbing = into + out
+                let fit = DJDropFit.between(side(track), after: previous.map(side), into, before: next.map(side), out)
 
                 let mixes = [previous.map { DJSetTransition(metadata[$0], metadata[track]) },
                              next.map { DJSetTransition(metadata[track], metadata[$0]) }].compactMap { $0 }
@@ -97,5 +97,15 @@ nonisolated extension DJLiveSet {
         let rest = moment.tracks.filter { $0 != track }
         let next = rest.firstIndex(of: target).map { $0 + 1 }.flatMap { rest.indices.contains($0) ? rest[$0] : nil }
         insert(track, moment: moment.id, before: after ? next : target)
+    }
+}
+
+nonisolated extension DJDropFit {
+    /// Between two neighbours, each mix with what was said of it. The worse one decides.
+    static func between(_ track: Side, after previous: Side?, _ before: [DJRub], before next: Side?, _ after: [DJRub]) -> DJDropFit {
+        let sides = [previous.map { DJDropFit(track, after: $0, before: nil).rubbed(by: before) },
+                     next.map { DJDropFit(track, after: nil, before: $0).rubbed(by: after) }].compactMap { $0 }
+        let known = sides.filter { $0.light != .unknown }
+        return known.max { $0.light.rawValue < $1.light.rawValue } ?? sides.first ?? DJDropFit(track, after: nil, before: nil)
     }
 }

@@ -61,6 +61,7 @@ struct TrackInfoFooter: View {
             .fixedSize()
             .accessibilityElement(children: .combine)
             .help(file.map { $0.warning ?? "\($0.format) with its full range of sound" } ?? "Estimated audio quality from the file spectrum")
+            if let url { DJOpinionControl(url: url, size: 11) }
             Spacer(minLength: MocaSpace.m)
             if case .ready(let info) = state { releaseCredit(info) }
         }

@@ -86,6 +86,20 @@ import Foundation
         precondition(between[0].url == mid.url && between[0].readings[.energy]!.score > 0.999 && between[0].readings[.genre]?.score == 1)
         precondition(between[1].readings[.energy]?.fits == false && between[1].readings[.genre]?.fits == false)
 
+        // Stars decide between tracks that fit alike, and never rescue a bad mix.
+        var loved = track("loved", 140, "2B", 0.5, 4), dull = track("dull", 121, "9A", 0.5, 4), dear = track("dear", 121, "9A", 0.5, 4)
+        (loved.stars, dull.stars, dear.stars) = (5, 1, 5)
+        let tasted = DJMatch.rank([loved, dull, track("plain", 121, "9A", 0.5, 4), dear], for: place) { _ in 0 }.map(\.url.lastPathComponent)
+        precondition(tasted == ["dear", "plain", "dull", "loved"], "\(tasted)")
+
+        // A mix the DJ approved goes first even against the numbers, one they turned down goes last.
+        let judged = DJMixBook([place.previous!.url.path: [loved.url.path: .init(works: true), dear.url.path: .init(works: false)]])
+        let known = DJMatch.Place(current: place.current, previous: place.previous, next: place.next, mixes: judged)
+        let order = DJMatch.rank([dull, dear, track("plain", 121, "9A", 0.5, 4)], for: known) { _ in 0 }.map(\.url.lastPathComponent)
+        precondition(order.last == "dear", "\(order)")
+        let lifted = (DJMatch.rank([loved], for: known) { _ in 0 })[0].score, bare = (DJMatch.rank([loved], for: place) { _ in 0 })[0].score
+        precondition(lifted > bare)
+
         // Edits save at once, undo restores them, and moving never loses or repeats a track.
         let store = DJLiveSetStore(defaults: defaults)
         try store.save(set)

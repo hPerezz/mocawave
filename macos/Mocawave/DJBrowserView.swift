@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class DJBrowserSession: ObservableObject {
     enum Source: Hashable {
         case all
+        case favorites
         case opened
         case pending
         case folder(URL)
@@ -49,6 +50,9 @@ final class DJBrowserSession: ObservableObject {
     func offer(_ url: URL?) { offer = url == dismissedOffer ? nil : url }
     func dismissOffer() { dismissedOffer = offer; offer = nil; preview = nil }
 
+    /// The track whose comment is being written, from a menu.
+    @Published var commenting: URL?
+
     /// Moments folded in the set list, kept while the app is open.
     @Published var foldedMoments: Set<UUID> = []
     private var queueObservation: AnyCancellable?
@@ -74,6 +78,13 @@ final class DJBrowserSession: ObservableObject {
         let read = allTracks.filter { queue.results[$0] != nil }
         signals.request(read, shapes: false) { queue.results[$0]?.bpm }
         signals.hearLibrary(allTracks, metadata: queue.results)
+    }
+
+    /// Four and five stars, the best first.
+    var favorites: [URL] {
+        let stars = signals.opinions
+        return allTracks.filter { stars[$0.path]?.isFavorite == true }.enumerated()
+            .sorted { (stars[$1.element.path]!.stars!, $0.offset) < (stars[$0.element.path]!.stars!, $1.offset) }.map(\.element)
     }
 
     func tracks(tagged tag: String) -> [URL] { allTracks.filter { signals.tags($0, queue.results[$0]).all.contains(tag) } }
@@ -139,6 +150,8 @@ final class DJBrowserSession: ObservableObject {
                 if !(folders[selected] ?? []).contains(selection) { self.selection = nil }
             case .all:
                 if !allTracks.contains(selection) { self.selection = nil }
+            case .favorites:
+                if !favorites.contains(selection) { self.selection = nil }
             case .opened, .pending, .liveSet, .smart, .tag, .rekordbox: break
             }
         }
@@ -401,6 +414,7 @@ struct DJBrowserView: View {
         switch session.source {
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.name ?? "Set"
         case .all: return String(localized: "Library")
+        case .favorites: return String(localized: "Favorites")
         case .opened: return String(localized: "Open tracks")
         case .pending: return String(localized: "Metadata queue")
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
@@ -420,6 +434,7 @@ struct DJBrowserView: View {
         let urls: Set<URL>
         switch session.source {
         case .all: return session.allTracks
+        case .favorites: return session.favorites
         case .opened: urls = Set(openTracks)
         case .pending: return session.queue.pending
         case .folder(let url): return session.folders[url] ?? []
@@ -556,6 +571,11 @@ struct DJBrowserView: View {
         .onChange(of: session.queue.pending.count) { _ in session.tagLibrary() }
         .onChange(of: session.allTracks.count) { _ in session.tagLibrary(); session.rekordbox.check() }
         .onChange(of: session.rekordbox.reach) { _ in if case .rekordbox(let id) = session.source { session.readRekordbox(id) } }
+        .sheet(isPresented: Binding(get: { session.commenting != nil }, set: { if !$0 { session.commenting = nil } })) {
+            if let url = session.commenting {
+                DJCommentEditor(url: url, opinions: session.signals.opinions, opine: { [signals = session.signals] in signals.opine($0, $1) }) { session.commenting = nil }
+            }
+        }
         .confirmationDialog("Delete “\(setToDelete?.name ?? "")”?", isPresented: Binding(
             get: { setToDelete != nil }, set: { if !$0 { setToDelete = nil } }), presenting: setToDelete) { item in
             Button("Delete Set", role: .destructive) {
@@ -586,6 +606,8 @@ struct DJBrowserView: View {
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 10)
             sourceRow(String(localized: "All tracks"), icon: "music.note.list", count: session.allTracks.count, source: .all)
+            let favorites = session.favorites.count
+            if favorites > 0 || session.source == .favorites { sourceRow(String(localized: "Favorites"), icon: "star", count: favorites, source: .favorites) }
             if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
             sourceRow(String(localized: "Analysis queue"), icon: "list.bullet", count: session.queue.pending.count, source: .pending)
             if !session.queue.failed.isEmpty {
@@ -843,7 +865,7 @@ struct DJBrowserView: View {
             .font(.caption.weight(.semibold))
             .foregroundColor(.secondary)
             .padding(.horizontal, 18)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
             .background(Color.primary.opacity(0.035))
             Divider()
             if let id = rekordboxID {
@@ -1025,6 +1047,7 @@ struct DJBrowserView: View {
                 if session.signals.astra, session.signals.heard[url]?.by != "astra" {
                     Button("Listen with Astra") { session.signals.hear([url], again: true, metadata: session.queue.results) }
                 }
+                DJOpinionMenu(signals: session.signals, url: url) { session.commenting = url }
                 DJAvoidButton(signals: session.signals, url: url)
                 if !liveSets.sets.isEmpty {
                     Menu("Add to Set") {
@@ -1319,7 +1342,9 @@ private struct PlaylistRowDrop: DropDelegate {
     }
 }
 
-private struct DJBrowserTrackRow: View {
+struct DJBrowserTrackRow: View {
+    /// One line a track, so a set fits on the screen.
+    static let height: CGFloat = 26
     let url: URL
     let tags: [String]
     let tagHelp: String
@@ -1377,6 +1402,7 @@ private struct DJBrowserTrackCells: View {
     let selected: Bool
     let grip: (() -> NSItemProvider)?
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
+    @Environment(\.opinions) private var opinions
 
     private var durationText: String {
         guard let duration, duration.isFinite, duration >= 0, duration < Double(Int.max) else { return "—" }
@@ -1388,8 +1414,9 @@ private struct DJBrowserTrackCells: View {
     private var energy: String? { profile?.energy.map { "Energy \($0)" } }
     private var humanTags: [String] { (profile?.tags ?? []).map { $0.replacingOccurrences(of: "_", with: " ") } }
     private var fields: [String] {
-        let basic = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", key.map { notation.text($0) } ?? "", style.label ?? "", energy ?? ""]
-        return basic + tags + (profile?.tags ?? []) + humanTags
+        let basic: [String] = [title, artist ?? "", bpm.map(String.init) ?? "", key ?? "", key.map { notation.text($0) } ?? "", style.label ?? "", energy ?? ""]
+        let words: [String] = tags + (profile?.tags ?? []) + humanTags
+        return basic + words + [opinions[url.path]?.comment ?? ""]
     }
     private var profileHelp: String {
         let joinedTags = humanTags.isEmpty ? nil : humanTags.joined(separator: " · ")
@@ -1408,31 +1435,27 @@ private struct DJBrowserTrackCells: View {
                 if let grip {
                     Image(systemName: "line.3.horizontal")
                         .foregroundColor(.secondary)
-                        .frame(width: 16, height: 35)
+                        .frame(width: 16, height: 24)
                         .contentShape(Rectangle())
                         .help("Drag to reorder playlist")
                         .onDrag(grip)
                 }
                 HStack(spacing: 9) {
-                    DJAlbumCover(url: url, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 5) { Text(title).lineLimit(1); DJQualityMark(url: url) }
-                        if !tags.isEmpty {
-                            Text(tags.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(tagHelp)
-                        }
+                    DJAlbumCover(url: url, size: 20)
+                    Text(title).lineLimit(1).layoutPriority(1)
+                    DJOpinionMark(url: url).layoutPriority(2)
+                    DJQualityMark(url: url).layoutPriority(2)
+                    if !tags.isEmpty {
+                        Text(tags.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(tagHelp)
+                    } else if let label = style.label {
+                        Text(label).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help(styleHelp)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(artist ?? "—").lineLimit(1)
-                    if let label = tags.isEmpty ? style.label : nil {
-                        Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .help(styleHelp)
-                    }
-                }.frame(width: 140, alignment: .leading)
+                Text(artist ?? "—").lineLimit(1).frame(width: 140, alignment: .leading)
                 if showWaveform {
                     DJWaveformThumbnail(queue: waveformQueue, url: url)
-                        .frame(width: 124, height: 25)
+                        .frame(width: 124, height: 20)
                         .id(url)
                 }
                 Text(durationText).monospacedDigit().frame(width: 58, alignment: .trailing)
@@ -1441,7 +1464,7 @@ private struct DJBrowserTrackCells: View {
             }
             .font(.system(size: 12))
             .padding(.horizontal, 18)
-            .frame(height: 40)
+            .frame(height: DJBrowserTrackRow.height)
             .background(selected ? Color.accentColor.opacity(0.19) : .clear)
             .overlay(alignment: .bottom) { Divider().opacity(0.45) }
             .contentShape(Rectangle())
@@ -1534,6 +1557,7 @@ private struct DJBrowserPlayer: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    DJOpinionControl(url: url.standardizedFileURL)
                     HStack(spacing: 5) {
                         Text(vm.formattedCurrentTime)
                         Text("/ " + vm.formattedDuration).foregroundColor(.secondary)
@@ -1572,27 +1596,55 @@ struct DJWaveformThumbnail: View {
     let url: URL
     var progress: Double? = nil
     var playhead: Color = .primary.opacity(0.9)
+    @AppStorage(WaveLook.key) private var look = WaveLook.bands
+
+    private func bar(_ index: Int, _ level: CGFloat, _ size: CGSize) -> CGRect {
+        let step = size.width / CGFloat(DJWaveformReader.binCount), height = max(1, level * size.height)
+        return CGRect(x: CGFloat(index) * step, y: (size.height - height) / 2, width: step * 0.74, height: height)
+    }
+
+    /// The wave of the player, small: what has played is faded, as there.
+    private func bands(_ bars: DJWaveformBars, _ context: GraphicsContext, _ size: CGSize, _ played: CGFloat?) {
+        let (low, mid, high) = (bars.low ?? [], bars.mid ?? [], bars.high ?? []), played = played ?? 0
+        for (part, opacity) in [(CGRect(x: 0, y: 0, width: played, height: size.height), 0.42),
+                                (CGRect(x: played, y: 0, width: size.width - played, height: size.height), 1.0)] where part.width > 0 {
+            var side = context
+            side.clip(to: Path(part))
+            side.opacity = opacity
+            side.drawLayer { layer in
+                if look == .rgb {
+                    for (index, level) in bars.levels.enumerated() {
+                        let (r, g, b) = (Double(low[index]), Double(mid[index]), Double(high[index])), top = max(1, r, g, b)
+                        layer.fill(Path(bar(index, CGFloat(level), size)), with: .color(Color(.sRGB, red: r / top, green: g / top * 0.7, blue: b / top)))
+                    }
+                } else {
+                    for (levels, share, color) in [(low, CGFloat(1), MocaTheme.Band.low), (mid, 0.72, MocaTheme.Band.mid), (high, 0.38, MocaTheme.Band.high)] {
+                        var shape = Path()
+                        for (index, level) in levels.enumerated() { shape.addRect(bar(index, CGFloat(level) / 255 * share, size)) }
+                        layer.fill(shape, with: .color(color))
+                    }
+                }
+            }
+        }
+    }
+
+    private func plain(_ samples: [Float], _ context: GraphicsContext, _ size: CGSize, _ played: CGFloat?) {
+        context.fill(Path(CGRect(x: 0, y: size.height / 2, width: size.width, height: 1)), with: .color(Color.primary.opacity(0.12)))
+        for (index, sample) in samples.enumerated() {
+            let rect = bar(index, CGFloat(min(max(sample, 0), 1)), size)
+            context.fill(Path(roundedRect: rect, cornerRadius: rect.width / 2), with: .color(Color.primary.opacity(played.map { rect.midX <= $0 } == true ? 0.85 : 0.36)))
+        }
+    }
 
     var body: some View {
-        let samples = queue.results[url] ?? []
+        let bars = queue.results[url]
         let position = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
         Canvas { context, size in
-            let center = size.height / 2
-            let axis = CGRect(x: 0, y: center, width: size.width, height: 1)
-            context.fill(Path(axis), with: .color(Color.primary.opacity(0.12)))
-
-            let step = size.width / CGFloat(max(samples.count, 1))
-            let barWidth = max(0.6, step * 0.68)
             let playedWidth = position.map { CGFloat($0) * size.width }
-            for (index, sample) in samples.enumerated() {
-                let x = (CGFloat(index) + 0.5) * step
-                let amplitude = CGFloat(min(max(sample, 0), 1))
-                let barHeight = max(1, amplitude * (size.height - 2))
-                let rect = CGRect(x: x - barWidth / 2, y: center - barHeight / 2,
-                                  width: barWidth, height: barHeight)
-                let opacity: Double = (playedWidth.map { x <= $0 } ?? false) ? 0.85 : 0.36
-                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                             with: .color(Color.primary.opacity(opacity)))
+            if look != .plain, let bars, bars.hasBands {
+                bands(bars, context, size, playedWidth)
+            } else {
+                plain(bars?.levels ?? [], context, size, playedWidth)
             }
 
             if let playedWidth {

@@ -56,6 +56,75 @@ final class DJToolDeskTests: XCTestCase {
         XCTAssertEqual(session.sets.sets.first { DJToolDesk.id($0.id) == copy }?.name, "Desk two")
     }
 
+    func testStarsAndCommentsAreKeptOnceForEverySong() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), copy = URL(fileURLWithPath: "/tmp/desk/copy.wav")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let signals = DJSignalQueue(file: file.appendingPathComponent("DJSignals.json"))
+        signals.copies = [copy: songs[0]]
+        signals.opine(copy) { $0.stars = 9; $0.comment = "  Sunrise \n" }
+        XCTAssertEqual(signals.opinion(songs[0])?.stars, 5)
+        let again = DJSignalQueue(file: file.appendingPathComponent("DJSignals.json"))
+        XCTAssertEqual(again.opinion(copy)?.comment, "Sunrise")
+        again.opine(copy) { $0.stars = nil; $0.comment = "" }
+        XCTAssertNil(again.opinion(copy))
+        // A second file of a rated song turns up later.
+        signals.opine(songs[1]) { $0.stars = 2 }
+        signals.copies = [songs[2]: songs[1]]
+        XCTAssertEqual(signals.opinion(songs[2])?.stars, 2)
+    }
+
+    func testAChatRatesWithoutErasingWhatWasWritten() async {
+        let id = session.names.id(of: songs[3])
+        _ = await make()
+        session.signals.opine(songs[3]) { $0.comment = "Mine" }
+        let rated = await desk.answer("rate_tracks", ["tracks": [id], "stars": 4, "comment": "Works at sunset"])
+        XCTAssertFalse(rated.failed, rated.text)
+        XCTAssertEqual(session.signals.opinion(songs[3])?.comment, "Mine\nWorks at sunset")
+        XCTAssertEqual(session.signals.opinion(songs[3])?.stars, 4)
+        let wrong = await desk.answer("rate_tracks", ["tracks": [id], "stars": 6])
+        XCTAssertTrue(wrong.failed)
+        session.signals.opine(songs[3]) { $0 = DJOpinion() }
+    }
+
+    func testAJudgedMixDecidesEverywhereInThatOrder() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), copy = URL(fileURLWithPath: "/tmp/desk/copy.wav")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let signals = DJSignalQueue(file: file.appendingPathComponent("DJSignals.json")), (a, b) = (songs[0], songs[1])
+        signals.opineMix(copy, b) { $0.works = true; $0.comment = " Long blend " }
+        signals.copies = [copy: a]
+        XCTAssertEqual(signals.mixes[a, b]?.works, true)
+        XCTAssertNil(signals.mixes[b, a])
+        let slow = DJTrackMetadata(title: nil, artist: nil, duration: nil, bpm: 90, key: "1A"), fast = DJTrackMetadata(title: nil, artist: nil, duration: nil, bpm: 130, key: "7B")
+        func light(_ from: URL, _ to: URL) -> DJDropFit.Light {
+            DJDropFit((fast, nil), after: (slow, nil), before: nil).rubbed(by: signals.rubs(from, to, [:], mix: nil)).light
+        }
+        XCTAssertEqual(light(a, b), .yes)
+        XCTAssertEqual(light(b, a), .no)
+        signals.opineMix(a, b) { $0.works = false }
+        let again = DJSignalQueue(file: file.appendingPathComponent("DJSignals.json"))
+        XCTAssertEqual(again.mixes[a, b], signals.mixes[a, b])
+        XCTAssertEqual(again.mixes[a, b]?.comment, "Long blend")
+        XCTAssertEqual(again.mixes.all.count, 1)
+        // The good side of a place never hides the bad one.
+        let place = DJDropFit.between((fast, nil), after: (fast, nil), again.rubs(b, a, [:], mix: nil), before: (fast, nil), again.rubs(a, b, [:], mix: nil))
+        XCTAssertEqual(place.light, DJDropFit.Light.no)
+        again.opineMix(a, b) { $0 = DJMixOpinion() }
+        XCTAssertTrue(again.mixes.all.isEmpty)
+    }
+
+    func testAChatJudgesAMix() async {
+        _ = await make()
+        let ids = [songs[0], songs[1]].map(session.names.id(of:))
+        let done = await desk.answer("rate_mix", ["from": ids[0], "to": ids[1], "answer": "works", "comment": "Bass swap"])
+        XCTAssertFalse(done.failed, done.text)
+        XCTAssertEqual(session.signals.mixes[songs[0], songs[1]]?.works, true)
+        let found = await desk.answer("search_tracks", [:])
+        XCTAssertTrue(found.text.contains("\(ids[0]) → \(ids[1]) works, “Bass swap”"), found.text)
+        let wrong = await desk.answer("rate_mix", ["from": ids[0], "to": ids[0], "answer": "works"])
+        XCTAssertTrue(wrong.failed)
+        session.signals.opineMix(songs[0], songs[1]) { $0 = DJMixOpinion() }
+    }
+
     func testRefusesWhatItCannotDo() async {
         for (name, input) in [("get_set", ["set": "s00000000"]), ("get_set", [:]), ("delete_set", ["set": "s00000000"]), ("get_playlist", ["playlist": "r-1"]),
                               ("track_details", ["track": "tnothing"]), ("create_set", ["name": " "]), ("offer_choices", [:]),

@@ -22,6 +22,8 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         var style: String? = nil
         /// What it would fight over with a neighbour: low end, leads, feel.
         var pair: DJPair.Side? = nil
+        /// What the DJ gave it, 1 to 5.
+        var stars: Int? = nil
 
         /// 0 calm … 1 peak.
         var level: Double? { energy.map { Double($0) / 10 } ?? DJSetComposer.energy(metadata) }
@@ -32,11 +34,33 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         let current: Track?
         let previous: Track?
         let next: Track?
+        /// The mixes the DJ already judged.
+        var mixes = DJMixBook()
         /// What the new track should sound like: the one it replaces, or the two it goes between.
         var models: [Track] { current.map { [$0] } ?? [previous, next].compactMap { $0 } }
     }
 
     static let weights: [Signal: Double] = [.key: 3, .tempo: 3, .energy: 2.5, .drums: 2, .sound: 1, .genre: 1, .timing: 1, .mix: 2.5]
+
+    /// Taste tips the scale between tracks that fit about as well. It never makes a bad mix look good.
+    static func taste(_ stars: Int?) -> Double {
+        switch stars {
+        case 5: return 1.08
+        case 4: return 1.04
+        case 2: return 0.9
+        case 1: return 0.75
+        default: return 1
+        }
+    }
+
+    private static func sides(_ track: Track, _ place: Place) -> [(Track, Track)] {
+        [place.previous.map { ($0, track) }, place.next.map { (track, $0) }].compactMap { $0 }
+    }
+
+    /// A mix the DJ approved goes up the list, one they turned down goes to the end.
+    private static func heard(_ track: Track, _ place: Place) -> Double {
+        sides(track, place).reduce(1) { $0 * (place.mixes[$1.0.url, $1.1.url]?.works.map { $0 ? 1.2 : 0.4 } ?? 1) }
+    }
 
     let url: URL
     let score: Double
@@ -52,7 +76,8 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
             let total = readings.reduce(0) { $0 + weights[$1.key, default: 0] * $1.value.score }
             // What could not be measured lowers confidence a little instead of counting as a mismatch.
             let coverage = known / weights.values.reduce(0, +)
-            return DJMatch(url: candidate.url, score: known > 0 ? total / known * (0.8 + 0.2 * coverage) : 0, readings: readings)
+            let score = known > 0 ? min(1, total / known * (0.8 + 0.2 * coverage) * taste(candidate.stars) * heard(candidate, place)) : 0
+            return DJMatch(url: candidate.url, score: score, readings: readings)
         }
         .sorted { ($1.score, $0.url.path) < ($0.score, $1.url.path) }
     }
@@ -135,11 +160,16 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
     }
 
     private static func mix(_ track: Track, _ place: Place) -> Reading? {
-        guard let mine = track.pair else { return nil }
-        let before = place.previous?.pair, after = place.next?.pair
-        guard before != nil || after != nil else { return nil }
-        let rubs = (before.map { DJPair.rubs($0, mine) } ?? []) + (after.map { DJPair.rubs(mine, $0) } ?? [])
-        return Reading(score: max(0, 1 - rubs.reduce(0) { $0 + $1.cost }), text: rubs.map(\.text).joined(separator: ", "))
+        var known = false
+        let rubs = sides(track, place).flatMap { a, b in
+            place.mixes.rubs(a.url, b.url) {
+                guard let x = a.pair, let y = b.pair else { return [] }
+                known = true
+                return DJPair.rubs(x, y)
+            }
+        }
+        guard known || !rubs.isEmpty else { return nil }
+        return Reading(score: min(1, max(0, 1 - rubs.reduce(0) { $0 + $1.cost })), text: rubs.map(\.text).joined(separator: ", "))
     }
 
     /// Between two styles, following either one is fine.

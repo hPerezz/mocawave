@@ -179,7 +179,7 @@ struct DJSetPreview: View {
                               width: max(1, x(slot.end) - x(slot.start)), height: Self.deck)
             let picked = slot.url == selection
             context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color.opacity(picked ? 0.34 : 0.16)))
-            let bars = waveforms.results[slot.url] ?? []
+            let bars = waveforms.results[slot.url]?.levels ?? []
             // One bar every two points stays legible however many tracks the night has.
             let count = min(bars.count, max(1, Int(rect.width / 2)))
             if !bars.isEmpty {

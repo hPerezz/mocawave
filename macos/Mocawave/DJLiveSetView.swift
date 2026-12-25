@@ -35,6 +35,8 @@ struct DJLiveSetView: View {
     @State private var composing = false
     @State private var benchOpen = true
     @State private var showExport = false
+    /// The mix being asked about, while it is fresh in the ear.
+    @State private var asked: DJAutoMixer.Change?
     @State private var fileDrop = false
     @State private var picking: Picking?
     /// A list of tracks open for one row: to take its place, or to go beside it.
@@ -432,8 +434,14 @@ struct DJLiveSetView: View {
             summary = (summary.text + " · " + (clashes == 1 ? String(localized: "1 mix clashes") : String(localized: "\(clashes) mixes clash")), "exclamationmark.circle.fill", .orange)
         }
         return HStack(spacing: 8) {
-            Image(systemName: summary.icon).foregroundStyle(summary.color)
-            Text(summary.text).lineLimit(1).truncationMode(.middle)
+            if let asked, set.order.contains(asked.from), set.order.contains(asked.to) {
+                DJMixAsk(from: title(asked.from), to: title(asked.to), said: signals.mixes[asked.from, asked.to],
+                         opine: { signals.opineMix(asked.from, asked.to, $0) }, close: { self.asked = nil })
+                    .id(asked.to)
+            } else {
+                Image(systemName: summary.icon).foregroundStyle(summary.color)
+                Text(summary.text).lineLimit(1).truncationMode(.middle)
+            }
             Spacer(minLength: 8)
             ForEach(fixes.prefix(2)) { fix in
                 Button { edit { $0 = fix.result } } label: { Text(label(fix)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 210) }
@@ -447,8 +455,14 @@ struct DJLiveSetView: View {
                 .help("Length, start time, files and undo").accessibilityLabel("Set options")
         }
         .font(.system(size: 12)).controlSize(.small)
-        .padding(.horizontal, 18).frame(height: 32)
+        .padding(.horizontal, 18).frame(height: 28)
         .background(Color.primary.opacity(0.025))
+        .task(id: mixer.change) {
+            guard let change = mixer.change, signals.mixes[change.from, change.to] == nil else { return asked = nil }
+            asked = change
+            try? await Task.sleep(nanoseconds: 90_000_000_000)
+            if !Task.isCancelled { asked = nil }
+        }
     }
 
     private func ending(_ schedule: DJSetSchedule) -> String {
@@ -522,8 +536,7 @@ struct DJLiveSetView: View {
             }
             bench(set, wide: wide)
             if session.query.trimmingCharacters(in: .whitespaces).isEmpty { suggested }
-            // The last rows can scroll clear of Moca.
-            Color.clear.frame(height: 88)
+            Color.clear.frame(height: 24)
         }
     }
 
@@ -656,7 +669,15 @@ struct DJLiveSetView: View {
             anchor: set.anchor == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url,
             selected: session.selection == url, waveforms: session.waveformQueue, wide: wide,
             place: slot == nil ? { place(url, in: set) } : nil, best: slot == nil ? places[url] : nil,
-            replace: slot == nil ? nil : { pick(url, .replace) })
+            replace: slot == nil ? nil : { pick(url, .replace) },
+            said: previous.flatMap { signals.mixes[$0, url] },
+            card: slot == nil ? nil : previous.map { before in
+                let fit = DJDropFit(side(url), after: side(before), before: nil).rubbed(by: DJPair.rubs(signals.pair(before, session.queue.results[before]), signals.pair(url, info), mix: slot?.mix, length: session.queue.results[before]?.duration))
+                let out = slot?.mix?.out ?? session.queue.results[before]?.duration.map { max(0, $0 - (slot?.overlap ?? 0)) }
+                return DJMixCard(from: title(before), to: name.title, reading: fit.light == .unknown ? nil : fit.line, said: signals.mixes[before, url],
+                                 opine: { signals.opineMix(before, url, $0) },
+                                 listen: out.map { out in { mixer.isOn = true; session.selection = before; play(before, max(0, out - 12)) } })
+            })
             .overlay(alignment: .top) {
                 if insertion == .track(url, after: false), let fit = landing(in: set) { DJLandingFrame(fit: fit, title: dragged.map(title) ?? "").offset(y: -DJSetTrackRow.height / 2) }
             }
@@ -715,6 +736,7 @@ struct DJLiveSetView: View {
             Button("The “1” Is Here (\(DJSetClock.length(position)))") { store.selected.viewModel.markOne() }
         }
         DJTagMenu(signals: signals, url: url, metadata: session.queue.results[url])
+        DJOpinionMenu(signals: signals, url: url) { session.commenting = url }
         Divider()
         Menu(inSet ? "Move to" : "Add to") {
             ForEach(set.moments ?? []) { moment in
@@ -775,13 +797,11 @@ struct DJLiveSetView: View {
         guard let dragged, let insertion, insertion != .bench,
               let order = moved(dragged, to: insertion, in: set)?.order, let index = order.firstIndex(of: dragged) else { return nil }
         let before = index > 0 ? order[index - 1] : nil, after = index + 1 < order.count ? order[index + 1] : nil
-        return DJDropFit(side(dragged), after: before.map(side), before: after.map(side))
-            .rubbed(by: (before.map { rubs($0, dragged, nil) } ?? []) + (after.map { rubs(dragged, $0, nil) } ?? []))
+        return DJDropFit.between(side(dragged), after: before.map(side), before.map { rubs($0, dragged, nil) } ?? [], before: after.map(side), after.map { rubs(dragged, $0, nil) } ?? [])
     }
 
     private func rubs(_ a: URL, _ b: URL, _ mix: DJMix?) -> [DJRub] {
-        let results = session.queue.results
-        return DJPair.rubs(signals.pair(a, results[a]), signals.pair(b, results[b]), mix: mix, length: results[a]?.duration)
+        signals.rubs(a, b, session.queue.results, mix: mix)
     }
 
     private func side(_ url: URL) -> DJDropFit.Side {
@@ -846,14 +866,14 @@ private struct DJLandingFrame: View {
                     if let add {
                         Button(action: add) {
                             Text(fit.light == .no ? "Add Anyway" : "Add Here").font(.system(size: 11.5, weight: .semibold)).fixedSize()
-                                .padding(.horizontal, 10).frame(height: 24)
+                                .padding(.horizontal, 10).frame(height: 20)
                                 .background(Color.primary.opacity(0.1), in: Capsule()).contentShape(Capsule())
                         }
                         .buttonStyle(.plain).padding(.leading, 6)
                     }
                     if let cancel {
                         Button(action: cancel) {
-                            Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 24).contentShape(Rectangle())
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 20).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).foregroundStyle(.secondary).help("Hide Place").accessibilityLabel("Hide Place")
                     }
@@ -962,7 +982,7 @@ private struct DJSetMomentHeader: View {
             .accessibilityLabel("Moment options")
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 18).frame(height: 36)
+        .padding(.horizontal, 18).frame(height: 30)
         .background(highlighted ? Color.accentColor.opacity(0.18) : color.opacity(0.10))
         .contentShape(Rectangle())
         .onTapGesture(perform: fold)
@@ -972,7 +992,7 @@ private struct DJSetMomentHeader: View {
 }
 
 private struct DJSetTrackRow: View {
-    static let height: CGFloat = 40
+    static let height: CGFloat = 26
     let url: URL
     let title: String
     let artist: String?
@@ -1003,19 +1023,23 @@ private struct DJSetTrackRow: View {
     /// For a benched track, the best place found for it.
     let best: DJSetPlace?
     let replace: (() -> Void)?
+    /// What the DJ said of the mix with the track before, and where to say it.
+    let said: DJMixOpinion?
+    let card: DJMixCard?
     @State private var hovering = false
+    @State private var judging = false
 
     private var transitionHelp: String {
         guard let transition, let fit, let mix else { return "" }
         let advice: String
-        switch fit.light {
+        if said?.works != nil { advice = fit.reason } else { switch fit.light {
         case .yes: advice = String(localized: "Mixes easily with the track before")
         case .maybe: advice = String(localized: "Workable after the track before, check it by ear")
         case .no: advice = String(localized: "Hard to blend with the track before: plan a break, an effect or a cut")
         case .unknown: advice = String(localized: "Tempo and key not read yet")
-        }
+        } }
         let short = mix < DJSetSchedule.shortestMix ? " · Short mix, rehearse it" : ""
-        let why = fit.light == .maybe || fit.light == .no ? "\n" + fit.reason : ""
+        let why = said?.works == nil && fit.light == .maybe || said?.works == nil && fit.light == .no ? "\n" + fit.reason : ""
         var place = ""
         if let spot {
             place = "\n" + String(localized: "Comes in at \(DJSetClock.length(spot.into)), when the track before is at \(DJSetClock.length(spot.out))")
@@ -1036,7 +1060,7 @@ private struct DJSetTrackRow: View {
                 Text(none ? "No Fit" : "Add").foregroundStyle(none ? Color.secondary : .primary)
             }
             .font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
-            .padding(.horizontal, 9).frame(height: 24)
+            .padding(.horizontal, 9).frame(height: 20)
             .background(Color.primary.opacity(hovering ? 0.13 : 0.07), in: Capsule()).contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1053,22 +1077,21 @@ private struct DJSetTrackRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 28)
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 18)
             Text(starts ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-            DJAlbumCover(url: url, size: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
+            DJAlbumCover(url: url, size: 20)
+            HStack(spacing: 5) {
                     if anchor { Image(systemName: "flag.fill").foregroundStyle(.orange).font(.system(size: 10)) }
                     if playing { Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.accentColor).font(.system(size: 10)) }
-                    Text(title).lineLimit(1)
-                }
-                Text(wide ? artist ?? "—" : [artist, style].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(title).lineLimit(1).layoutPriority(1)
+                    DJOpinionMark(url: url).layoutPriority(2)
+                    Text(wide ? artist ?? "" : [artist, style].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let replace, selected || hovering {
                 Button(action: replace) {
                     Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 12, weight: .medium))
-                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                        .frame(width: 24, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .help("Replace with a track that fits here")
@@ -1084,35 +1107,37 @@ private struct DJSetTrackRow: View {
                 .frame(width: 142, alignment: .leading)
                 .help([newStyle ? String(localized: "The style changes here") : nil, styleDetail].compactMap { $0 }.joined(separator: "\n"))
             }
-            if let place { addButton(place).frame(width: 76, alignment: .leading) } else { HStack(spacing: 6) {
+            if let place { addButton(place).frame(width: 76, alignment: .leading) } else { Button { judging = card != nil } label: { HStack(spacing: 6) {
                 if mix != nil, transition != nil {
-                    Image(systemName: fit?.icon ?? "circle.dotted").font(.system(size: 9)).foregroundStyle(fit?.color ?? .secondary).frame(width: 12)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(LocalizedStringKey(fit.map { $0.light == .unknown ? "—" : $0.light.word } ?? "—")).foregroundStyle(.secondary)
-                        if let spot {
-                            HStack(spacing: 3) {
-                                Text("\(spot.bars) bars").monospacedDigit().foregroundStyle(.secondary)
-                                if !spot.sure { Text("1?").fontWeight(.semibold).foregroundStyle(.orange) }
-                            }
-                            .font(.system(size: 10)).lineLimit(1).fixedSize()
+                    Image(systemName: said?.works.map { $0 ? "hand.thumbsup.fill" : "hand.thumbsdown.fill" } ?? fit?.icon ?? "circle.dotted")
+                        .font(.system(size: said?.works == nil ? 9 : 11)).foregroundStyle(fit?.color ?? .secondary).frame(width: 12)
+                    // The sign and its colour say whether they mix; the words are in the tooltip.
+                    if let spot {
+                        HStack(spacing: 3) {
+                            Text("\(spot.bars) bars").monospacedDigit().foregroundStyle(.secondary)
+                            if !spot.sure { Text("1?").fontWeight(.semibold).foregroundStyle(.orange) }
                         }
+                        .font(.system(size: 11)).lineLimit(1).fixedSize()
+                    } else {
+                        Text(LocalizedStringKey(fit.map { $0.light == .unknown ? "—" : $0.light.word } ?? "—")).foregroundStyle(.secondary)
                     }
                 }
             }
-            .frame(width: 76, alignment: .leading)
-            .help(transitionHelp)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(transitionHelp) }
+            .frame(width: 76, height: 20, alignment: .leading).contentShape(Rectangle()) }
+            .buttonStyle(.plain).disabled(card == nil)
+            .help([said?.comment.map { "“\($0)”" }, transitionHelp, card == nil ? nil : String(localized: "Click to say if this mix works")].compactMap { $0 }.joined(separator: "\n"))
+            .accessibilityLabel(transitionHelp)
+            .popover(isPresented: $judging, arrowEdge: .bottom) { card } }
             // Beside how it mixes: the other thing to know before playing it. The place is kept, so columns stay in line.
             Color.clear.frame(width: 14, height: 16).overlay(DJQualityMark(url: url))
             if wide { Group {
                 if playing { DJSetRowWaveform(vm: vm, waveforms: waveforms, url: url) } else { DJWaveformThumbnail(queue: waveforms, url: url) }
             }
-            .frame(width: 110, height: 24).id(url) }
+            .frame(width: 110, height: 20).id(url) }
             Group {
                 if let energy {
                     HStack(spacing: 4) {
-                        EnergyCup(tenths: energy.tenths, height: 18)
+                        EnergyCup(tenths: energy.tenths, height: 16)
                         Text("E\(energy.tenths)").monospacedDigit().foregroundStyle(.secondary)
                     }
                     .opacity(energy.measured ? 1 : 0.55)

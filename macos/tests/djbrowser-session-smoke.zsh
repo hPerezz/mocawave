@@ -32,6 +32,8 @@ trap 'rm -rf -- "$scratch"' EXIT
     var copies: [URL: URL] = [:]
     func request(_ tracks: [URL], shapes: Bool, bpm: (URL) -> Int?) { asked += tracks }
     func tags(_ url: URL, _ metadata: DJTrackMetadata?) -> Tags { Tags() }
+    struct Opinion { var stars: Int?; var isFavorite: Bool { (stars ?? 0) >= 4 } }
+    var opinions: [String: Opinion] = [:]
     func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {}
 }
 @MainActor final class DJTrackNames {}

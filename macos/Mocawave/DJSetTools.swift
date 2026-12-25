@@ -104,6 +104,29 @@ final class DJSetTools {
             }
             let what = [add.isEmpty ? nil : "+ " + add.joined(separator: ", "), remove.isEmpty ? nil : "− " + remove.joined(separator: ", ")].compactMap { $0 }
             return Outcome(text: "Done.", note: "Tagged \(names(urls)): \(what.joined(separator: " "))", icon: "tag")
+        case "rate_tracks":
+            let urls = try tracks(input["tracks"]), stars = number(input["stars"])
+            let comment = (input["comment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard stars != nil || !comment.isEmpty else { throw Refusal(text: "Give stars, a comment or both.") }
+            if let stars, !(0...DJOpinion.top).contains(stars) { throw Refusal(text: "Stars go from 1 to 5, or 0 to clear them.") }
+            for url in urls {
+                session.signals.opine(url) {
+                    if let stars { $0.stars = stars }
+                    // Added under what is there: a chat never erases what the artist wrote.
+                    if !comment.isEmpty, $0.comment?.contains(comment) != true { $0.comment = [$0.comment, comment].compactMap { $0 }.joined(separator: "\n") }
+                }
+            }
+            return Outcome(text: "Done.", note: String(localized: "Rated \(names(urls))"), icon: "star")
+        case "rate_mix":
+            guard let a = try tracks([input["from"] as? String ?? ""]).first, let b = try tracks([input["to"] as? String ?? ""]).first, a != b else { throw Refusal(text: "Say which track goes into which.") }
+            let answer = input["answer"] as? String, comment = (input["comment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard answer != nil || !comment.isEmpty else { throw Refusal(text: "Give an answer, a comment or both.") }
+            if let answer, !["works", "does_not_work", "clear"].contains(answer) { throw Refusal(text: "The answer is works, does_not_work or clear.") }
+            session.signals.opineMix(a, b) {
+                if let answer { $0.works = answer == "clear" ? nil : answer == "works" }
+                if !comment.isEmpty, $0.comment?.contains(comment) != true { $0.comment = [$0.comment, comment].compactMap { $0 }.joined(separator: "\n") }
+            }
+            return Outcome(text: "Done.", note: String(localized: "Rated the mix \(title(a)) → \(title(b))"), icon: answer == "does_not_work" ? "hand.thumbsdown" : "hand.thumbsup")
         case "avoid_tracks":
             let urls = try tracks(input["tracks"]), on = input["avoid"] as? Bool ?? true
             session.signals.avoid(urls, on)
@@ -182,6 +205,10 @@ final class DJSetTools {
             parts.append(known.voice.isEmpty ? "no voice" : "voice " + times(known.voice))
             if !known.solo.isEmpty { parts.append("solo " + times(known.solo)) }
         }
+        if let opinion = signals.opinion(url) {
+            if let stars = opinion.stars { parts.append("the artist gave it \(stars) of 5 stars") }
+            if let comment = opinion.comment { parts.append("the artist's comment: “\(comment.replacingOccurrences(of: "\n", with: " "))”") }
+        }
         if signals.avoids(url) { parts.append("the artist does not want this in sets") }
         let levels = DJSound.levels(signals.sounds[url], low: signals.loudness[url]?.low)
         if !levels.isEmpty { parts.append(levels.map { "\($0.name.lowercased()) \($0.value)/5" }.joined(separator: ", ")) }
@@ -197,7 +224,9 @@ final class DJSetTools {
         let rough = zip(schedule.slots, schedule.slots.dropFirst()).compactMap { a, b -> String? in
             let mix = DJSetTransition(session.queue.results[a.url], session.queue.results[b.url])
             let results = session.queue.results, signals = session.signals
-            let rubs = DJPair.rubs(signals.pair(a.url, results[a.url]), signals.pair(b.url, results[b.url]), mix: b.mix, length: results[a.url]?.duration)
+            let rubs = signals.rubs(a.url, b.url, results, mix: b.mix)
+            // Heard and approved: numbers have nothing to add.
+            if signals.mixes[a.url, b.url]?.works == true { return nil }
             let steep = mix.fit == .jump || mix.keySteps.map { $0 > 2 } == true || mix.fit == .stretch
             guard steep || !rubs.isEmpty else { return nil }
             let why = (steep ? [mix.text] : []) + rubs.map(\.text)
@@ -205,6 +234,10 @@ final class DJSetTools {
         }
         if !rough.isEmpty { text += " Rough mixes: " + rough.prefix(16).joined(separator: "; ") + "." }
         return text
+    }
+
+    private func verdict(_ opinion: DJMixOpinion) -> String {
+        [opinion.works.map { $0 ? "works" : "does not work" }, opinion.comment.map { "“\($0.replacingOccurrences(of: "\n", with: " "))”" }].compactMap { $0 }.joined(separator: ", ")
     }
 
     func overview(_ set: DJLiveSet) -> String {
@@ -217,7 +250,11 @@ final class DJSetTools {
             let slots = schedule.slots.filter { $0.moment == index }
             let seconds = slots.isEmpty ? 0 : slots.last!.end - slots.first!.start
             lines.append("m\(index + 1) \(moment.name): planned \(moment.minutes) min, has \(Int((seconds / 60).rounded())), energy \(moment.energy) of 5")
-            for slot in slots { lines.append("  \(DJSetClock.length(slot.start)) | \(line(slot.url))\(slot.mixText.map { " | mix " + $0 } ?? "")") }
+            for slot in slots {
+                let position = schedule.slots.firstIndex { $0.url == slot.url } ?? 0
+                let said = position > 0 ? session.signals.mixes[schedule.slots[position - 1].url, slot.url].map { " | the artist on the mix into it: " + verdict($0) } : nil
+                lines.append("  \(DJSetClock.length(slot.start)) | \(line(slot.url))\(slot.mixText.map { " | mix " + $0 } ?? "")\(said ?? "")")
+            }
         }
         if let bench = set.bench, !bench.isEmpty { lines.append("Bench:"); lines += bench.prefix(60).map { "  " + line($0) } }
         lines.append(timing(set))
@@ -237,13 +274,14 @@ final class DJSetTools {
 
     private func search(_ input: [String: Any]) throws -> Outcome {
         let signals = session.signals, results = session.queue.results
+        func rank(_ url: URL) -> Int { signals.opinion(url)?.stars ?? 3 }
         let ready = catalogue.filter { results[$0]?.bpm != nil && results[$0]?.duration != nil }
         var counts: [String: Int] = [:]
         for url in ready { for tag in signals.tags(url, results[url]).all { counts[tag, default: 0] += 1 } }
         var found = ready
         var words: [String] = []
         if let text = input["text"] as? String, !text.isEmpty {
-            found = found.filter { ([title($0), name($0).artist ?? "", $0.lastPathComponent, signals.heard[$0]?.about ?? ""] + signals.words($0, results[$0])).contains { $0.localizedCaseInsensitiveContains(text) } }
+            found = found.filter { ([title($0), name($0).artist ?? "", $0.lastPathComponent, signals.heard[$0]?.about ?? "", signals.opinion($0)?.comment ?? ""] + signals.words($0, results[$0])).contains { $0.localizedCaseInsensitiveContains(text) } }
             words.append("“\(text)”")
         }
         if let tags = input["tags"] as? [String], !tags.isEmpty {
@@ -268,12 +306,17 @@ final class DJSetTools {
             found = found.filter { url in results[url]?.key.flatMap { CamelotKey($0) }.map { CamelotRelation(from: key, to: $0) <= .diagonal } ?? false }
             words.append("mixes with \(key.shown)")
         }
+        if let least = number(input["stars_min"]), least > 0 {
+            found = found.filter { (signals.opinion($0)?.stars ?? 0) >= least }
+            words.append("\(least)★+")
+        }
         if input["not_in_set"] as? Bool == true { let order = Set(try current().order); found = found.filter { !order.contains($0) } }
         switch input["sort"] as? String {
         case "energy": found.sort { (signals.energy($0, results[$0])?.tenths ?? 0) < (signals.energy($1, results[$1])?.tenths ?? 0) }
         case "bpm": found.sort { results[$0]!.bpm! < results[$1]!.bpm! }
         case "title": found.sort { title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending }
-        default: break
+        // The best loved first, so a long library never hides them. Without stars a track stands in the middle.
+        default: found = found.enumerated().sorted { (rank($1.element), $0.offset) < (rank($0.element), $1.offset) }.map(\.element)
         }
         let limit = min(200, max(1, number(input["limit"]) ?? 60))
         let unread = catalogue.count - ready.count
@@ -281,7 +324,12 @@ final class DJSetTools {
             + ". Tags: " + counts.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         // What was turned down says more about taste than any question.
         let turned = session.allTracks.filter(signals.avoids).prefix(12).map { "\(title($0)) (\(signals.words($0, results[$0]).prefix(5).joined(separator: ", ")))" }
-        let taste = turned.isEmpty ? [] : ["Turned down by the artist, avoid what they share: " + turned.joined(separator: "; ")]
+        let rated = session.allTracks.filter { signals.opinion($0)?.stars != nil }, loved = rated.filter { signals.opinion($0)?.isFavorite == true }
+        let stars = rated.isEmpty ? [] : ["The artist rated \(rated.count) tracks, \(loved.count) of them with 4 or 5 stars. Build sets around those, read the comments, and leave tracks with 1 or 2 stars out unless asked."]
+        let here = Dictionary((catalogue + session.allTracks).map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let heard = signals.mixes.all.compactMap { mix in here[mix.from].flatMap { a in here[mix.to].map { "\(names.id(of: a)) → \(names.id(of: $0)) \(verdict(mix.opinion))" } } }
+        let mixes = heard.isEmpty ? [] : ["Mixes the artist heard and judged, in that order only. Use the ones that work, never put the others side by side: " + heard.prefix(80).joined(separator: "; ")]
+        let taste = stars + mixes + (turned.isEmpty ? [] : ["Turned down by the artist, avoid what they share: " + turned.joined(separator: "; ")])
         return Outcome(text: ([head] + taste + found.prefix(limit).map(line)).joined(separator: "\n"),
                        note: "Searched \(words.isEmpty ? "all your music" : words.joined(separator: ", ")) · \(found.count) found", icon: "magnifyingglass")
     }
@@ -291,11 +339,11 @@ final class DJSetTools {
         func entry(_ url: URL?) -> DJMatch.Track? {
             guard let url, let info = session.queue.results[url] else { return nil }
             return .init(url: url, metadata: info, groove: session.grooves.results[url],
-                         energy: session.signals.energy(url, info)?.tenths, style: session.signals.style(url, info), pair: session.signals.pair(url, info))
+                         energy: session.signals.energy(url, info)?.tenths, style: session.signals.style(url, info), pair: session.signals.pair(url, info), stars: session.signals.opinion(url)?.stars)
         }
         guard let now = entry(url), let index = order.firstIndex(of: url) else { throw Refusal(text: "This track is still being read.") }
         let place = DJMatch.Place(current: now, previous: index > 0 ? entry(order[index - 1]) : nil,
-                                  next: index + 1 < order.count ? entry(order[index + 1]) : nil)
+                                  next: index + 1 < order.count ? entry(order[index + 1]) : nil, mixes: session.signals.mixes)
         let playing = Set(order), lengths = durations, bars = session.signals.bars
         let ranked = DJMatch.rank(catalogue.filter { !playing.contains($0) }.compactMap { entry($0) }, for: place) { candidate in
             guard candidate.metadata.duration != nil else { return nil }
@@ -340,6 +388,8 @@ final class DJSetTools {
             if unnamed, !title.isEmpty { $0.name = String(title.prefix(60)) }
         }
         var extra = ""
+        let disliked = tuned.order.filter { session.signals.avoids($0) || (session.signals.opinion($0)?.stars ?? 3) <= 2 }
+        if !disliked.isEmpty { extra += " The artist rated these low or does not want them in sets, so swap them unless they asked for them: \(disliked.map(names.id(of:)).joined(separator: ", "))." }
         if !missing.isEmpty { extra += " These ids do not exist and were left out: \(missing.sorted().joined(separator: ", "))." }
         if !change.isEmpty {
             extra += " To land on time the app also added \(change.added.map(names.id(of:)).joined(separator: ", ")) and took out \(change.removed.map(names.id(of:)).joined(separator: ", "))."

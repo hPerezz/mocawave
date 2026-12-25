@@ -15,7 +15,7 @@ put = lambda path, value: json.dump(value, open(path, "w"))
 put(f"{own}/DJHeard.json", {copy: {"about": "Calm.", "by": "astra", "recipe": "astra-9/listen-7", "at": "2026-01-02T03:04:05Z", "traits": []}})
 put(f"{own}/DJLoudness.json", {one: {"lufs": -9.0, "modified": 1.0, "bytes": 2, "at": 86400.0}})
 put(f"{own}/DJAnalysis/x.json", {"path": two, "stamp": {}, "metadata": {"title": "Two", "bpm": 120, "duration": 2.0}})
-put(f"{own}/DJTags.json", {"edits": {}, "copinho": {one: {"moods": ["Calm"]}}, "folders": [{"id": "AA" + "0" * 6 + "-0000-4000-8000-000000000000", "name": "Mine", "why": "", "paths": [one, copy, gone]}]})
+put(f"{own}/DJTags.json", {"edits": {}, "copinho": {one: {"moods": ["Calm"]}}, "opinions": {two: {"stars": 5, "comment": "Peak"}}, "mixes": {two: {one: {"works": True}}}, "folders": [{"id": "AA" + "0" * 6 + "-0000-4000-8000-000000000000", "name": "Mine", "why": "", "paths": [one, copy, gone]}]})
 marks = lambda time, edited: {"analysis": {"cues": [{"time": time}]}, "detectorVersion": 12, "edited": edited}
 put(f"{app}/Application Support/mocawave/cues.json", {hashlib.sha256(p.encode()).hexdigest(): marks(n, n == 2) for n, p in ((1, one), (2, two))})
 put(f"{t}/stems/a/manifest.json", {"model": "m", "source": {"path": two}, "stems": [{"name": "bass"}]})
@@ -40,6 +40,8 @@ assert (loud["recipe"], loud["made_at"], loud["data"]) == ("mocawave-loudness/1"
 assert kinds[one, "sections"]["recipe"] == "mocawave-cues/12" and kinds[one, "sections"]["made_at"] is None and kinds[two, "metadata"]["made_at"]
 # Markers corrected by hand stay with whoever corrected them.
 assert (two, "sections") not in kinds and next(x["cues"] for x in b["track_tags"] if x["track_id"] == two) == {"cues": [{"time": 2}]}
+# Stars and comments are personal: they go beside the tags, never in the shared part.
+assert next(x["edited"] for x in b["track_tags"] if x["track_id"] == two) == {"opinion": {"stars": 5, "comment": "Peak"}, "into": {one: {"works": True}}} and "Peak" not in json.dumps([b["tracks"], b["analyses"]])
 assert [(x["moment"], x["track_id"], x["benched"]) for x in b["set_tracks"]] == [("Start", two, False), ("End", one, False), (None, one, True)]
 assert b["sets"][0]["data"]["anchor"] == two and b["folders"][0]["tracks"] == [one]
 assert b["stems"][0]["track_id"] == b["midi"][0]["track_id"] == two and b["midi"][0]["files"] == {"bass.mid": "TVRoZA=="}

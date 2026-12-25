@@ -41,6 +41,29 @@ struct Fixture {
             precondition(abs(levels[index] - expected) < 0.02, "Unexpected level at bin \(index)")
         }
 
+        // One part each of lows, mids and highs, then silence: each fills its own band, and little is left in the others.
+        let tones = try makeWave("tones", frames: 96 * 2000) { frame in
+            let (hz, level) = [(60.0, 0.5), (1_000, 0.5), (9_000, 0.5), (0, 0)][frame / 48_000]
+            return Float(sin(2 * .pi * hz * Double(frame) / 48_000) * level)
+        }
+        // Both sides alike: the bands are read from the two together.
+        let mono = directory.appendingPathComponent("mono.wav"), format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+        do {
+            let source = try AVAudioFile(forReading: tones), sound = AVAudioPCMBuffer(pcmFormat: source.processingFormat, frameCapacity: 192_000)!
+            try source.read(into: sound)
+            let one = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 192_000)!
+            one.frameLength = sound.frameLength
+            one.floatChannelData![0].update(from: sound.floatChannelData![0], count: Int(sound.frameLength))
+            try AVAudioFile(forWriting: mono, settings: format.settings).write(from: one)
+        }
+        let split = DJWaveformReader.bars(mono)!
+        precondition(split.hasBands)
+        for (bin, full) in [(12, 0), (36, 1), (60, 2), (84, 3)] {
+            for (band, levels) in [split.low!, split.mid!, split.high!].enumerated() {
+                precondition(band == full ? levels[bin] > 235 : levels[bin] < 64, "Band \(band) at \(bin): \(levels[bin])")
+            }
+        }
+
         let silence = try makeWave("silence", frames: 1000) { _ in 0 }
         precondition(DJWaveformReader.read(silence) == Array(repeating: 0, count: 96))
         let short = try makeWave("short", frames: 3) { _ in 0.3 }

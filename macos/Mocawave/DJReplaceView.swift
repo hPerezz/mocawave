@@ -44,7 +44,7 @@ struct DJReplaceView: View {
     private func entry(_ url: URL?) -> DJMatch.Track? {
         guard let url, let info = session.queue.results[url] else { return nil }
         return .init(url: url, metadata: info, groove: grooves.results[url],
-                     energy: signals.energy(url, info)?.tenths, style: signals.style(url, info), pair: signals.pair(url, info))
+                     energy: signals.energy(url, info)?.tenths, style: signals.style(url, info), pair: signals.pair(url, info), stars: signals.opinion(url)?.stars)
     }
 
     private var neighbours: (previous: URL?, next: URL?) {
@@ -73,7 +73,7 @@ struct DJReplaceView: View {
         rankedAt = Date()
         candidates = gathered()
         guard let current = entry(track) else { return ranked = [] }
-        let place = DJMatch.Place(current: way == .replace ? current : nil, previous: entry(neighbours.previous), next: entry(neighbours.next))
+        let place = DJMatch.Place(current: way == .replace ? current : nil, previous: entry(neighbours.previous), next: entry(neighbours.next), mixes: signals.mixes)
         let entries = candidates.compactMap { entry($0) }
         let (set, track, way, durations, bars) = (set, track, way, durations, signals.bars)
         let result = await Task.detached(priority: .userInitiated) {
@@ -210,6 +210,7 @@ struct DJReplaceView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(name.title).fontWeight(match == nil ? .semibold : .regular).lineLimit(1)
+                    DJOpinionMark(url: url)
                     DJQualityMark(url: url)
                 }
                 HStack(spacing: 4) {

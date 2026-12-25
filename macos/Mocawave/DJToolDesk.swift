@@ -75,7 +75,7 @@ final class DJToolDesk {
         case "offer_choices": throw Refusal(text: "Ask the person in your own chat.")
         default:
             // Tools about the library work without a set.
-            let free = ["search_tracks", "tag_tracks", "avoid_tracks", "play"].contains(name)
+            let free = ["search_tracks", "tag_tracks", "rate_tracks", "rate_mix", "avoid_tracks", "play"].contains(name)
             if input["not_in_set"] as? Bool == true, input["set"] == nil { throw Refusal(text: "Say which set.") }
             let id = free && input["set"] == nil ? UUID() : try set(input).id
             return try await tools(id).run(name, input.filter { $0.key != "set" }).text

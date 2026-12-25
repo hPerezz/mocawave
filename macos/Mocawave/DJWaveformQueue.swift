@@ -5,17 +5,17 @@ import Darwin
 
 @MainActor
 final class DJWaveformQueue: ObservableObject {
-    @Published private(set) var results: [URL: [Float]] = [:]
+    @Published private(set) var results: [URL: DJWaveformBars] = [:]
 
     private let directory: URL
-    private let reader: @Sendable (URL) -> [Float]?
+    private let reader: @Sendable (URL) -> DJWaveformBars?
     private var references: [URL: Int] = [:]
     private var waiting: [URL] = []
     private var current: URL?
-    private var decoding: Task<[Float]?, Never>?
+    private var decoding: Task<DJWaveformBars?, Never>?
 
     init(cacheDirectory: URL? = nil,
-         reader: @escaping @Sendable (URL) -> [Float]? = DJWaveformReader.read) {
+         reader: @escaping @Sendable (URL) -> DJWaveformBars? = DJWaveformReader.bars) {
         directory = cacheDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory,
                                                                in: .userDomainMask)[0]
             .appendingPathComponent("Mocawave-1.6/DJWaveforms", isDirectory: true)
@@ -61,8 +61,17 @@ final class DJWaveformQueue: ObservableObject {
         current = url
         let directory = directory
         let read = reader
+        let show: @Sendable (DJWaveformBars) -> Void = { [weak self] plain in
+            guard let self else { return }
+            Task { @MainActor in
+                if self.references[url] != nil, self.results[url] == nil { self.results[url] = plain }
+            }
+        }
         let task = Task.detached(priority: .utility) {
-            Self.cachedBars(url, directory: directory, reader: read)
+            Self.cachedBars(url, directory: directory, reader: read) { plain in
+                // Saved before there were bands: worth showing while they are read.
+                show(plain)
+            }
         }
         decoding = task
         Task { [weak self] in
@@ -89,6 +98,9 @@ final class DJWaveformQueue: ObservableObject {
         let path: String
         let stamp: FileStamp
         let bars: [Float]
+        var low: [UInt8]? = nil
+        var mid: [UInt8]? = nil
+        var high: [UInt8]? = nil
     }
 
     nonisolated private static func stamp(_ url: URL) -> FileStamp? {
@@ -107,29 +119,35 @@ final class DJWaveformQueue: ObservableObject {
         return FileStamp(size: size, modified: modified, inode: UInt64(information.st_ino), changed: changed)
     }
 
-    nonisolated private static func valid(_ bars: [Float]) -> Bool {
-        bars.count == 96 && bars.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }
+    nonisolated private static func valid(_ bars: DJWaveformBars) -> Bool {
+        bars.levels.count == 96 && bars.levels.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }
+            && [bars.low, bars.mid, bars.high].allSatisfy { $0.map { $0.count == 96 } ?? true }
     }
 
     nonisolated private static func cachedBars(
-        _ url: URL, directory: URL, reader: @Sendable (URL) -> [Float]?
-    ) -> [Float]? {
+        _ url: URL, directory: URL, reader: @Sendable (URL) -> DJWaveformBars?, early: @Sendable (DJWaveformBars) -> Void
+    ) -> DJWaveformBars? {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         guard !Task.isCancelled, let before = stamp(url) else { return nil }
-        let version = 2
+        let version = 3
+        var plain: DJWaveformBars?
         let digest = SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
         let file = directory.appendingPathComponent(digest + ".json")
         if let data = try? Data(contentsOf: file),
            let entry = try? JSONDecoder().decode(Entry.self, from: data),
-           entry.version == version, entry.path == url.path, entry.stamp == before,
-           valid(entry.bars), stamp(url) == before {
-            return entry.bars
+           [2, version].contains(entry.version), entry.path == url.path, entry.stamp == before, stamp(url) == before {
+            let saved = DJWaveformBars(levels: entry.bars, low: entry.low, mid: entry.mid, high: entry.high)
+            if valid(saved) {
+                if entry.version == version { return saved }
+                plain = saved
+                early(saved)
+            }
         }
 
         guard !Task.isCancelled, let bars = reader(url), !Task.isCancelled,
-              valid(bars), stamp(url) == before else { return nil }
-        let entry = Entry(version: version, path: url.path, stamp: before, bars: bars)
+              valid(bars), stamp(url) == before else { return plain }
+        let entry = Entry(version: version, path: url.path, stamp: before, bars: bars.levels, low: bars.low, mid: bars.mid, high: bars.high)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(entry).write(to: file, options: .atomic)

@@ -96,6 +96,14 @@ funcionar; o resto do app continua.
 - O **!** laranja avisa que o arquivo tem qualidade baixa ou picos cortados. Passe o mouse para ver o motivo.
 - A cor de cada passagem olha BPM, tom, energia, grave mais fraco, mudança de clima e voz em cima de voz ou de solo.
   Passe o mouse para ver o motivo.
+- **Estrelas e comentário:** no player, dê de 1 a 5 estrelas e clique no balão para escrever o que pensa da faixa.
+  Clicar na mesma estrela limpa a nota. Também dá pelo botão direito, em **Nota** e **Escrever comentário…**. As faixas com
+  4 e 5 estrelas ficam em **Favoritas**, na lateral. Quando o chat monta um set, ele vê primeiro as mais bem avaliadas e lê os
+  comentários. Em **Trocar**, a nota desempata entre faixas que combinam parecido. O arquivo de áudio não muda.
+- **Passagens:** no set, clique na coluna da passagem (o sinal ao lado de "32 bars") para dizer se ela **funciona** ou **não
+  funciona** e escrever por quê. **Ouvir** toca a partir de um pouco antes da passagem, com o Auto Mix ligado. Tocando com
+  Auto Mix, a pergunta aparece sozinha embaixo do set assim que a passagem começa. A resposta vale só naquela ordem (A para B),
+  em qualquer set, e passa por cima dos números: aprovada fica verde e ganha preferência, reprovada fica vermelha e é evitada.
 - **Não sugerir para sets**, no botão direito, tira a faixa das próximas sugestões. Ou diga no chat que não gostou.
 
 ## 5. Levar para o rekordbox

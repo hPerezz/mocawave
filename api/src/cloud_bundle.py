@@ -113,7 +113,9 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
     paths |= {p for v in per_track.values() for p in v}
     paths |= {p for s in sets for p in [*(s.get("bench") or []), *(t for m in s.get("moments") or [] for t in m["tracks"]), *(t for o in s.get("orders") or [] for t in o)]}
     paths |= {v["source"]["path"] for kind in made.values() for _, v in kind if v.get("source", {}).get("path")}
-    paths |= {p for f in store["DJTags"].get("folders", []) for p in f["paths"]} | set(store["DJTags"].get("copinho", {}))
+    paths |= {p for f in store["DJTags"].get("folders", []) for p in f["paths"]} | set(store["DJTags"].get("copinho", {})) | set(store["DJTags"].get("opinions") or {})
+    judged = store["DJTags"].get("mixes") or {}
+    paths |= {p for a, others in judged.items() for p in (a, *others)}
     paths = {plain(p) for p in paths}
     here = sorted(p for p in paths if os.path.isfile(p))
     with ThreadPoolExecutor(4) as pool:
@@ -156,6 +158,12 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
             info = os.stat(path)
             out["track_files"].append({"track_id": track, "path": short(path), "bytes": info.st_size, "format": audio.split(":")[0], "modified": when(info.st_mtime)})
         tags, edits = first(store["DJTags"].get("copinho", {})), first(store["DJTags"].get("edits", {}))
+        said = first(store["DJTags"].get("opinions") or {})
+        if said:
+            edits = {**(edits or {}), "opinion": said}
+        into = {to: v for p in files for b, v in (judged.get(p) or {}).items() if (to := row(b))}
+        if into:
+            edits = {**(edits or {}), "into": into}
         if tags or edits or mine:
             out["track_tags"].append({"track_id": track, "suggested": tags, "edited": edits, "cues": mine})
 

@@ -61,3 +61,50 @@ nonisolated enum DJPair {
         return .init(hard: false, text: String(localized: "a solo next to a vocal, keep them apart"))
     }
 }
+
+/// What the DJ heard when one track went into another. Only in that order: B into A is another mix.
+nonisolated struct DJMixOpinion: Codable, Equatable, Sendable {
+    var works: Bool?
+    var comment: String?
+    var at: Date?
+
+    var isEmpty: Bool { works == nil && comment == nil }
+
+    func cleaned() -> DJMixOpinion {
+        let text = String((comment ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2_000))
+        return .init(works: works, comment: text.isEmpty ? nil : text, at: at)
+    }
+}
+
+/// Every mix the DJ judged, by song, so it holds for any file of it and in any set. An ear beats a measurement.
+nonisolated struct DJMixBook: Equatable, Sendable {
+    typealias Saved = [String: [String: DJMixOpinion]]
+    private var said: Saved = [:]
+    private var shown: [String: String] = [:]
+
+    init(_ saved: Saved = [:], copies: [URL: URL] = [:]) {
+        for (copy, song) in copies { shown[copy.path] = song.path }
+        for (a, others) in saved {
+            for (b, opinion) in others {
+                let (from, to) = (shown[a] ?? a, shown[b] ?? b)
+                if let known = said[from]?[to], known.at ?? .distantPast > opinion.at ?? .distantPast { continue }
+                said[from, default: [:]][to] = opinion
+            }
+        }
+    }
+
+    subscript(a: URL, b: URL) -> DJMixOpinion? { said[shown[a.path] ?? a.path]?[shown[b.path] ?? b.path] }
+
+    var all: [(from: String, to: String, opinion: DJMixOpinion)] {
+        said.flatMap { a, others in others.map { (a, $0.key, $0.value) } }.sorted { ($0.from, $0.to) < ($1.from, $1.to) }
+    }
+
+    /// What rubs between two tracks, once the DJ had a say.
+    func rubs(_ a: URL, _ b: URL, measured: () -> [DJRub]) -> [DJRub] {
+        switch self[a, b]?.works {
+        case true?: return [.init(hard: false, text: String(localized: "you said this mix works"), said: true)]
+        case false?: return [.init(hard: true, text: String(localized: "you said this mix does not work"), said: false)] + measured()
+        case nil: return measured()
+        }
+    }
+}
