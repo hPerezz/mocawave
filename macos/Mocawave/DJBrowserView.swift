@@ -534,6 +534,60 @@ struct DJBrowserView: View {
 
     private var libraryTitle: String { title(session.source) }
 
+    /// Only the tracks with four and five stars, inside the library.
+    @ViewBuilder private var favoritesFilter: some View {
+        let on = session.source == .favorites
+        if session.query.isEmpty, on || session.source == .all {
+            let count = session.favorites.count
+            if on || count > 0 {
+                Button {
+                    searchFocused = false
+                    session.source = on ? .all : .favorites
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: on ? "star.fill" : "star").font(.system(size: 10, weight: .semibold))
+                        Text("Favorites")
+                        Text(verbatim: "\(count)").monospacedDigit().foregroundColor(.secondary)
+                    }
+                    .font(.system(size: 12)).fixedSize()
+                    .padding(.horizontal, 10).frame(height: 24)
+                    .background(Color.ink.opacity(on ? 0.18 : 0.07), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.ink.opacity(on ? 0.25 : 0.08)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(on ? "Show all tracks" : "Show only tracks with 4 and 5 stars")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    /// How much music the page holds, next to its title.
+    private var summary: String? {
+        guard liveSetID == nil, session.query.isEmpty, session.source != .pending else { return nil }
+        let tracks = plainTracks, known = session.queue.results, lengths = tracks.compactMap { known[$0]?.duration }.filter { $0.isFinite && $0 > 0 }
+        guard !tracks.isEmpty else { return nil }
+        return String(localized: "\(tracks.count) tracks") + (lengths.count == tracks.count ? " · " + DJSetClock.length(lengths.reduce(0, +)) : "")
+    }
+
+    /// The page as the start of a set, when it is a list somebody chose.
+    private var setStart: DJSetSource? {
+        switch session.source {
+        case .folder, .rekordbox, .smart, .favorites, .tag:
+            let tracks = plainTracks
+            return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
+        case .all, .opened, .pending, .liveSet: return nil
+        }
+    }
+
+    private func open(set id: UUID, left: Int) {
+        session.importFeedback = left > 0 ? String(localized: "Left out of the set, files out of reach: \(left)") : nil
+        searchFocused = false
+        session.query = ""
+        session.selection = nil
+        session.source = .liveSet(id)
+    }
+
     private func title(_ source: DJBrowserSession.Source) -> String {
         switch source {
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.name ?? "Set"
@@ -554,7 +608,9 @@ struct DJBrowserView: View {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
     }
 
-    private var sort: DJTrackSort { session.sorts[session.source] ?? DJTrackSort() }
+    /// Favorites is a filter of the library, so it keeps the library's order.
+    private var sortKey: DJBrowserSession.Source { session.source == .favorites ? .all : session.source }
+    private var sort: DJTrackSort { session.sorts[sortKey] ?? DJTrackSort() }
 
     /// In the order picked in the columns. Back, forward and the space bar follow it.
     private var tracks: [URL] { ordered(plainTracks, for: "list") }
@@ -611,8 +667,10 @@ struct DJBrowserView: View {
                             .onChange(of: renamingSet) { focused in if !focused { renameSet() } }
                             .help("Click to rename this set")
                     } else {
-                        Text(libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                        Text(session.source == .favorites ? title(.all) : libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     }
+                    favoritesFilter
+                    if let summary { Text(verbatim: summary).font(.system(size: 12)).monospacedDigit().foregroundColor(.secondary).lineLimit(1).layoutPriority(-1) }
                     if !session.sidebarVisible {
                         if session.importsInProgress > 0 {
                             ProgressView().controlSize(.small)
@@ -621,12 +679,11 @@ struct DJBrowserView: View {
                         }
                     }
                     Spacer()
-                    if case .rekordbox(let id) = session.source {
-                        Button { makeSet(rekordbox: id) } label: {
-                            Label("Make Set", systemImage: "clock.badge.checkmark")
-                        }
-                        .disabled(tracks.isEmpty)
-                        .help("A new set with these tracks, in this order. The playlist in rekordbox stays as it is.")
+                    if let start = setStart {
+                        DJMakeSetButton(session: session, start: start) { set, left in open(set: set, left: left) }.id(session.source)
+                    }
+                    if case .folder(let list) = session.source, !plainTracks.isEmpty {
+                        DJExportButton(session: session, store: store, item: .list(list)).id(list)
                     }
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundColor(.secondary)
@@ -767,8 +824,6 @@ struct DJBrowserView: View {
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 10)
             sourceRow(String(localized: "All tracks"), icon: "music.note.list", count: session.allTracks.count, source: .all)
-            let favorites = session.favorites.count
-            if favorites > 0 || session.source == .favorites { sourceRow(String(localized: "Favorites"), icon: "star", count: favorites, source: .favorites) }
             if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
             sourceRow(String(localized: "Analysis queue"), icon: "list.bullet", count: session.queue.pending.count, source: .pending)
             if !session.queue.failed.isEmpty {
@@ -957,21 +1012,8 @@ struct DJBrowserView: View {
     /// A rekordbox playlist as a set of its own, in the same order. Tracks out of reach stay out, and the artist is told.
     private func makeSet(rekordbox id: String) {
         guard let playlist = session.rekordbox.playlist(id) else { return }
-        let tracks = session.rekordboxTracks(id)
-        var durations = session.queue.results.compactMapValues(\.duration)
-        for case (let track, .ready) in playlist.tracks.map({ (session.rekordbox.book?.tracks[$0], session.rekordbox.reach[$0]) }) {
-            guard let track, let seconds = track.seconds else { continue }
-            let url = URL(fileURLWithPath: track.path).standardizedFileURL
-            if durations[url] == nil { durations[url] = seconds }
-        }
-        let set = DJLiveSet.following(playlist.name, tracks: tracks, durations: durations, taken: Set(liveSets.sets.map(\.name)))
-        guard !tracks.isEmpty, (try? liveSets.save(set)) != nil else { return }
-        let left = playlist.tracks.count - tracks.count
-        session.importFeedback = left > 0 ? String(localized: "Left out of the set, files out of reach: \(left)") : nil
-        searchFocused = false
-        session.query = ""
-        session.selection = nil
-        session.source = .liveSet(set.id)
+        let source = DJSetSource(id: .rekordbox(id), name: playlist.name, tracks: session.rekordboxTracks(id))
+        Task { if let set = try? await session.makeSet(playlist.name, from: [source], minutes: nil) { open(set: set, left: session.outOfReach([source])) } }
     }
 
     private func renameSet() {
@@ -1029,7 +1071,7 @@ struct DJBrowserView: View {
             }
             .font(.system(size: 12))
             .padding(9)
-            .background(session.source == target ? Color.primary.opacity(0.11) : .clear,
+            .background(session.source == target || target == .all && session.source == .favorites ? Color.primary.opacity(0.11) : .clear,
                         in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
@@ -1043,7 +1085,7 @@ struct DJBrowserView: View {
     }
 
     private func header(_ title: LocalizedStringKey, _ column: DJTrackSort.Column, trailing: Bool = false) -> some View {
-        DJSortHeader(title: title, column: column, sort: Binding(get: { sort }, set: { session.sorts[session.source] = $0 }), trailing: trailing)
+        DJSortHeader(title: title, column: column, sort: Binding(get: { sort }, set: { session.sorts[sortKey] = $0 }), trailing: trailing)
     }
 
     private func trackList(columns: DJColumns) -> some View {
@@ -1052,20 +1094,7 @@ struct DJBrowserView: View {
                 if dragFolder != nil {
                     Color.clear.frame(width: 16, height: 1)
                 }
-                HStack(spacing: 8) {
-                    header("Track", .title)
-                    if let folder = reorderFolder, !tracks.isEmpty {
-                        DJRekordboxPreviewButton(folder: folder, urls: tracks,
-                                                 metadata: session.queue.results,
-                                                 store: store,
-                                                 metadataDirectory: session.queue.cacheDirectory)
-                            .id(DJRekordboxPreviewContext(folder: folder, urls: tracks,
-                                                          tabIDs: store.tabs.map(\.id),
-                                                          openURLs: openTracks,
-                                                          selectedID: store.selectedID))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                header("Track", .title).frame(maxWidth: .infinity, alignment: .leading)
                 header("Artist", .artist).frame(width: DJColumns.artist)
                 if columns.genre { header("Genre", .genre).frame(width: DJColumns.style) }
                 if columns.waveform {
@@ -1093,54 +1122,34 @@ struct DJBrowserView: View {
                         .foregroundColor(.secondary)
                     Text("No tracks")
                         .font(.headline)
-                    Text(session.source == .pending ? "No tracks waiting for metadata." : "Drop the folder containing your audio files to load tracks.")
+                    Text(session.source == .pending ? "No tracks waiting for metadata." : session.source == .favorites ? "Tracks with 4 and 5 stars show up here." : "Drop the folder containing your audio files to load tracks.")
                         .foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            if let id = rekordboxID, !sort.steps.isEmpty {
-                                ForEach(tracks, id: \.self) { url in trackRow(url, columns: columns).id(url) }
-                                ForEach(session.rekordboxLines(id)) { line in
-                                    if case .missing(_, let track, let reach) = line { DJRekordboxMissingRow(track: track, reach: reach, columns: columns, query: "") }
-                                }
-                            } else if let id = rekordboxID {
-                                ForEach(session.rekordboxLines(id)) { line in
-                                    switch line {
-                                    case .track(let url): trackRow(url, columns: columns).id(url)
-                                    case .missing(_, let track, let reach):
-                                        DJRekordboxMissingRow(track: track, reach: reach, columns: columns, query: "")
-                                    }
-                                }
-                            } else {
-                                ForEach(tracks, id: \.self) { url in
-                                    trackRow(url, columns: columns)
-                                        .id(url)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if let id = rekordboxID, !sort.steps.isEmpty {
+                            ForEach(tracks, id: \.self) { url in trackRow(url, columns: columns).id(url) }
+                            ForEach(session.rekordboxLines(id)) { line in
+                                if case .missing(_, let track, let reach) = line { DJRekordboxMissingRow(track: track, reach: reach, columns: columns, query: "") }
+                            }
+                        } else if let id = rekordboxID {
+                            ForEach(session.rekordboxLines(id)) { line in
+                                switch line {
+                                case .track(let url): trackRow(url, columns: columns).id(url)
+                                case .missing(_, let track, let reach):
+                                    DJRekordboxMissingRow(track: track, reach: reach, columns: columns, query: "")
                                 }
                             }
+                        } else {
+                            ForEach(tracks, id: \.self) { url in
+                                trackRow(url, columns: columns)
+                                    .id(url)
+                            }
                         }
-                        .background(DJScrollKeeper(places: session.places, key: [AnyHashable(session.source), AnyHashable(session.query)]))
                     }
-                    if reorderFolder != nil && tracks.count >= 2 {
-                        Divider()
-                        DJSetStrip(timeline: DJSetTimeline(urls: tracks, metadata: session.queue.results),
-                                   selection: session.selection,
-                                   closedURLs: {
-                                       let opened = Set(openTracks)
-                                       return tracks.filter { !opened.contains($0) }
-                                   },
-                                   metadataDirectory: session.queue.cacheDirectory,
-                                   nextTrack: nextTrackSnapshot) { url in
-                            searchFocused = false
-                            session.selection = url
-                            proxy.scrollTo(url, anchor: .center)
-                        }
-                        .id(DJNextTrackContext(source: session.source, playlist: tracks,
-                                               selection: session.selection, openURLs: openTracks,
-                                               activeURL: store.selected.viewModel.loadedURL?.standardizedFileURL))
-                    }
+                    .background(DJScrollKeeper(places: session.places, key: [AnyHashable(session.source), AnyHashable(session.query)]))
                 }
             }
         }
@@ -1170,70 +1179,6 @@ struct DJBrowserView: View {
             }
             .background(DJScrollKeeper(places: session.places, key: [AnyHashable(session.source), AnyHashable(found.query)]))
         }
-    }
-
-    private func nextTrackSnapshot(closed: [URL: DJClosedAnalysis]) -> DJNextTrackSnapshot {
-        let playlist = tracks
-        let currentURL = store.selected.viewModel.loadedURL?.standardizedFileURL
-        let anchor = session.selection.flatMap { playlist.contains($0) ? $0 : nil }
-            ?? currentURL.flatMap { playlist.contains($0) ? $0 : nil }
-
-        var analyzed: [URL: DJNextTrack.Track] = [:]
-        var mixTracks: [URL: DJMixCues.Track] = [:]
-        for tab in store.tabs {
-            let vm = tab.viewModel
-            guard let url = vm.loadedURL?.standardizedFileURL else { continue }
-            let bpm = vm.analyzedBPM.flatMap { $0 > 0 ? $0 : nil }
-            let camelot = vm.keyAnalysisResult?.isResolved == true
-                ? vm.analyzedCamelot.flatMap { CamelotKey($0)?.code } : nil
-            var energy = session.queue.results[url]?.profile?.energy
-            if energy == nil, case .ready(let info) = vm.trackInfo {
-                let sources = info.sources.filter {
-                    $0.kind == "audio" && $0.name == "Our audio analysis" && $0.origin == "analysis"
-                }
-                if sources.count == 1, let score = sources.first?.energy,
-                   score.isFinite, (1...10).contains(score), score.rounded() == score {
-                    energy = Int(score)
-                }
-            }
-            analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: camelot, energy: energy)
-            mixTracks[url] = DJMixCues.Track(duration: vm.duration, cues: vm.cues, grid: vm.beatGrid)
-        }
-        let openCount = playlist.filter { analyzed[$0] != nil }.count
-        var cacheCount = 0
-        for url in playlist where analyzed[url] == nil {
-            guard let cached = closed[url] else {
-                if let meta = session.queue.results[url], let bpm = meta.bpm,
-                   let code = meta.key.flatMap({ CamelotKey($0)?.code }) {
-                    analyzed[url] = DJNextTrack.Track(url: url, bpm: bpm, camelot: code, energy: meta.profile?.energy)
-                    cacheCount += 1
-                }
-                continue
-            }
-            cacheCount += 1
-            analyzed[url] = DJNextTrack.Track(url: url, bpm: cached.bpm,
-                                             camelot: cached.camelot, energy: session.queue.results[url]?.profile?.energy)
-            if let duration = cached.duration, duration.isFinite, duration > 0,
-               let analysis = cached.cueAnalysis {
-                mixTracks[url] = DJMixCues.Track(duration: duration, cues: analysis.cues,
-                                                grid: analysis.grid)
-            }
-        }
-        let snapshot = playlist.map {
-            analyzed[$0] ?? DJNextTrack.Track(url: $0, bpm: nil, camelot: nil, energy: nil)
-        }
-        let results = anchor.map { DJNextTrack.suggest(after: $0, tracks: snapshot) } ?? []
-        var transitions: [URL: DJMixCues.Pair] = [:]
-        if let anchor, let from = mixTracks[anchor] {
-            for result in results {
-                if let to = mixTracks[result.url] {
-                    transitions[result.url] = DJMixCues.suggest(from: from, to: to)
-                }
-            }
-        }
-        return DJNextTrackSnapshot(anchor: anchor, tracks: snapshot,
-                                   results: results, transitions: transitions,
-                                   openCount: openCount, cacheCount: cacheCount)
     }
 
     @ViewBuilder
@@ -1861,475 +1806,5 @@ private struct DJBrowserPlayer: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 13)
         .background(Color.primary.opacity(0.025))
-    }
-}
-
-private struct DJRekordboxPreviewContext: Hashable {
-    let folder: URL
-    let urls: [URL]
-    let tabIDs: [UUID]
-    let openURLs: [URL]
-    let selectedID: UUID
-}
-
-private struct DJRekordboxPreviewButton: View {
-    let folder: URL
-    let urls: [URL]
-    let metadata: [URL: DJTrackMetadata]
-    let store: TabStore
-    let metadataDirectory: URL
-    @State private var showing = false
-    @State private var report: DJRekordboxPlan.Report?
-    @State private var failed = false
-    @State private var saveTask: Task<Void, Never>?
-    @State private var savedURL: URL?
-    @State private var saveFailed = false
-
-    var body: some View {
-        Button {
-            report = nil
-            failed = false
-            savedURL = nil
-            saveFailed = false
-            showing = true
-        } label: {
-            Image(systemName: "doc.text.magnifyingglass")
-        }
-        .buttonStyle(.borderless)
-        .help("Preview Rekordbox XML")
-        .accessibilityLabel("Preview Rekordbox XML")
-        .popover(isPresented: $showing, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Rekordbox XML preview").font(.headline)
-                Text(folder.lastPathComponent).font(.subheadline).lineLimit(2)
-                if let report {
-                    Text("\(report.entries) playlist entries · \(report.uniqueTracks) unique tracks")
-                    Text("\(report.marks) cues · \(report.skippedCues) omitted cues")
-                    if !report.withoutCues.isEmpty {
-                        Text("\(report.withoutCues.count) tracks without exportable cues")
-                            .font(.subheadline.weight(.medium))
-                        ForEach(Array(report.withoutCues.prefix(5).enumerated()), id: \.offset) { item in
-                            Text(item.element.lastPathComponent)
-                                .font(.caption)
-                                .lineLimit(1)
-                                .help(item.element.path)
-                        }
-                        if report.withoutCues.count > 5 {
-                            Text("And \(report.withoutCues.count - 5) more")
-                                .font(.caption)
-                        }
-                    }
-                } else if failed {
-                    Text("Could not prepare the XML preview.")
-                } else {
-                    ProgressView("Preparing preview…").controlSize(.small)
-                }
-                Text("Save location: Music/Mocawave/Rekordbox. The XML contains local file paths.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                if let savedURL {
-                    Text("Saved " + savedURL.lastPathComponent)
-                        .font(.caption)
-                        .textSelection(.enabled)
-                    Button("Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([savedURL])
-                    }
-                } else if let report {
-                    if saveFailed {
-                        Text("Could not save the XML. Please try again.")
-                            .font(.caption)
-                            .foregroundColor(.red)
-                    }
-                    HStack {
-                        Button(saveFailed ? "Retry Save XML" : "Save XML") {
-                            save(report.data)
-                        }
-                        .disabled(saveTask != nil)
-                        if saveTask != nil {
-                            ProgressView().controlSize(.small)
-                        }
-                    }
-                }
-            }
-            .padding(14)
-            .frame(width: 320, alignment: .leading)
-            .task { await prepare() }
-        }
-        .onChange(of: showing) { presented in
-            if !presented {
-                cancelSave()
-                report = nil
-                failed = false
-                savedURL = nil
-                saveFailed = false
-            }
-        }
-        .onDisappear { cancelSave() }
-    }
-
-    @MainActor
-    private func cancelSave() {
-        saveTask?.cancel()
-        saveTask = nil
-    }
-
-    @MainActor
-    private func save(_ data: Data) {
-        guard showing, saveTask == nil, savedURL == nil else { return }
-        saveFailed = false
-        guard let musicRoot = FileManager.default.urls(for: .musicDirectory,
-                                                      in: .userDomainMask).first?.resolvingSymlinksInPath() else {
-            saveFailed = true
-            return
-        }
-        let name = folder.lastPathComponent
-        saveTask = Task {
-            let writer = Task.detached(priority: .utility) {
-                try Task.checkCancellation()
-                return try DJRekordboxWriter.save(data, name: name, musicRoot: musicRoot)
-            }
-            do {
-                let url = try await withTaskCancellationHandler {
-                    try await writer.value
-                } onCancel: {
-                    writer.cancel()
-                }
-                guard !Task.isCancelled, showing else { return }
-                savedURL = url
-            } catch {
-                guard !Task.isCancelled, showing else { return }
-                saveFailed = true
-            }
-            saveTask = nil
-        }
-    }
-
-    @MainActor
-    private func prepare() async {
-        var open: [URL: DJRekordboxPlan.Source] = [:]
-        let playlist = Set(urls)
-        for tab in store.tabs {
-            let vm = tab.viewModel
-            guard let url = vm.loadedURL?.standardizedFileURL,
-                  playlist.contains(url) else { continue }
-            open[url] = DJRekordboxPlan.Source(duration: vm.duration, cues: vm.cues)
-        }
-        let closed = await DJClosedAnalysis.lookupForExport(urls.filter { open[$0] == nil },
-                                                            metadataDirectory: metadataDirectory)
-        guard !Task.isCancelled, showing else { return }
-        let name = folder.lastPathComponent
-        let urls = urls
-        let metadata = metadata
-        let openSnapshot = open
-        let task = Task.detached(priority: .utility) {
-            try Task.checkCancellation()
-            let report = try DJRekordboxPlan.make(name: name, urls: urls, metadata: metadata,
-                                                  open: openSnapshot, closed: closed)
-            try Task.checkCancellation()
-            return report
-        }
-        do {
-            let result = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                task.cancel()
-            }
-            guard !Task.isCancelled, showing else { return }
-            report = result
-        } catch {
-            guard !Task.isCancelled, showing else { return }
-            failed = true
-        }
-    }
-}
-
-private struct DJNextTrackContext: Hashable {
-    let source: DJBrowserSession.Source
-    let playlist: [URL]
-    let selection: URL?
-    let openURLs: [URL]
-    let activeURL: URL?
-}
-
-private struct DJNextTrackSnapshot {
-    let anchor: URL?
-    let tracks: [DJNextTrack.Track]
-    let results: [DJNextTrack.Suggestion]
-    let transitions: [URL: DJMixCues.Pair]
-    let openCount: Int
-    let cacheCount: Int
-}
-
-private struct DJNextTrackPopover: View {
-    let snapshot: DJNextTrackSnapshot
-    let select: (URL) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Next track").font(.headline)
-            if let anchor = snapshot.anchor {
-                Text("After " + anchor.deletingPathExtension().lastPathComponent)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-            } else {
-                Text("Select a track in this playlist first.")
-                    .font(.subheadline)
-            }
-            Text("Later tracks within 4% BPM, with matching, adjacent or relative keys. Local audio energy breaks ties.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-            let ready = snapshot.tracks.filter { $0.bpm != nil && $0.camelot != nil }.count
-            Text("\(ready) of \(snapshot.tracks.count) analyzed · \(snapshot.openCount) open · \(snapshot.cacheCount) cached")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .help("Open tabs use current analysis; closed tracks use saved local analysis. Energy is available only from open tabs.")
-            if snapshot.anchor != nil {
-                let results = snapshot.results
-                if results.isEmpty {
-                    Text("No matching analyzed tracks in this playlist. Analyze more tracks to find matches.")
-                        .font(.subheadline)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(results.indices, id: \.self) { index in
-                                let result = results[index]
-                                Button {
-                                    select(result.url)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(result.url.deletingPathExtension().lastPathComponent)
-                                            .font(.subheadline.weight(.medium))
-                                        Text(result.reason)
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                        transitionDetails(snapshot.transitions[result.url])
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .buttonStyle(.borderless)
-                                Divider()
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 260)
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: 350)
-    }
-
-    @ViewBuilder
-    private func transitionDetails(_ pair: DJMixCues.Pair?) -> some View {
-        if let pair {
-            let bars = pair.bars.map { " · \($0) bars" } ?? ""
-            Text("Suggested OUT \(cueTime(pair.outCue.time)) · IN \(cueTime(pair.inCue.time))" + bars)
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundColor(.secondary)
-                .help("OUT: \(pair.outCue.isManual ? "Manual" : "Detected") · IN: \(pair.inCue.isManual ? "Manual" : "Detected"). Bars indicate available space in each track.")
-        } else {
-            Text("Transition cues unavailable")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-    }
-
-    private func cueTime(_ seconds: Double) -> String {
-        let rounded = (seconds * 100).rounded()
-        guard rounded.isFinite, rounded >= 0, rounded < Double(Int.max) else { return "—" }
-        let centiseconds = Int(rounded)
-        return String(format: "%lld:%02lld.%02lld", Int64(centiseconds) / 6000,
-                      Int64((centiseconds % 6000) / 100), Int64(centiseconds % 100))
-    }
-}
-
-private struct DJSetStrip: View {
-    let timeline: DJSetTimeline
-    let selection: URL?
-    let closedURLs: () -> [URL]
-    let metadataDirectory: URL
-    let nextTrack: ([URL: DJClosedAnalysis]) -> DJNextTrackSnapshot
-    let select: (URL) -> Void
-    @State private var hoveredURL: URL?
-    @State private var suggestions: DJNextTrackSnapshot?
-    @State private var showSuggestions = false
-
-    private var header: String {
-        if let duration = timeline.totalDuration {
-            return "Summed track time · " + time(duration)
-        }
-        let missing = timeline.missingDurationCount
-        return "Track order · \(missing) missing " + (missing == 1 ? "duration" : "durations")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(header)
-                    .font(.caption.weight(.medium))
-                Spacer()
-                Button {
-                    suggestions = nil
-                    showSuggestions = true
-                } label: {
-                    Label("Next track", systemImage: "arrow.right")
-                        .font(.caption)
-                }
-                .buttonStyle(.borderless)
-                .popover(isPresented: $showSuggestions, arrowEdge: .top) {
-                    Group {
-                        if let suggestions {
-                            DJNextTrackPopover(snapshot: suggestions) { url in
-                                showSuggestions = false
-                                select(url)
-                            }
-                        } else {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("Next track").font(.headline)
-                                ProgressView("Checking saved analysis…")
-                                    .controlSize(.small)
-                            }
-                            .padding(14)
-                            .frame(width: 350, alignment: .leading)
-                        }
-                    }
-                    .task {
-                        guard suggestions == nil else { return }
-                        let cached = await DJClosedAnalysis.lookup(closedURLs(), metadataDirectory: metadataDirectory)
-                        guard !Task.isCancelled, showSuggestions else { return }
-                        suggestions = nextTrack(cached)
-                    }
-                }
-                Text("Genre")
-                    .help("Local audio profile when available, then file tags and folder hints")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            Canvas { context, size in
-                renderBlocks(context, size: size)
-                renderTrackBoundaries(context, size: size)
-            }
-            .frame(height: 24)
-            .overlay {
-                DJSetStripPointer(hover: { hoveredURL = segment(at: $0)?.url },
-                                  click: { position in
-                                      if let segment = segment(at: position) { select(segment.url) }
-                                  })
-            }
-            Text(detail)
-                .lineLimit(1)
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 9)
-    }
-
-    private var detail: String {
-        guard let url = hoveredURL, let segment = timeline.segments.first(where: { $0.url == url }) else {
-            return String(localized: "Hover for track details · Click to select")
-        }
-        let title = url.deletingPathExtension().lastPathComponent
-        let genre = segment.genre ?? "Untagged"
-        let position = segment.start.map { "Starts at \(time($0)) (summed tracks)" } ?? "Track order"
-        let duration = segment.duration.map { time($0) } ?? "Duration unavailable"
-        return [title, genre, position, duration].joined(separator: " · ")
-    }
-
-    private func renderBlocks(_ context: GraphicsContext, size: CGSize) {
-        for block in timeline.blocks {
-            let x = CGFloat(block.lower) * size.width
-            let width = CGFloat(block.upper - block.lower) * size.width
-            let rect = CGRect(x: x, y: 0, width: width, height: size.height)
-            context.fill(Path(rect), with: .color(color(block.genre)))
-            guard width >= 30 else { continue }
-            let text: Text = Text(block.genre ?? "Untagged")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.white)
-            let label = context.resolve(text)
-            if label.measure(in: size).width + 12 < width {
-                context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
-            }
-        }
-    }
-
-    private func renderTrackBoundaries(_ context: GraphicsContext, size: CGSize) {
-        for segment in timeline.segments {
-            let x = CGFloat(segment.lower) * size.width
-            let width = CGFloat(segment.upper - segment.lower) * size.width
-            let boundary = CGRect(x: x, y: 0, width: 1, height: size.height)
-            context.fill(Path(boundary), with: .color(Color.paper.opacity(0.4)))
-            if segment.url == selection || segment.url == hoveredURL {
-                let rect = CGRect(x: x, y: 0, width: width, height: size.height)
-                let outline = segment.url == selection ? Color.ink : Color.ink.opacity(0.55)
-                context.stroke(Path(rect.insetBy(dx: min(1, width / 2), dy: 1)),
-                               with: .color(outline), lineWidth: 2)
-            }
-        }
-    }
-
-    private func segment(at position: Double?) -> DJSetTimeline.Segment? {
-        guard let position else { return nil }
-        return timeline.segments.first { position >= $0.lower && position < $0.upper }
-            ?? (position == 1 ? timeline.segments.last : nil)
-    }
-
-    private func color(_ genre: String?) -> Color {
-        guard let genre else { return Color.gray.opacity(0.65) }
-        let palette: [Color] = [
-            Color(red: 0.29, green: 0.49, blue: 0.51),
-            Color(red: 0.46, green: 0.39, blue: 0.59),
-            Color(red: 0.59, green: 0.40, blue: 0.34),
-            Color(red: 0.34, green: 0.50, blue: 0.37),
-            Color(red: 0.36, green: 0.43, blue: 0.62),
-            Color(red: 0.55, green: 0.45, blue: 0.28)
-        ]
-        let index = genre.lowercased().utf8.reduce(0) { ($0 + Int($1)) % palette.count }
-        return palette[index]
-    }
-
-    private func time(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "—" }
-        let whole = Int(seconds)
-        if whole >= 3600 {
-            return String(format: "%d:%02d:%02d", whole / 3600, (whole / 60) % 60, whole % 60)
-        }
-        return String(format: "%d:%02d", whole / 60, whole % 60)
-    }
-}
-
-private struct DJSetStripPointer: NSViewRepresentable {
-    let hover: (Double?) -> Void
-    let click: (Double) -> Void
-
-    func makeNSView(context: Context) -> PointerView { PointerView() }
-
-    func updateNSView(_ view: PointerView, context: Context) {
-        view.hover = hover
-        view.click = click
-    }
-
-    final class PointerView: NSView {
-        var hover: (Double?) -> Void = { _ in }
-        var click: (Double) -> Void = { _ in }
-
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            trackingAreas.forEach { removeTrackingArea($0) }
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved,
-                .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil))
-        }
-
-        private func position(_ event: NSEvent) -> Double {
-            guard bounds.width > 0 else { return 0 }
-            let x = convert(event.locationInWindow, from: nil).x
-            return Double(min(max(x / bounds.width, 0), 1))
-        }
-
-        override func mouseEntered(with event: NSEvent) { hover(position(event)) }
-        override func mouseMoved(with event: NSEvent) { hover(position(event)) }
-        override func mouseExited(with event: NSEvent) { hover(nil) }
-        override func mouseDown(with event: NSEvent) { click(position(event)) }
     }
 }

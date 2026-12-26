@@ -308,21 +308,28 @@ struct MocawaveRootView: View {
     @State private var frame = MocaWindowBox()
     @StateObject private var browserSession = DJBrowserSession()
     @ObservedObject var store: TabStore
+    /// The library is heavy to build. While the window grows, its outline stands in and keeps the movement smooth.
+    @State private var libraryReady = true
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             if store.showingDJBrowser {
-                VStack(spacing: 0) {
-                    DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
-                        .accessibilityHidden(store.settings != nil)
-                        .disabled(store.settings != nil)
-                        .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
-                        .environment(\.heardTracks, browserSession.signals.heard).environment(\.measuredTracks, browserSession.signals.sounds)
-                        .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
-                        .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
-                        .environment(\.waveInList) { [waves = browserSession.waveformQueue] in waves.known($0) }
-                        .environment(\.genreInList) { [session = browserSession] in session.signals.style($0, session.queue.results[$0]) }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack(alignment: .top) {
+                    if !libraryReady {
+                        DJLibraryOutline(sidebar: browserSession.sidebarVisible, playing: store.selected.viewModel.loadedURL != nil).transition(.opacity)
+                    } else {
+                        DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
+                            .accessibilityHidden(store.settings != nil)
+                            .disabled(store.settings != nil)
+                            .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
+                            .environment(\.heardTracks, browserSession.signals.heard).environment(\.measuredTracks, browserSession.signals.sounds)
+                            .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
+                            .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
+                            .environment(\.waveInList) { [waves = browserSession.waveformQueue] in waves.known($0) }
+                            .environment(\.genreInList) { [session = browserSession] in session.signals.style($0, session.queue.results[$0]) }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(.opacity)
+                    }
                 }
                 .overlay {
                     if store.settings != nil {
@@ -353,9 +360,10 @@ struct MocawaveRootView: View {
         .configureWindow { [frame] in frame.window = $0 }
         // The window takes its new height in the same frame the library comes in, never after it.
         .onChange(of: store.showingDJBrowser) { showing in
-            if showing, let window = frame.window { configureBrowserWindow(window) }
+            guard showing else { return libraryReady = false }
+            if let window = frame.window { configureBrowserWindow(window) } else { libraryReady = true }
         }
-        .onAppear { browserSession.waveformQueue.fetch = { await DJSetAgent.waves($0) } }
+        .onAppear { libraryReady = store.showingDJBrowser; browserSession.waveformQueue.fetch = { await DJSetAgent.waves($0) } }
         .task {
             DJCloudCopy.shared.follow(browserSession.shelf)
             await DJCloudCopy.shared.watch()
@@ -397,6 +405,8 @@ struct MocawaveRootView: View {
             guard let window else { return }
             window.minSize = NSSize(width: window.minSize.width, height: frameHeight)
             window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
+            guard store.showingDJBrowser, !libraryReady else { return }
+            withAnimation(.easeOut(duration: 0.2)) { libraryReady = true }
         }
     }
 }

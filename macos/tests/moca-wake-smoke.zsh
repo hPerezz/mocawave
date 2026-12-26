@@ -56,5 +56,5 @@ nonisolated final class Fake: URLProtocol, @unchecked Sendable {
     }
 }
 SWIFT
-swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target arm64-apple-macosx12.0 -module-cache-path "$temp/mc" $M/{Camelot,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,DJSetAgent,DJTags,DJTrackSignals,DJSound,DJRekordboxLibrary,DJCueCode}.swift "$temp/Fixture.swift" -o "$temp/fixture"
+swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target arm64-apple-macosx12.0 -module-cache-path "$temp/mc" $M/{DJPlaylist,Camelot,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,DJSetAgent,DJTags,DJTrackSignals,DJSound,DJRekordboxLibrary,DJCueCode}.swift "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture"

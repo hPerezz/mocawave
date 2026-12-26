@@ -91,7 +91,6 @@ import CryptoKit
         entries[oldKey]!["detectorVersion"] = CueStore.detectorVersion - 1
         try JSONSerialization.data(withJSONObject: entries).write(to: cueFile)
         let reloadedCues = CueStore(directory: cueDir)
-        let reloadedAudio = AudioCache(baseDirectoryURL: audioDir)
         try FileManager.default.setAttributes([.modificationDate: initialDate.addingTimeInterval(0.25)],
                                               ofItemAtPath: stale.path)
         try FileManager.default.removeItem(at: missing)
@@ -105,17 +104,6 @@ import CryptoKit
         let metadataFiles = try FileManager.default.contentsOfDirectory(at: metadataDir, includingPropertiesForKeys: nil)
         let persistedFiles = [audioFile, cueFile] + metadataFiles
         let before = try persistedFiles.map { try Snapshot($0) }
-        let results = await DJClosedAnalysis.lookup(tracks + [uncached], audio: reloadedAudio, cues: reloadedCues, metadataDirectory: metadataDir)
-        precondition(results[valid]?.bpm == 124 && results[valid]?.camelot == "8A")
-        precondition(results[valid]?.cueAnalysis == marker)
-        precondition(results[valid]?.duration == 120)
-        let noMetadata = await DJClosedAnalysis.lookup([valid], audio: reloadedAudio, cues: reloadedCues)
-        precondition(noMetadata[valid]?.duration == nil)
-        for excluded in [stale, missing, unsupported, uncertain, uncached] {
-            precondition(results[excluded] == nil, "unexpected result: \(excluded.lastPathComponent)")
-        }
-        precondition(results[old]?.bpm == 124 && results[old]?.camelot == "8A")
-        precondition(results[old]?.cueAnalysis == nil, "old detector cues must not be reused")
         let exports = await DJClosedAnalysis.lookupForExport(tracks + [uncached, noDuration, noCues],
                                                                cues: reloadedCues, metadataDirectory: metadataDir)
         for track in [valid, uncertain, uncached, old, stale, noCues] {
@@ -130,18 +118,10 @@ import CryptoKit
         for excluded in [missing, unsupported, noDuration] {
             precondition(exports[excluded] == nil)
         }
-        let report = try DJRekordboxPlan.make(name: "Closed fixture",
-                                             urls: [valid, uncertain, uncached, old, stale, noCues, noDuration],
-                                             metadata: [:], open: [:], closed: exports)
-        precondition(report.marks == 5)
-        precondition(Set(report.withoutCues) == Set([stale, noCues, noDuration].map(\.standardizedFileURL)))
-        let xml = String(decoding: report.data, as: UTF8.self)
-        precondition(xml.components(separatedBy: "Name=\"Outro\" Type=\"0\" Start=\"60.000\"").count == 4)
-        precondition(xml.components(separatedBy: "Name=\"Manual original\" Type=\"0\" Start=\"12.000\"").count == 3)
         try await Task.sleep(for: .milliseconds(100))
         let after = try persistedFiles.map { try Snapshot($0) }
         precondition(after == before, "lookup modified persistent cache")
-        print("PASS: closed-file cache identity, key confidence, cue versions, export marks and read-only lookup")
+        print("PASS: closed-file durations, cue versions and read-only lookup")
     }
 
     static func pathDigest(_ url: URL) -> String {
@@ -163,6 +143,6 @@ SWIFT
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
     "$temp/Dependencies.swift" "$temp/KeyTypes.swift" "$repo/macos/Mocawave/AudioCache.swift" \
     "$repo/macos/Mocawave/Cues.swift" "$repo/macos/Mocawave/Camelot.swift" "$repo/macos/Mocawave/DJAnalysisQueue.swift" "$repo/macos/Mocawave/DJClosedAnalysis.swift" \
-    "$repo/macos/Mocawave/DJRekordboxPlan.swift" "$repo/macos/Mocawave/DJCueCode.swift" "$repo/macos/Mocawave/DJRekordboxXML.swift" \
+    "$repo/macos/Mocawave/DJRekordboxPlan.swift" \
     "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"

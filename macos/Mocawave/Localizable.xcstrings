@@ -111,16 +111,6 @@
         }
       }
     },
-    "%lld cues · %lld omitted cues": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld cues · %2$lld de fora"
-          }
-        }
-      }
-    },
     "%lld mixes clash": {
       "localizations": {
         "pt-BR": {
@@ -141,16 +131,6 @@
         }
       }
     },
-    "%lld of %lld analyzed · %lld open · %lld cached": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld de %2$lld analisadas · %3$lld abertas · %4$lld guardadas"
-          }
-        }
-      }
-    },
     "%lld of %lld min": {
       "localizations": {
         "pt-BR": {
@@ -167,16 +147,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld de 5"
-          }
-        }
-      }
-    },
-    "%lld playlist entries · %lld unique tracks": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld entradas na playlist · %2$lld faixas diferentes"
           }
         }
       }
@@ -207,16 +177,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld faixas não puderam ser lidas. Veja se os arquivos ainda estão lá."
-          }
-        }
-      }
-    },
-    "%lld tracks without exportable cues": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld faixas sem cues para exportar"
           }
         }
       }
@@ -288,16 +248,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Já tem uma cópia em andamento."
-          }
-        }
-      }
-    },
-    "A new set with these tracks, in this order. The playlist in rekordbox stays as it is.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um set novo com estas faixas, nesta ordem. A playlist do rekordbox fica como está."
           }
         }
       }
@@ -672,16 +622,6 @@
         }
       }
     },
-    "And %lld more": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "E mais %lld"
-          }
-        }
-      }
-    },
     "Another Chat": {
       "localizations": {
         "pt-BR": {
@@ -1039,16 +979,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chats"
-          }
-        }
-      }
-    },
-    "Checking saved analysis…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Procurando análises guardadas…"
           }
         }
       }
@@ -1413,32 +1343,12 @@
         }
       }
     },
-    "Could not prepare the XML preview.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não deu para preparar a prévia do XML."
-          }
-        }
-      }
-    },
     "Could not read playlist": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Não deu para ler a playlist"
-          }
-        }
-      }
-    },
-    "Could not save the XML. Please try again.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não deu para salvar o XML. Tente de novo."
           }
         }
       }
@@ -2084,16 +1994,6 @@
         }
       }
     },
-    "Hover for track details · Click to select": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passe o mouse para ver a faixa · Clique para escolher"
-          }
-        }
-      }
-    },
     "How hard kick and bass press in the drops, with every track at the same volume": {
       "localizations": {
         "pt-BR": {
@@ -2294,16 +2194,6 @@
         }
       }
     },
-    "Later tracks within 4% BPM, with matching, adjacent or relative keys. Local audio energy breaks ties.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Próximas faixas a até 4% de BPM, com tom igual, vizinho ou relativo. A energia do áudio desempata."
-          }
-        }
-      }
-    },
     "Left out of the set, files out of reach: %lld": {
       "localizations": {
         "pt-BR": {
@@ -2440,16 +2330,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvir demorou demais. Tente de novo."
-          }
-        }
-      }
-    },
-    "Local audio profile when available, then file tags and folder hints": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Perfil do áudio, quando existe; depois as tags do arquivo e o nome da pasta"
           }
         }
       }
@@ -2954,16 +2834,6 @@
         }
       }
     },
-    "No matching analyzed tracks in this playlist. Analyze more tracks to find matches.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma faixa analisada combina nesta playlist. Analise mais faixas para achar."
-          }
-        }
-      }
-    },
     "No other tracks yet. Add a folder to your library or to the bench.": {
       "localizations": {
         "pt-BR": {
@@ -3090,16 +2960,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
-          }
-        }
-      }
-    },
-    "OUT: %@ · IN: %@. Bars indicate available space in each track.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SAI: %1$@ · ENTRA: %2$@. As barras mostram o espaço livre em cada faixa."
           }
         }
       }
@@ -3231,16 +3091,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir a análise local"
-          }
-        }
-      }
-    },
-    "Open tabs use current analysis; closed tracks use saved local analysis. Energy is available only from open tabs.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abas abertas usam a análise atual; faixas fechadas usam a guardada. A energia só existe nas abas abertas."
           }
         }
       }
@@ -3535,26 +3385,6 @@
         }
       }
     },
-    "Preparing preview…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preparando a prévia…"
-          }
-        }
-      }
-    },
-    "Preview Rekordbox XML": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver o XML do rekordbox"
-          }
-        }
-      }
-    },
     "Previous Tab": {
       "localizations": {
         "pt-BR": {
@@ -3705,16 +3535,6 @@
         }
       }
     },
-    "Rekordbox XML preview": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prévia do XML do rekordbox"
-          }
-        }
-      }
-    },
     "Remove": {
       "localizations": {
         "pt-BR": {
@@ -3845,16 +3665,6 @@
         }
       }
     },
-    "Retry Save XML": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tentar salvar de novo"
-          }
-        }
-      }
-    },
     "Reviewed by Moca": {
       "localizations": {
         "pt-BR": {
@@ -3915,26 +3725,6 @@
         }
       }
     },
-    "Save XML": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Salvar XML"
-          }
-        }
-      }
-    },
-    "Save location: Music/Mocawave/Rekordbox. The XML contains local file paths.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vai para Música/Mocawave/Rekordbox. O XML contém os caminhos dos arquivos neste Mac."
-          }
-        }
-      }
-    },
     "Saved": {
       "localizations": {
         "pt-BR": {
@@ -3961,16 +3751,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Veja aqui as suas playlists do rekordbox. O Mocawave só lê uma cópia."
-          }
-        }
-      }
-    },
-    "Select a track in this playlist first.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escolha antes uma faixa desta playlist."
           }
         }
       }
@@ -4961,16 +4741,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "As faixas que você tira esperam aqui"
-          }
-        }
-      }
-    },
-    "Transition cues unavailable": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sem cues de passagem"
           }
         }
       }
@@ -6541,6 +6311,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "Decrescente"
+          }
+        }
+      }
+    },
+    "Make a set from this list, or from several": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer um set com esta lista, ou com várias"
+          }
+        }
+      }
+    },
+    "Length": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração"
+          }
+        }
+      }
+    },
+    "All, in this order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas, nesta ordem"
+          }
+        }
+      }
+    },
+    "With a length, Mocawave picks and orders the tracks by energy, tempo, key and your stars. The rest waits on the bench.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com uma duração, o Mocawave escolhe e ordena as faixas por energia, BPM, tom e suas estrelas. O resto espera no banco."
+          }
+        }
+      }
+    },
+    "Send this list to rekordbox or save it as a playlist file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandar esta lista para o rekordbox ou salvar como arquivo de playlist"
+          }
+        }
+      }
+    },
+    "Writing the playlist…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escrevendo a playlist…"
+          }
+        }
+      }
+    },
+    "%lld left out, their files were not found": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de fora, os arquivos não foram encontrados"
+          }
+        }
+      }
+    },
+    "Right-click the playlist › **Import Playlist**": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botão direito na playlist › **Import Playlist**"
+          }
+        }
+      }
+    },
+    "For other apps, .m3u8": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para outros apps, .m3u8"
+          }
+        }
+      }
+    },
+    "There is nothing to export here yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há nada para exportar aqui."
+          }
+        }
+      }
+    },
+    "Show all tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar todas as faixas"
+          }
+        }
+      }
+    },
+    "Show only tracks with 4 and 5 stars": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar só as faixas com 4 e 5 estrelas"
+          }
+        }
+      }
+    },
+    "Tracks with 4 and 5 stars show up here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As faixas com 4 e 5 estrelas aparecem aqui."
           }
         }
       }

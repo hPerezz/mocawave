@@ -100,8 +100,10 @@ OUTSIDE = [
     outside(tool("mocawave_status", "Whether Mocawave is open and what is ready on this Mac: listening, stems, MIDI, rekordbox and the cloud copy. Start here when something does not answer."), "Check Mocawave", reads=True),
     outside(tool("open_mocawave", "Open Mocawave on this Mac. Only when the person agrees: nothing else opens it."), "Open Mocawave", repeats=True),
     outside(tool("list_sets", "The person's sets: id, name, tracks, length, and whether it is archived."), reads=True),
-    outside(tool("create_set", "Make a new set, empty, from tracks in order, or from a playlist. Then build_set can plan it by moments.", ["name"],
-                 name=TEXT, tracks=IDS, playlist={"type": "string", "description": "Playlist id from list_playlists"})),
+    outside(tool("create_set", "Make a new set: from one or more playlists to choose from, from tracks or one playlist in the order they are in, or empty. Then build_set plans it by moments.", ["name"],
+                 name=TEXT, playlists={"type": "array", "items": TEXT, "description": "Playlist ids from list_playlists. Every track waits on the bench, once, for build_set to choose from"},
+                 minutes={"type": "integer", "description": "Only with playlists: the app writes a first version of this length by energy, tempo, key and stars, for you to improve"},
+                 tracks=IDS, playlist={"type": "string", "description": "One playlist to keep whole, in its order"})),
     outside(tool("rename_set", "Change the name of a set.", ["set", "name"], set=SET, name=TEXT), repeats=True),
     outside(tool("copy_set", "Copy a set, to try something without touching the first one.", ["set"], set=SET)),
     outside(tool("archive_set", "Put a set away without deleting it, or bring it back. Only when the person asks.", ["set"], set=SET,
@@ -113,6 +115,8 @@ OUTSIDE = [
                  playlist=TEXT, limit={"type": "integer", "description": "Default 100, at most 500"}), reads=True),
     outside(tool("add_to_playlist", "Add tracks to a playlist of Mocawave, or make a new one with them, kept in the person's cloud account. The person's own playlist files, folders and rekordbox are never changed.", ["tracks"],
                  tracks=IDS, playlist={"type": "string", "description": "Playlist id from list_playlists"}, new_name={"type": "string", "description": "Instead of playlist, to make one"})),
+    outside(tool("export_playlist", "Write a playlist or folder of Mocawave, with its cues, in the file rekordbox imports, and as a plain .m3u8 for other apps. It does not touch the rekordbox library: the person imports it there.", ["playlist"],
+                 playlist={"type": "string", "description": "Playlist id from list_playlists"}), repeats=True),
     outside(tool("track_details", "All that is known of a track: key, tempo, energy, tags, notes by ear, sections, voices, and whether its stems and MIDI are ready.", ["track"], track=TRACK), reads=True),
     outside(tool("analyze_tracks", "Listen to tracks nobody has listened to yet and write their tags and notes. With OpenAI's model it costs money: the first answer says how much, and nothing starts until accept_cost is true, which only the person can decide.",
                  ["tracks"], tracks=IDS, accept_cost={"type": "boolean", "description": "True only after the person agreed to the price"}), repeats=True, world=True),
@@ -142,6 +146,7 @@ FROM_CLOUD = {"discover_like", "propose_tracks", "search_guide", "answer_suggest
 INSTRUCTIONS = """Mocawave is a DJ and producer's library on this Mac: tracks with key, tempo, energy and notes by ear, live sets planned by moments, stems, MIDI and rekordbox playlists.
 Ids come from the tools: list_sets for sets, search_tracks or get_playlist for tracks, get_set for moments. Never invent one.
 Stars and comments are the person's own taste: build sets around tracks with 4 and 5 stars, follow what the comments say about where a track works, and leave out those with 1 or 2 unless asked. They also judge mixes, one track into another: reuse those that work and never put side by side, in that order, those that do not. Tracks they connected go well together: keep them close.
+A new set starts with a playlist. First gather: search the library in several ways (genre, mood, moment, words of the comments, stars, find_similar for the tracks they name) and put everything that suits the idea in a playlist with add_to_playlist, two to three times the music the set needs. Key and tempo do not matter yet. Say what is in it in a line or two and ask what to add or drop, and whether to make the set from it, alone or with other playlists. Only after that create_set with those playlists, and build_set choosing from them by energy, tempo and key. Go straight to the set only when they ask for that, or give you the tracks.
 Look at a set before changing it, and say what changed. undo_set takes back the last change.
 Stems, MIDI and analysis take minutes: start them, tell the person, and ask again later instead of waiting in a loop.
 For new music, start with discover_like, read search_guide before searching the web, and check every pick with propose_tracks. These work with Mocawave closed. Keep an answer only when the person gives one.

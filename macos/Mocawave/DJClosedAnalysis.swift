@@ -1,27 +1,10 @@
 import Foundation
 
-/// A cache-only snapshot for tracks that need not be opened in the player.
-nonisolated struct DJClosedAnalysis: Sendable {
-    let bpm: Int
-    let camelot: String
-    let cueAnalysis: CueAnalysis?
-    let duration: Double?
-
+/// A cache-only look at tracks that need not be opened in the player.
+nonisolated enum DJClosedAnalysis {
     private struct Stamp: Equatable, Sendable {
         let size: UInt64
         let date: Date
-    }
-
-    static func lookup(_ urls: [URL], audio: AudioCache = .shared, cues: CueStore = .shared, metadataDirectory: URL? = nil) async -> [URL: DJClosedAnalysis] {
-        await lookupVerified(urls) { url, before, key in
-            guard let (bpm, camelot) = await audio.closedAnalysis(for: key, fileSize: before.size,
-                                                                  modificationDate: before.date) else { return nil }
-            let storedCues = await cues.analysis(for: url)
-            let duration = metadataDirectory.flatMap { DJAnalysisQueue.cachedDuration(for: url, directory: $0) }
-            return DJClosedAnalysis(bpm: bpm, camelot: camelot,
-                                    cueAnalysis: storedCues?.isCurrent == true ? storedCues?.analysis : nil,
-                                    duration: duration)
-        }
     }
 
     static func lookupForExport(_ urls: [URL], cues: CueStore = .shared,

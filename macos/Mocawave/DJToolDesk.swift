@@ -48,7 +48,7 @@ final class DJToolDesk {
         case "list_sets":
             let sets = library.sets.map { "\(Self.id($0.id)) | \($0.name) | \($0.order.count) tracks | \($0.minutes) minutes\($0.archived == true ? " | archived" : "")" }
             return sets.isEmpty ? "There are no sets yet. create_set makes one." : sets.joined(separator: "\n")
-        case "create_set": return try create(input)
+        case "create_set": return try await create(input)
         case "rename_set":
             let set = try set(input), name = try word(input, "name")
             guard library.edit(set.id, { $0.name = name }) else { throw Refusal(text: "That changed nothing.") }
@@ -68,6 +68,7 @@ final class DJToolDesk {
             library.undo(set.id)
             return "Done.\n" + (try await tools(set.id).run("get_set", [:]).text)
         case "export_set": return try await export(set(input))
+        case "export_playlist": return try await export(playlist: input)
         case "list_playlists": return playlists
         case "get_playlist": return try playlist(input)
         case "add_to_playlist": return try addToPlaylist(input)
@@ -108,14 +109,18 @@ final class DJToolDesk {
         return text
     }
 
-    private func create(_ input: [String: Any]) throws -> String {
+    private func create(_ input: [String: Any]) async throws -> String {
         let name = try word(input, "name")
+        if let lists = input["playlists"] as? [Any], !lists.isEmpty {
+            guard input["tracks"] == nil, input["playlist"] == nil else { throw Refusal(text: "Give playlists alone, without tracks or playlist.") }
+            return try await create(name, from: lists.map { try source(["playlist": $0]) }, minutes: (input["minutes"] as? NSNumber)?.intValue)
+        }
         var tracks: [URL] = []
         if let list = input["tracks"] as? [Any], !list.isEmpty {
             guard input["playlist"] == nil else { throw Refusal(text: "Give tracks or a playlist, not both.") }
             tracks = try list.map { try track(["track": $0]) }
         } else if input["playlist"] != nil {
-            tracks = try find(playlist: input).tracks
+            tracks = try source(input).tracks
             guard !tracks.isEmpty else { throw Refusal(text: "None of the tracks of this playlist can be played now.") }
         }
         let durations = session.queue.results.compactMapValues(\.duration)
@@ -126,20 +131,57 @@ final class DJToolDesk {
         return "Made \(Self.id(set.id)), called \(set.name), with \(set.order.count) tracks."
     }
 
+    /// One or more playlists to choose from. With a length the app writes the first version, without one the chat plans it.
+    private func create(_ name: String, from sources: [DJSetSource], minutes: Int?) async throws -> String {
+        let tracks = session.music(in: sources).tracks
+        guard !tracks.isEmpty else { throw Refusal(text: "None of the tracks of these playlists can be played now.") }
+        let id: UUID
+        do {
+            if let minutes {
+                guard (15...480).contains(minutes) else { throw Refusal(text: "minutes must be between 15 and 480.") }
+                id = try await session.makeSet(name, from: sources, minutes: minutes)
+            } else {
+                var set = DJLiveSet.make(name: name, tracks: [], durations: [:])
+                set.bench = tracks
+                try library.save(set)
+                id = set.id
+            }
+        } catch let refusal as Refusal { throw refusal } catch { throw Refusal(text: "The set could not be saved: \(error.localizedDescription)") }
+        let set = library.sets.first { $0.id == id }
+        return minutes == nil ? "Made \(Self.id(id)), called \(name). It is empty, with \(tracks.count) tracks to choose from on its bench. Plan it with build_set."
+            : "Made \(Self.id(id)), called \(set?.name ?? name): a first version with \(set?.order.count ?? 0) of \(tracks.count) tracks, the rest on its bench. Look at it with get_set and mend what does not work."
+    }
+
+    private func export(playlist input: [String: Any]) async throws -> String {
+        guard case .folder(let list) = try source(input).id else { throw Refusal(text: "This playlist is already in rekordbox. Only playlists and folders of Mocawave are exported.") }
+        let saved = try await DJSetExport.run(.list(list), session: session, store: store, library: library, level: false) { _ in }
+        let order = DJTimedSetExport.playlistFile(in: saved.folder).map { " The plain playlist for other apps is \(Self.short($0))." } ?? ""
+        return """
+        Saved \(saved.tracks) tracks with \(saved.cues) cues in \(Self.short(saved.library)).\(saved.left > 0 ? " \(saved.left) were left out, their files were not found." : "")\(order)
+        \(Self.importing("playlist"))
+        """
+    }
+
+    private static func importing(_ what: String) -> String {
+        """
+        The rekordbox library was not touched. In rekordbox, the person opens rekordbox xml in the sidebar, refreshes it, picks the \(what) under \
+        Playlists › Mocawave, selects its tracks and chooses Import To Collection, then right-clicks the \(what) and chooses Import Playlist.
+        """
+    }
+
     private func export(_ set: DJLiveSet) async throws -> String {
         guard !set.order.isEmpty else { throw Refusal(text: "This set is empty.") }
-        let saved = try await DJSetExport.run(set.id, session: session, store: store, library: library, level: false) { _ in }
+        let saved = try await DJSetExport.run(.set(set.id), session: session, store: store, library: library, level: false) { _ in }
         return """
         Saved \(saved.tracks) tracks with \(saved.cues) cues in \(Self.short(saved.library)).
-        The rekordbox library was not touched. In rekordbox, the person opens rekordbox xml in the sidebar, refreshes it, picks the set under \
-        Playlists › Mocawave, selects its tracks and chooses Import To Collection, then right-clicks the set and chooses Import Playlist.
+        \(Self.importing("set"))
         """
     }
 
     // MARK: Playlists
 
     private var playlists: String {
-        var lines = session.folders.keys.sorted { $0.path < $1.path }.map { "\(Self.id(folder: $0)) | Mocawave \(session.playlistURLs.contains($0) ? "playlist" : "folder") | \($0.lastPathComponent) | \(session.folders[$0]?.count ?? 0) tracks" }
+        var lines = session.folders.keys.sorted { $0.path < $1.path }.map { "\(Self.id(folder: $0)) | Mocawave \(session.playlistURLs.contains($0) ? "playlist" : "folder") | \(session.listName($0)) | \(session.folders[$0]?.count ?? 0) tracks" }
         if let book = session.rekordbox.book {
             let names = Dictionary(book.playlists.map { ($0.id, $0.name) }) { first, _ in first }
             lines += book.rows(open: Set(book.playlists.map(\.id))).map(\.playlist).filter { !$0.folder }.map { item in
@@ -168,21 +210,22 @@ final class DJToolDesk {
 
     static func id(folder: URL) -> String { "f" + DJTrackNames.short(folder) }
 
-    private func find(playlist input: [String: Any]) throws -> (name: String, tracks: [URL], left: Int) {
+    private func source(_ input: [String: Any]) throws -> DJSetSource {
         let id = input["playlist"] as? String ?? ""
-        if let folder = session.folders.keys.first(where: { Self.id(folder: $0) == id }) { return (folder.lastPathComponent, session.folders[folder] ?? [], 0) }
+        if let folder = session.folders.keys.first(where: { Self.id(folder: $0) == id }) {
+            return DJSetSource(id: .folder(folder), name: session.listName(folder), tracks: session.folders[folder] ?? [])
+        }
         if id.hasPrefix("r"), let item = session.rekordbox.playlist(String(id.dropFirst())), !item.folder {
-            let tracks = session.rekordboxTracks(item.id)
-            return (item.name, tracks, item.tracks.count - tracks.count)
+            return DJSetSource(id: .rekordbox(item.id), name: item.name, tracks: session.rekordboxTracks(item.id))
         }
         throw Refusal(text: "There is no playlist with the id \(id.isEmpty ? "nothing" : id). See list_playlists.")
     }
 
     private func playlist(_ input: [String: Any]) throws -> String {
-        let found = try find(playlist: input), limit = min(500, max(1, (input["limit"] as? NSNumber)?.intValue ?? 100))
+        let found = try source(input), left = session.outOfReach([found]), limit = min(500, max(1, (input["limit"] as? NSNumber)?.intValue ?? 100))
         session.queue.enqueue(found.tracks.prefix(limit).filter { session.queue.results[$0] == nil })
         let tools = tools(UUID())
-        return (["\(found.name): \(found.tracks.count) tracks" + (found.left > 0 ? ", and \(found.left) that cannot be played now" : "")]
+        return (["\(found.name): \(found.tracks.count) tracks" + (left > 0 ? ", and \(left) that cannot be played now" : "")]
                 + found.tracks.prefix(limit).map(tools.line)).joined(separator: "\n")
     }
 

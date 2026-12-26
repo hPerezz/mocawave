@@ -586,6 +586,62 @@ nonisolated enum DJSetComposer {
         return next
     }
 
+    /// The tracks whose tempo is close enough for one night, when there is more music than it needs. Half and double time are the
+    /// same tempo. A track without a tempo cannot be judged, so it stays out.
+    static func steady(_ tracks: [URL], seconds: Double, durations: [URL: Double], metadata: [URL: DJTrackMetadata]) -> [URL] {
+        let known = tracks.compactMap { url in metadata[url]?.bpm.flatMap { $0 > 0 ? (url: url, tempo: log2(Double($0)), length: durations[url] ?? 0) : nil } }
+        // Twice the music leaves room to choose by energy and key.
+        let wanted = seconds * 2
+        guard known.reduce(0, { $0 + $1.length }) > wanted else { return tracks }
+        func distance(_ a: Double, _ b: Double) -> Double { let gap = abs(a - b).truncatingRemainder(dividingBy: 1); return min(gap, 1 - gap) }
+        var best: (reach: Double, centre: Double)?
+        for centre in Set(known.map(\.tempo)).sorted() {
+            var held = 0.0
+            for item in known.map({ (distance($0.tempo, centre), $0.length) }).sorted(by: { $0.0 < $1.0 }) {
+                held += item.1
+                if held >= wanted { if best.map({ item.0 < $0.reach }) ?? true { best = (item.0, centre) }; break }
+            }
+        }
+        guard let best else { return tracks }
+        let near = Set(known.filter { distance($0.tempo, best.centre) <= max(best.reach, log2(1.04)) + 1e-9 }.map(\.url))
+        return tracks.filter(near.contains)
+    }
+
+    /// Swaps tracks that fight their neighbours for others from the bench with much the same energy and length.
+    static func polish(_ set: DJLiveSet, loved: Set<URL>, durations: [URL: Double], metadata: [URL: DJTrackMetadata],
+                       energies: [URL: Double] = [:], rubs: DJRub.Between = { _, _ in [] }) -> DJLiveSet {
+        struct Pair: Hashable { let from, to: URL }
+        var known: [Pair: Double] = [:]
+        func cost(_ from: URL?, _ to: URL?) -> Double {
+            guard let from, let to else { return 0 }
+            if let cost = known[Pair(from: from, to: to)] { return cost }
+            let mix = DJSetTransition(metadata[from], metadata[to])
+            let cost = mix.cost + (mix.fit == .jump ? 0.6 : 0) + rubs(from, to).reduce(0) { $0 + $1.cost }
+            known[Pair(from: from, to: to)] = cost
+            return cost
+        }
+        func energy(_ url: URL) -> Double { energies[url] ?? Self.energy(metadata[url]) ?? 0.5 }
+        var next = set
+        for _ in 0..<40 {
+            let order = next.order, songs = Set(order.map(song))
+            var best: (gain: Double, out: URL, into: URL)?
+            for (index, out) in order.enumerated() where out != next.anchor {
+                let before = index > 0 ? order[index - 1] : nil, after = index + 1 < order.count ? order[index + 1] : nil
+                let now = cost(before, out) + cost(out, after)
+                for into in next.bench ?? [] {
+                    guard let length = durations[into], abs(length - (durations[out] ?? 0)) < 90, metadata[into]?.bpm != nil,
+                          !songs.contains(song(into)) || song(into) == song(out) else { continue }
+                    let gain = now - cost(before, into) - cost(into, after) - 1.5 * abs(energy(into) - energy(out))
+                        + (loved.contains(into) ? 0.3 : 0) - (loved.contains(out) ? 0.3 : 0)
+                    if gain > 0.15, best.map({ gain > $0.gain }) ?? true { best = (gain, out, into) }
+                }
+            }
+            guard let best else { break }
+            next.replace(best.out, with: best.into)
+        }
+        return next
+    }
+
     /// Reorders one moment so each track leads into the next. The anchor keeps its position.
     static func smooth(_ set: inout DJLiveSet, moment index: Int, after previous: URL?, metadata: [URL: DJTrackMetadata],
                        energies: [URL: Double] = [:], rubs: DJRub.Between = { _, _ in [] }) {

@@ -40,6 +40,14 @@ nonisolated enum DJTimedSetExport {
         return file
     }
 
+    /// The order alone, for any other player. A list exported again replaces its own file.
+    static func saveList(name: String, paths: [String], musicRoot: URL) throws -> URL {
+        let base = safeName(name), folder = musicRoot.appendingPathComponent("Mocawave/Exports/\(base)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data((paths.joined(separator: "\n") + "\n").utf8).write(to: folder.appendingPathComponent("\(base).m3u8"), options: .atomic)
+        return folder
+    }
+
     static func save(name: String, entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata],
                      cues: [URL: [Cue]], parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, musicRoot: URL, include: Cues = .all, copies: [URL: URL] = [:]) throws -> URL {
         guard musicRoot.isFileURL else { throw ExportError.invalidSet }
@@ -79,10 +87,11 @@ nonisolated enum DJTimedSetExport {
     }
 
     /// The tracks of a set with their timing cues, for the package and the shared library. `copies` are the files to play
-    /// instead of the originals, with every sample in the same place.
+    /// instead of the originals, with every sample in the same place. A playlist is not `timed`: nothing is mixed yet, so
+    /// only the first beat is marked, and a track whose length is not known goes without cues.
     static func prepare(entries: [DJTimedSet.Entry], metadata: [URL: DJTrackMetadata], cues: [URL: [Cue]],
                         parts: [URL: DJTrackParts] = [:], anchor: URL?, impact: Double, include: Cues = .all,
-                        copies: [URL: URL] = [:]) throws
+                        copies: [URL: URL] = [:], timed: Bool = true) throws
         -> (tracks: [DJRekordboxXML.Track], playlist: [String], schedule: [String]) {
         guard !entries.isEmpty, impact.isFinite else { throw ExportError.invalidSet }
         let manager = FileManager.default
@@ -99,7 +108,7 @@ nonisolated enum DJTimedSetExport {
                   manager.isReadableFile(atPath: url.path) else {
                 throw ExportError.invalidTrack(entry.url)
             }
-            guard entry.start.isFinite, entry.start >= 0, entry.duration.isFinite, entry.duration > 0,
+            guard entry.start.isFinite, entry.start >= 0, entry.duration.isFinite, entry.duration > 0 || !timed,
                   entry.overlap.isFinite, entry.overlap >= 0, entry.overlap <= entry.duration,
                   (entry.start + entry.duration).isFinite else {
                 throw ExportError.invalidSet
@@ -140,13 +149,15 @@ nonisolated enum DJTimedSetExport {
             let mine = parts[url] ?? parts[entry.url]
             // "?" means the "1" was not certain: count it by ear before trusting it.
             var enter = entry.sureIn || mine?.onBar(entry.cueIn) != nil ? "IN" : "IN ?"
-            if index > 0, let low = mine?.low, let before = parts[entries[index - 1].url.standardizedFileURL]?.low, let gap = lowGap(before, low) {
+            if timed, index > 0, let low = mine?.low, let before = parts[entries[index - 1].url.standardizedFileURL]?.low, let gap = lowGap(before, low) {
                 enter += " " + gap
             }
             let start = mine?.onBar(entry.cueIn) ?? entry.cueIn
-            add(start, enter)
-            pad(.enter, start, enter)
-            if index + 1 < entries.count {
+            if timed || entry.sureIn || start > 0 {
+                add(start, enter)
+                pad(.enter, start, enter)
+            }
+            if timed, index + 1 < entries.count {
                 let planned = entry.cueOut ?? entries[index + 1].start - entry.start
                 // A way out past the end is no use on the player: the outro is the last good moment.
                 let outro = (cues[entry.url] ?? cues[url] ?? []).last { $0.kind == .outro && $0.time < duration }?.time
@@ -185,7 +196,7 @@ nonisolated enum DJTimedSetExport {
             marks = include == .none ? [] : fitting(marks)
 
             let caption = (artist.isEmpty ? title : "\(artist) - \(title)").components(separatedBy: .newlines).joined(separator: " ")
-            paths.append("#EXTINF:\(Int(duration.rounded())),\(caption)")
+            paths.append("#EXTINF:\(duration > 0 ? Int(duration.rounded()) : -1),\(caption)")
             paths.append(played.path)
             tracks.append(.init(url: played, title: title, artist: artist, duration: duration, cues: marks,
                                 bytes: try? played.resourceValues(forKeys: [.fileSizeKey]).fileSize,

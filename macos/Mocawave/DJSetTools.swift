@@ -270,7 +270,7 @@ final class DJSetTools {
                 lines.append("  \(DJSetClock.length(slot.start)) | \(line(slot.url))\(slot.mixText.map { " | mix " + $0 } ?? "")\(said ?? "")")
             }
         }
-        if let bench = set.bench, !bench.isEmpty { lines.append("Bench:"); lines += bench.prefix(60).map { "  " + line($0) } }
+        if let bench = set.bench, !bench.isEmpty { lines.append("Bench:"); lines += bench.prefix(60).map { "  " + line($0) } + (bench.count > 60 ? ["  and \(bench.count - 60) more"] : []) }
         lines.append(timing(set))
         return lines.joined(separator: "\n")
     }

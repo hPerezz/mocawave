@@ -230,7 +230,7 @@ enum DJSetAgent {
 SWIFT
 } > "$scratch/SessionSmoke.swift"
 swiftc -module-cache-path "$scratch/module-cache" -swift-version 6 "$repo/macos/Mocawave/DJFolderStore.swift" \
-    "$repo/macos/Mocawave/DJPlaylistOrder.swift" "$repo/macos/Mocawave/DJPlaylistFile.swift" "$repo/macos/Mocawave/DJPlaylistShelf.swift" "$repo/macos/Mocawave/DJTrackSort.swift" "$repo/macos/Mocawave/DJTrackName.swift" \
+    "$repo/macos/Mocawave/DJPlaylistOrder.swift" "$repo/macos/Mocawave/DJPlaylistFile.swift" "$repo/macos/Mocawave/DJPlaylistShelf.swift" "$repo/macos/Mocawave/DJPlaylist.swift" "$repo/macos/Mocawave/DJTrackSort.swift" "$repo/macos/Mocawave/DJTrackName.swift" \
     "$repo/macos/Mocawave/Camelot.swift" "$repo/macos/Mocawave/DJAnalysisQueue.swift" "$repo/macos/Mocawave/DJWaveformQueue.swift" \
     "$repo/macos/Mocawave/DJWaveformReader.swift" "$repo/macos/Mocawave/DJGroove.swift" "$repo/macos/Mocawave/DJCopies.swift" "$repo/macos/Mocawave/DJRekordboxLibrary.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
 "$scratch/session-smoke" "$scratch" "$@"

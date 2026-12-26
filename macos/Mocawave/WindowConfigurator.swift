@@ -45,7 +45,7 @@ final class MocaWindowMotion {
         end = nil
     }
 
-    func move(_ window: NSWindow, to end: NSRect, in seconds: TimeInterval = MocaMotion.windowInDuration, done: @escaping () -> Void) {
+    func move(_ window: NSWindow, to end: NSRect, in seconds: TimeInterval = MocaMotion.modeDuration, done: @escaping () -> Void) {
         // Asked again on the way there: carry on.
         if timer != nil, self.end == end { return }
         stop()
@@ -97,7 +97,7 @@ private struct MocaHanging: ViewModifier {
         content
             .frame(minHeight: height, maxHeight: .infinity, alignment: .top)
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .opacity(here ? 1 : 0)
+            .opacity(here ? 1 : 0.5)
             .onAppear { withAnimation(.easeOut(duration: 0.18)) { here = true } }
     }
 }

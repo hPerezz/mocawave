@@ -379,7 +379,7 @@ struct DJLiveSetView: View {
             .disabled(set.order.isEmpty || schedule.slots.contains(where: \.estimated))
             .help("Send this set to rekordbox")
             .popover(isPresented: $showExport, arrowEdge: .top) {
-                DJSetExportView(session: session, store: store, library: library, signals: signals, id: id)
+                DJSetExportView(session: session, store: store, library: library, signals: signals, item: .set(id))
             }
     }
 

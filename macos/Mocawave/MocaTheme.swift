@@ -112,9 +112,9 @@ enum MocaMotion {
     static var drawerOut: Animation {
         reduceMotion ? .easeOut(duration: 0.1) : .easeIn(duration: 0.24)
     }
-    /// Window frame animation matching drawerIn / drawerOut.
-    static var windowInDuration: TimeInterval { reduceMotion ? 0 : 0.32 }
-    static var windowOutDuration: TimeInterval { reduceMotion ? 0 : 0.22 }
+    /// Between Analyze and the library. One edge moves, once and without bounce, so it stays with Reduce Motion:
+    /// without it the window jumps to three times its height.
+    static let modeDuration: TimeInterval = 0.36
 
     static var state: Animation { .easeOut(duration: 0.15) }
     static var pop: Animation {

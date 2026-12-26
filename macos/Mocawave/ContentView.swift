@@ -1879,7 +1879,7 @@ struct ContentView: View {
             window?.minSize = NSSize(width: Self.minimumWindowWidth, height: frameHeight)
             window?.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
         }
-        if sliding { return MocaWindowMotion.shared.move(window, to: frame, in: MocaMotion.windowOutDuration, done: settle) }
+        if sliding { return MocaWindowMotion.shared.move(window, to: frame, in: MocaMotion.modeDuration, done: settle) }
         window.setFrame(frame, display: true, animate: false)
         settle()
     }

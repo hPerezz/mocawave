@@ -93,6 +93,17 @@ struct Fixture {
         let bare = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: [:], parts: parts, anchor: nil, impact: 0, include: .mix).tracks[0]
         precondition(bare.hot.map(\.code) == [.enter, .leave] && bare.cues.count == 2)
         precondition(DJTimedSetExport.lowGap(2.8, 0.8) == "low -2dB" && DJTimedSetExport.lowGap(1, 2) == nil)
+        // A playlist has no mixes: the first beat when it is known, the found sections, and nothing about leaving.
+        let loose = [DJTimedSet.Entry(url: first, start: 0, duration: 100, overlap: 0, cueIn: 0.4), .init(url: second, start: 0, duration: 0, overlap: 0, sureIn: false)]
+        let list = try DJTimedSetExport.prepare(entries: loose, metadata: keyed, cues: cues, parts: parts, anchor: nil, impact: 0, timed: false)
+        precondition(list.tracks.count == 2 && list.tracks.flatMap(\.cues).contains { $0.label == "IN" } && !list.tracks.flatMap(\.cues).contains { ($0.label ?? "").hasPrefix("OUT") })
+        precondition(!list.tracks.flatMap(\.hot).contains { $0.code == .leave } && list.tracks[1].cues.isEmpty && list.playlist.contains { $0.hasPrefix("#EXTINF:-1,") })
+        for _ in 0..<2 {
+            let place = try DJTimedSetExport.saveList(name: "Sun/set", paths: list.playlist, musicRoot: root)
+            precondition(place.path.hasSuffix("Mocawave/Exports/Sun-set") && DJTimedSetExport.playlistFile(in: place)?.lastPathComponent == "Sun-set.m3u8")
+        }
+        let exported = try manager.contentsOfDirectory(atPath: root.appendingPathComponent("Mocawave/Exports").path)
+        precondition(exported == ["Sun-set"])
         let secondFolder = try DJTimedSetExport.save(name: "../Test", entries: entries, metadata: metadata,
                                                       cues: cues, anchor: second, impact: 110, musicRoot: root)
         precondition(folder != secondFolder)

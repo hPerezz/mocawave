@@ -84,19 +84,6 @@ actor AudioCache {
         )
     }
 
-    /// Returns only analysis associated with the exact file stamp supplied by the caller.
-    func closedAnalysis(for key: String, fileSize: UInt64, modificationDate: Date) -> (Int, String)? {
-        guard let entry = cache[key],
-              entry.fileSize == fileSize, entry.modificationDate == modificationDate,
-              let bpm = entry.analyzedBPM, (30...300).contains(bpm),
-              let result = entry.keyAnalysisResult, result.status == .resolved,
-              let camelot = result.camelot, let ring = camelot.last,
-              ring == "A" || ring == "B",
-              let number = Int(camelot.dropLast()), (1...12).contains(number),
-              camelot == "\(number)\(ring)" else { return nil }
-        return (bpm, camelot)
-    }
-
     func store(
         waveformSamples: [Float],
         analyzedBPM: Int?,

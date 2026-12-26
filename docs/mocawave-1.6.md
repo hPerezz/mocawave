@@ -45,8 +45,18 @@ Os seus arquivos não são alterados. Notas e sets ficam no app.
 
 ### Incluir em um set ou playlist
 Clique com o botão direito numa faixa e escolha **Incluir em**. Dá para usar um set, uma playlist, ou criar na hora em **Novo set…**
-e **Nova playlist…**. No set, a faixa vai para o banco. As playlists criadas aqui ficam em `Música/Mocawave/Playlists`. Numa playlist
-que veio de fora, a faixa aparece só no Mocawave: o arquivo dela não muda. As do rekordbox não recebem faixas.
+e **Nova playlist…**. No set, a faixa vai para o banco. As playlists criadas aqui são suas, não deste Mac: com a cópia na nuvem
+ligada, vão para a sua conta e aparecem no outro Mac. Sem a nuvem, ficam guardadas no app. Numa playlist que veio de fora, a faixa aparece só no Mocawave: o arquivo dela não muda. As do rekordbox não recebem faixas.
+
+O **+** ao lado de **Pastas e playlists** cria uma playlist vazia.
+
+### Ordenar a lista
+Clique no título de uma coluna para ordenar, e de novo para inverter. **Gênero** já junta gênero, BPM e tom. Com **⇧** apertado, o
+clique soma outra coluna, e os números mostram qual vem primeiro. Arrastar faixas só funciona na ordem original.
+
+### Exportar uma playlist
+Na página da playlist, **Exportar** manda as faixas e os cues para o mesmo arquivo do rekordbox usado pelos sets (passo 5) e guarda
+um `.m3u8` para outros apps em `Música/Mocawave/Exports`.
 
 ### Playlists do rekordbox
 
@@ -92,6 +102,12 @@ funcionar; o resto do app continua.
 - **Ponto de mixagem:** cada linha mostra quantos compassos dura a mixagem com a faixa anterior. Passe o mouse para ver
   onde uma entra e a outra está. **1?** em laranja avisa que o "1" do compasso não é certo em uma das duas: ouça antes.
   Para corrigir, toque a faixa, pare em um "1", clique nela com o botão direito e escolha **O "1" é aqui**.
+- **Set a partir de playlists:** em qualquer lista, clique em **Criar set** e marque uma ou mais playlists. Você pode levar
+  todas as faixas, na ordem em que estão, ou escolher uma duração. Com duração, o Mocawave escolhe faixas de BPM próximo, dá
+  preferência às de 4 e 5 estrelas e ordena por energia e tom. O resto espera no banco.
+- **Pelo chat:** peça a ideia do set. A IA primeiro junta numa playlist tudo o que combina, sem se prender a tom e BPM, mostra
+  para você e só então monta o set, dessa playlist ou de várias.
+- **Arquivar:** no botão direito de um set, tira da lista sem apagar. Ele fica em **Arquivados**.
 - **Auto Mix:** ligue o botão acima da lista e toque uma faixa do set. Quando ela chega à linha tracejada, a próxima entra
   sozinha, na batida, e os graves passam de uma para a outra no meio da mixagem. A anterior toca até a outra linha
   tracejada, e a contagem embaixo da onda diz quanto falta para cada uma. Se o BPM é diferente,
@@ -106,7 +122,7 @@ funcionar; o resto do app continua.
 - **Estrelas e comentário:** no player, dê de 1 a 5 estrelas. Com a nota dada, deixe o mouse nas estrelas: abre um menu com o
   comentário e a opção de escrever ou editar.
   Clicar na mesma estrela limpa a nota. Também dá pelo botão direito, em **Nota** e **Escrever comentário…**. As faixas com
-  4 e 5 estrelas ficam em **Favoritas**, na lateral. Quando o chat monta um set, ele vê primeiro as mais bem avaliadas e lê os
+  4 e 5 estrelas aparecem com o filtro **Favoritas**, em **Todas as faixas**. Quando o chat monta um set, ele vê primeiro as mais bem avaliadas e lê os
   comentários. Em **Trocar**, a nota desempata entre faixas que combinam parecido. O arquivo de áudio não muda.
 - **Passagens:** no set, clique na coluna da passagem (o sinal ao lado de "32 bars") para dizer se ela **funciona** ou **não
   funciona** e escrever por quê. **Ouvir** toca a partir de um pouco antes da passagem, com o Auto Mix ligado. Tocando com
