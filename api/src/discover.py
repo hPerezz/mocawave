@@ -60,7 +60,7 @@ def songs(value, name, most, ids=False):
                 raise Told(f"{v['id']} is not an id from discover_like. Send artist and title instead.")
         elif not all(isinstance(v.get(k), str) and v[k].strip() for k in ("artist", "title")):
             raise Told("Each track needs its artist and its title" + (", or an id from discover_like." if ids else "."))
-    return [{k: str(x)[:300] for k, x in v.items() if x is not None} for v in value]
+    return [{k: words(v, k, 10) if k in ("lists", "out_of") else str(x)[:300] for k, x in v.items() if x is not None} for v in value]
 
 
 def own(ids, cloud):
@@ -95,6 +95,8 @@ def search(cloud, body):
 def like(given, cloud):
     ids, artists, genres = words(given, "tracks", 500), words(given, "artists", 30), words(given, "genres", 10)
     named = songs(given.get("songs") or [], "songs", 50)
+    if given.get("list"):
+        named = (named + [{"artist": r["artist"], "title": r["title"]} for r in inside(given["list"], wished(cloud))])[:50]
     if not (ids or artists or genres or named):
         raise Told("Say where to start: tracks of the library, songs by name, artists or genres.")
     look, since, many = given.get("look") or "vibe", given.get("since"), given.get("limit") or 40
@@ -195,7 +197,7 @@ def best(row, results):
         return None
     wrong, _, _, r = min(fits, key=lambda f: f[:3])
     return {"artist": r.get("artistName"), "title": r.get("trackName"), "year": (r.get("releaseDate") or "")[:4], "album": r.get("collectionName"),
-            "seconds": round((r.get("trackTimeMillis") or 0) / 1000), "link": (r.get("trackViewUrl") or "").replace("&uo=4", ""), "preview": r.get("previewUrl"), "art": r.get("artworkUrl100"), "same": not wrong}
+            "seconds": round((r.get("trackTimeMillis") or 0) / 1000), "link": (r.get("trackViewUrl") or "").replace("&uo=4", ""), "preview": r.get("previewUrl"), "art": r.get("artworkUrl100"), "genre": r.get("primaryGenreName") or "", "same": not wrong}
 
 
 def turn(until):
@@ -231,14 +233,15 @@ def shop(rows, cloud):
     file = cloud.folder / "apple.json"
     kept, until = read(file, {}), time.monotonic() + PATIENCE
     keys = [json.dumps([r["names"], r["base"], r["version"]], ensure_ascii=False) for r in rows]
-    new = {k: r for k, r in zip(keys, rows) if not (k in kept and time.time() - kept[k]["at"] < FRESH)}
+    # Answers from before the genre was kept are asked again, and serve until the new one comes.
+    new = {k: r for k, r in zip(keys, rows) if not (k in kept and time.time() - kept[k]["at"] < FRESH and "genre" in (kept[k]["is"] or {"genre": ""}))}
     with ThreadPoolExecutor(4) as several:
         found = dict(zip(new, several.map(lambda r: apple(r, until), new.values())))
     if fresh := {k: {"at": time.time(), "is": v} for k, v in found.items() if v != "later"}:
         with lock:
             now = {k: v for k, v in read(file, {}).items() if time.time() - v["at"] < FRESH}
             write(file, {**now, **fresh})
-    return [found[k] if k in found else kept[k]["is"] for k in keys]
+    return [found[k] if k in found and not (found[k] == "later" and k in kept) else kept[k]["is"] for k in keys]
 
 
 def checked(sent, cloud):
@@ -321,26 +324,63 @@ def save(given, cloud):
 def answer(given, cloud):
     done = save(given, cloud)
     said = {"keep": "saved in the wishlist", "pass": "passed on", "have": "marked as already theirs", "not_now": "left for later", "undo": "forgotten", "unknown": "NOT SAVED: not found, send its artist and title"}
-    return "\n".join(f"{song(d)}: {said[d['answer']]}" for d in done)
+    return "\n".join(f"{song(d)}: {said[d['answer']]}" + (f" and in {', '.join(d['lists'])}" if d.get("lists") else "") for d in done)
 
 
 def all_kept(cloud):
-    return cloud.ask("/rest/v1/discover_answers?select=artist,title,link,origin,reason,answered_at&answer=eq.keep&order=answered_at.desc&limit=200", headers={"Accept-Profile": "mocawave"}, timeout=20)
+    return cloud.ask("/rest/v1/discover_answers?select=artist,title,link,origin,reason,answered_at,lists&answer=eq.keep&order=answered_at.desc&limit=500", headers={"Accept-Profile": "mocawave"}, timeout=20)
 
 
 def wished(cloud):
-    """What they kept and still do not have."""
+    """What they kept. A track that reached the library leaves the Wishlist, and stays, marked, in the lists they made."""
     rows = all_kept(cloud)
     there = rpc(cloud, "discover_check", {"songs": [{"artist": r["artist"], "title": r["title"]} for r in rows]}) if rows else []
-    return [r for r, t in zip(rows, there) if not t.get("have")]
+    rows = [{**r, "lists": r.get("lists") or [], "have": bool(t.get("have"))} for r, t in zip(rows, there)]
+    return [r for r in rows if r["lists"] or not r["have"]]
+
+
+def named_lists(rows):
+    return sorted({name for r in rows for name in r["lists"]}, key=str.lower)
+
+
+def inside(name, rows):
+    """The tracks of one list. The Wishlist is what they still have to get."""
+    if not isinstance(name, str):
+        raise Told("list is the name of a list.")
+    name = " ".join(name.split()).lower()
+    if name in ("", "wishlist"):
+        return [r for r in rows if not r["have"]]
+    if found := [r for r in rows if name in map(str.lower, r["lists"])]:
+        return found
+    raise Told(f"There is no list with this name. Their lists: {', '.join(['Wishlist', *named_lists(rows)])}.")
 
 
 def listed(given, cloud):
     rows = wished(cloud)
-    if not rows:
-        return "The wishlist is empty."
-    return f"{len(rows)} in the wishlist, newest first. Nothing was bought or downloaded.\n" + "\n".join(
-        " | ".join(x for x in (song(r), r["answered_at"][:10], r.get("reason"), r.get("link")) if x) for r in rows)
+    here, name = inside(given.get("list") or "", rows), given.get("list") or "Wishlist"
+    count = lambda name: f"{name} ({len(inside(name, rows))})"
+    return "\n".join([f"{len(here)} in {name}, newest first. Nothing was bought or downloaded." if here else f"{name} is empty.",
+                      *(" | ".join(x for x in (song(r), r["answered_at"][:10], "already in the library" if r["have"] else "", r["lists"] and "lists: " + ", ".join(r["lists"]), r.get("reason"), r.get("link")) if x) for r in here),
+                      "Their lists: " + ", ".join(map(count, ["Wishlist", *named_lists(rows)])) + "."])
+
+
+def rename(given, cloud):
+    """How many tracks were in the list."""
+    old, new = (" ".join(str(given.get(k) or "").split())[:60] for k in ("list", "new_name"))
+    if not old or old.lower() == "wishlist":
+        raise Told("The Wishlist keeps its name. Say which of the other lists.")
+    if new.lower() == "wishlist":
+        raise Told("Wishlist is the name of the main list. Choose another.")
+    return rpc(cloud, "discover_rename", {"list": old, "new_name": new or None})
+
+
+def edit_list(given, cloud):
+    if bool(given.get("new_name")) == (given.get("delete") is True):
+        raise Told("Send new_name, or delete true.")
+    done = rename(given, cloud)
+    if not done:
+        raise Told("There is no list with this name. list_kept shows them.")
+    return f"{given['list']} is now {given['new_name']}, with {done} tracks." if given.get("new_name") else f"{given['list']} is gone. Its {done} tracks stay in the Wishlist."
 
 
 def guide(given, cloud):
@@ -351,7 +391,7 @@ def guide(given, cloud):
     return text.split("---", 2)[2].strip()
 
 
-DOES = {"discover_like": like, "propose_tracks": propose, "search_guide": guide, "answer_suggestion": answer, "list_kept": listed}
+DOES = {"discover_like": like, "propose_tracks": propose, "search_guide": guide, "answer_suggestion": answer, "list_kept": listed, "edit_wishlist": edit_list}
 
 
 # The same, for the Discover screen of the app: names in, rows out
@@ -397,15 +437,15 @@ def app_shop(given, cloud):
     for r in rows:
         there = r.get("there")
         state = "later" if there == "later" else "none" if not there else "same" if there["same"] else "other"
-        told.append({"state": state, **({k: there.get(k) for k in ("artist", "title", "year", "seconds", "link", "preview", "art")} if state in ("same", "other") else {})})
+        told.append({"state": state, **({k: there.get(k) for k in ("artist", "title", "year", "seconds", "link", "preview", "art", "genre")} if state in ("same", "other") else {})})
     return {"tracks": told}
 
 
 def app_kept(given, cloud):
-    return {"kept": [{"artist": r["artist"], "title": r["title"], "link": r.get("link")} for r in wished(cloud)]}
+    return {"kept": [{k: r.get(k) for k in ("artist", "title", "link", "lists", "have")} for r in wished(cloud)]}
 
 
-APP = {"find": app_find, "shop": app_shop, "kept": app_kept, "answer": lambda given, cloud: {"saved": [d["answer"] != "unknown" for d in save(given, cloud)]}}
+APP = {"find": app_find, "shop": app_shop, "kept": app_kept, "list": lambda given, cloud: {"tracks": rename(given, cloud)}, "answer": lambda given, cloud: {"saved": [d["answer"] != "unknown" for d in save(given, cloud)]}}
 
 
 def screen(name, given, cloud):

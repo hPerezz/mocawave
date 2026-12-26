@@ -2,13 +2,20 @@ import AVFoundation
 import Combine
 import Foundation
 
+/// How far the preview is, on its own so that only its wave is drawn again as it plays.
+@MainActor
+final class DJPreviewClock: ObservableObject {
+    nonisolated deinit {}
+    @Published fileprivate(set) var progress = 0.0
+}
+
 /// The Discover screen, and the Suggested part of each set and playlist: music the DJ does not have, from what DJs play around the music they do have. Moca searches the
 /// cloud (api/src/discover.py), so the chat and this screen share the same answers. Nothing is bought or downloaded.
 @MainActor
 final class DJDiscover: ObservableObject {
     nonisolated deinit {}
 
-    enum Start: Hashable { case library, set(UUID), track(URL) }
+    enum Start: Hashable { case library, set(UUID), track(URL), list(String?) }
     /// What counts most: the same sets, what was played right after, or other artists of those sets.
     enum Look: String, CaseIterable, Sendable { case vibe, after, artists }
     enum Answer: String, Sendable { case keep, pass, have, later = "not_now", undo }
@@ -19,6 +26,9 @@ final class DJDiscover: ObservableObject {
         var found: DJSetAgent.Fresh?
         var link: String?
         var said: Answer?
+        /// Only for the favorites: the lists it is in besides the Wishlist, and whether it reached the library.
+        var lists: [String] = []
+        var have = false
         /// How Moca knows the track.
         var name: [String: String] { found.map { ["id": $0.id] } ?? ["artist": artist, "title": title] }
     }
@@ -33,6 +43,8 @@ final class DJDiscover: ObservableObject {
     @Published private(set) var look = Look.vibe
     @Published private(set) var newArtists = false
     @Published var showsKept = false { didSet { opened = nil; hush() } }
+    /// The list on screen, of those the person made. nil is the Wishlist.
+    @Published var list: String? { didSet { opened = nil; hush() } }
     @Published private(set) var rows: [Row] = []
     @Published private(set) var kept: [Row] = []
     @Published private(set) var busy = false
@@ -55,13 +67,17 @@ final class DJDiscover: ObservableObject {
     private var search: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var loaded = Date.distantPast
+    /// The waves of the previews heard so far, by their address.
+    @Published private(set) var waves: [String: DJWaveformBars] = [:]
+    let clock = DJPreviewClock()
+    private var ticking: Any?
     private var player: AVPlayer?
     private var ended: NSObjectProtocol?
     private var last: String?
 
     /// Favorites stay where they are and do not take the place of one that waits for an answer.
     var visible: [Row] {
-        if showsKept { return kept }
+        if showsKept { return inside(list) }
         var waiting = 0
         return Array(rows.prefix { row in
             if row.said != .keep { waiting += 1 }
@@ -71,6 +87,65 @@ final class DJDiscover: ObservableObject {
 
     /// Nothing was asked for yet, so there is nothing to say about it.
     var untouched: Bool { loaded == .distantPast && problem == nil }
+
+    // MARK: Lists
+
+    /// The Wishlist is what is still to get. A list of the person's keeps its tracks after they arrive.
+    func inside(_ list: String?) -> [Row] { kept.filter { row in list.map(row.lists.contains) ?? !row.have } }
+
+    /// The lists the person made. One exists while a track is in it.
+    var lists: [String] { Set(kept.flatMap(\.lists)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } }
+
+    func lists(of row: Row) -> [String] { saved(row)?.lists ?? [] }
+
+    private func saved(_ row: Row) -> Row? {
+        let id = row.found == nil ? row.id : Self.key(row.artist, row.title)
+        return kept.first { $0.id == id }
+    }
+
+    func open(_ list: String?) {
+        showsKept = true
+        self.list = list
+    }
+
+    /// Puts a track in a list, or takes it out. In a list it is also in the Wishlist.
+    func put(_ row: Row, in name: String, _ on: Bool = true) {
+        guard let name = Self.clean(name) else { return }
+        let list = lists.first { $0.lowercased() == name.lowercased() } ?? name
+        problem = nil
+        if saved(row) == nil { keep(row) }
+        let id = saved(row)?.id
+        guard let at = kept.firstIndex(where: { $0.id == id }), kept[at].lists.contains(list) != on else { return }
+        if on { kept[at].lists = (kept[at].lists + [list]).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } } else { kept[at].lists.removeAll { $0 == list } }
+        settleList()
+        send(.keep, row, lists: on ? [list] : [], outOf: on ? [] : [list])
+    }
+
+    /// Another name for a list, or nil to undo it.
+    func rename(_ list: String, to name: String?) {
+        let new = name.flatMap(Self.clean)
+        guard name == nil || new != nil, new != list else { return }
+        let there = new.map { new in lists.first { $0 != list && $0.lowercased() == new.lowercased() } ?? new }
+        for at in kept.indices where kept[at].lists.contains(list) {
+            kept[at].lists = Set(kept[at].lists.compactMap { $0 == list ? there : $0 }).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
+        if self.list == list { self.list = there }
+        settleList()
+        problem = nil
+        after { try await DJSetAgent.rename(list: list, to: there) }
+    }
+
+    /// The names a list can have: not empty, not the one of the Wishlist.
+    static func clean(_ name: String) -> String? {
+        let name = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
+        return name.isEmpty || name.lowercased() == "wishlist" ? nil : name
+    }
+
+    /// A list without tracks is gone, and a track of the library in none of them too.
+    private func settleList() {
+        kept.removeAll { $0.have && $0.lists.isEmpty }
+        if let list, !lists.contains(list) { self.list = nil }
+    }
 
     // MARK: Finding
 
@@ -149,7 +224,8 @@ final class DJDiscover: ObservableObject {
     }
 
     private func show(_ list: [DJSetAgent.Kept]) {
-        kept = list.map { Row(id: Self.key($0.artist, $0.title), artist: $0.artist, title: $0.title, link: $0.link) }
+        kept = list.map { Row(id: Self.key($0.artist, $0.title), artist: $0.artist, title: $0.title, link: $0.link, lists: $0.lists ?? [], have: $0.have ?? false) }
+        settleList()
     }
 
     private static func key(_ artist: String, _ title: String) -> String { "\(artist)\n\(title)" }
@@ -194,14 +270,44 @@ final class DJDiscover: ObservableObject {
         ended = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.hush() }
         }
+        clock.progress = 0
+        ticking = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak clock, weak item] time in
+            MainActor.assumeIsolated {
+                guard let length = item?.duration.seconds, length.isFinite, length > 0 else { return }
+                clock?.progress = min(1, max(0, time.seconds / length))
+            }
+        }
         self.player = player
         playing = id
         player.play()
+        draw(preview, url)
+    }
+
+    func wave(of row: Row) -> DJWaveformBars? { shop[row.id]?.preview.flatMap { waves[$0] } }
+
+    /// The preview is read once for its wave, from a copy that is gone right after. Without it the line stays flat.
+    private func draw(_ preview: String, _ url: URL) {
+        guard waves[preview] == nil else { return }
+        Task {
+            guard let bars = await Self.bars(url) else { return }
+            waves[preview] = bars
+        }
+    }
+
+    private nonisolated static func bars(_ url: URL) async -> DJWaveformBars? {
+        guard let (there, _) = try? await URLSession.shared.download(from: url) else { return nil }
+        // The reader goes by the ending of the name.
+        let file = there.deletingLastPathComponent().appendingPathComponent("\(UUID().uuidString).\(url.pathExtension)")
+        defer { for left in [there, file] { try? FileManager.default.removeItem(at: left) } }
+        guard (try? FileManager.default.moveItem(at: there, to: file)) != nil else { return nil }
+        return await Task.detached(priority: .userInitiated) { DJWaveformReader.bars(file) }.value
     }
 
     /// Stops the preview.
     func hush() {
         player?.pause()
+        if let ticking { player?.removeTimeObserver(ticking) }
+        ticking = nil
         player = nil
         ended.map(NotificationCenter.default.removeObserver)
         ended = nil
@@ -230,22 +336,41 @@ final class DJDiscover: ObservableObject {
             rows.removeAll { $0.said != nil && $0.said != .keep && $0.id != row.id }
             guard let at = rows.firstIndex(where: { $0.id == row.id }) else { return }
             rows[at].said = answer == .undo ? nil : answer
-            let id = Self.key(row.artist, row.title)
-            kept.removeAll { $0.id == id }
-            if answer == .keep { kept.insert(Row(id: id, artist: row.artist, title: row.title, link: shop[row.id]?.link), at: 0); shop[id] = shop[row.id] }
+            kept.removeAll { $0.id == Self.key(row.artist, row.title) }
+            if answer == .keep { keep(row) }
         }
+        settleList()
+        send(answer, row, why: why)
+    }
+
+    private func keep(_ row: Row) {
+        let id = Self.key(row.artist, row.title)
+        if let at = rows.firstIndex(where: { $0.id == row.id }) { rows[at].said = .keep }
+        kept.insert(Row(id: id, artist: row.artist, title: row.title, link: shop[row.id]?.link), at: 0)
+        shop[id] = shop[row.id]
+    }
+
+    private func send(_ answer: Answer, _ row: Row, why: String? = nil, lists: [String] = [], outOf: [String] = []) {
         var told = row.name
         told["answer"] = answer.rawValue
         told["reason"] = why
         told["link"] = shop[row.id]?.link ?? row.link
-        let before = sending, inKept = showsKept
+        let inKept = showsKept, sent = told
+        after {
+            guard try await DJSetAgent.say(sent, lists: lists, outOf: outOf) else { throw DJSetAgent.Problem(code: "unknown", message: String(localized: "This answer was not saved. Try again.")) }
+        } failed: { [weak self] in
+            if !inKept, let self, let at = self.rows.firstIndex(where: { $0.id == row.id }) { self.rows[at].said = row.said }
+        }
+    }
+
+    /// One answer after the other. What could not be saved goes back to how the cloud has it.
+    private func after(_ act: @escaping () async throws -> Void, failed: @escaping () -> Void = {}) {
+        let before = sending
         sending = Task {
             await before?.value
-            do {
-                guard try await DJSetAgent.say(told) else { throw DJSetAgent.Problem(code: "unknown", message: String(localized: "This answer was not saved. Try again.")) }
-            } catch {
+            do { try await act() } catch {
                 problem = error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "This answer was not saved. Try again."))
-                if !inKept, let at = rows.firstIndex(where: { $0.id == row.id }) { rows[at].said = row.said }
+                failed()
                 try? await readKept()
             }
         }

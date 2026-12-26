@@ -10,7 +10,7 @@ print "MOCAWAVE_CLOUD_URL=http://127.0.0.1:$base\nMOCAWAVE_CLOUD_KEY=public-key\
 mkdir -p $box/cloud
 python3 $repo/api/src/server.py > $box/log 2>&1 & moca=$!
 python3 - <<'PY'
-import hashlib, json, os, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+import hashlib, json, os, pathlib, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 box, repo = os.environ["BOX"], os.environ["REPO"]
 sys.path[:0] = [repo + "/api/src", repo + "/api"]
@@ -25,6 +25,9 @@ def row(artist, title, base, version="", **more): return {"artist": artist, "tit
 CHECK = {"Tune (X Remix)": row("Other", "Tune (X Remix)", "tune", "x", id="d7", shows=1, have_version="Other - Tune"), "Mine": row("Band", "Mine", "mine", have="Band - Mine"),
          "Nope": row("Old", "Nope", "nope", answer="pass"), "Real": row("New", "Real (Original Mix)", "real"), "Madeup": row("Ghost", "Madeup", "madeup"), "Cover": row("New", "Cover", "cover"), "Clash": {**row("One vs Two", "Clash", "clash"), "names": ["one", "two"]}}
 SHOP = [("New", "Real (2009 Remaster)", "2009"), ("New", "Real", "1981"), ("New", "Real (Someone Remix)", "1980"), ("Tribute Band", "Real", "1970"), ("Other", "Tune", "2020"), ("Other", "Tune (X Extended Remix)", "2024"), ("New", "Cover (Live)", "1985"), ("New", "Real Life", "1979"), ("New", "Real (feat. Somebody) [2017 Revision]", "1978"), ("One", "Clash", "1990")]
+KEPT = [{"artist": "New", "title": "Real", "link": "https://music.example/Real", "origin": "web", "reason": "for warm-up", "answered_at": "2026-12-25T10:00:00Z", "lists": ["Afro"]},
+        {"artist": "Band", "title": "Mine", "link": None, "origin": "memory", "reason": None, "answered_at": "2026-12-24T10:00:00Z", "lists": ["Afro", "Remix ideas"]},
+        {"artist": "Band", "title": "Mine", "link": None, "origin": "memory", "reason": None, "answered_at": "2026-12-23T10:00:00Z", "lists": []}]
 class Fake(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
     def say(self, body, status=200):
@@ -34,9 +37,9 @@ class Fake(BaseHTTPRequestHandler):
         if url.path == "/search":
             assert not self.headers.get("Authorization") and not self.headers.get("apikey") and set(q) == {"term", "entity", "limit"}
             shop.append(q["term"])
-            return self.say({"results": [{"kind": "song", "artistName": a, "trackName": t, "releaseDate": y + "-01-01", "trackTimeMillis": 200000, "trackViewUrl": "https://music.example/" + urllib.parse.quote(t) + "?i=1&uo=4", "previewUrl": "https://p.example/1"} for a, t, y in SHOP]})
+            return self.say({"results": [{"kind": "song", "artistName": a, "trackName": t, "releaseDate": y + "-01-01", "trackTimeMillis": 200000, "primaryGenreName": "House", "trackViewUrl": "https://music.example/" + urllib.parse.quote(t) + "?i=1&uo=4", "previewUrl": "https://p.example/1"} for a, t, y in SHOP]})
         assert self.headers["Authorization"] == "Bearer tok" and self.headers["Accept-Profile"] == "mocawave" and q["answer"] == "eq.keep"
-        self.say([{"artist": "New", "title": "Real", "link": "https://music.example/Real", "origin": "web", "reason": "for warm-up", "answered_at": "2026-12-25T10:00:00Z"}])
+        self.say(KEPT)
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); name = self.path.rsplit("/", 1)[1]
         assert self.headers["Authorization"] == "Bearer tok" and self.headers["Content-Profile"] == "mocawave"
@@ -46,7 +49,9 @@ class Fake(BaseHTTPRequestHandler):
             return self.say({"message": "canceling statement due to statement timeout"}, 500) if body.get("genres") == ["Everything"] else self.say(FOUND)
         if name == "discover_check":
             return self.say([CHECK["Tune (X Remix)"] if s.get("id") == "d7" else CHECK[s["title"]] for s in body["songs"]])
-        self.say([{"artist": a.get("artist", "Other"), "title": a.get("title", "Tune (X Remix)"), "answer": a["answer"]} for a in body["answers"]])
+        if name == "discover_rename":
+            return self.say(2 if body["list"].lower() == "afro" else 0)
+        self.say([{"lists": a.get("lists", []), "artist": a.get("artist", "Other"), "title": a.get("title", "Tune (X Remix)"), "answer": a["answer"]} for a in body["answers"]])
 threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", int(os.environ["BASE_PORT"])), Fake).serve_forever, daemon=True).start()
 for _ in range(100):
     try:
@@ -94,7 +99,21 @@ text, bad = use("answer_suggestion", tracks=[{"artist": "New", "title": "Real", 
 assert not bad and text == "New - Real: saved in the wishlist\nOther - Tune (X Remix): passed on", text
 assert calls[-1] == ("discover_answer", {"answers": [{"artist": "New", "title": "Real", "answer": "keep", "reason": "for warm-up", "origin": "web"}, {"id": "d7", "answer": "pass", "link": "https://music.example/Tune%20%28X%20Extended%20Remix%29?i=1"}]}), calls[-1]
 n = len(calls); assert use("answer_suggestion", tracks=[{"id": "d7", "answer": "love"}])[1] and calls[-1][0] == "discover_check"
-text, bad = use("list_kept"); assert not bad and "New - Real | 2026-12-25 | for warm-up | https://music.example/Real" in text
+text, bad = use("list_kept")
+assert not bad and text == "1 in Wishlist, newest first. Nothing was bought or downloaded.\nNew - Real | 2026-12-25 | lists: Afro | for warm-up | https://music.example/Real\nTheir lists: Wishlist (1), Afro (2), Remix ideas (1).", text
+
+# Other lists: a track they already have stays in them, marked. A list can start a search, change its name or be undone.
+text, bad = use("list_kept", list=" remix  IDEAS"); assert not bad and "Band - Mine | 2026-12-24 | already in the library | lists: Afro, Remix ideas" in text and "New - Real" not in text, text
+text, bad = use("list_kept", list="Techno"); assert bad and "Wishlist, Afro, Remix ideas" in text, text
+text, bad = use("answer_suggestion", tracks=[{"id": "d7", "answer": "keep", "lists": ["Afro", "2026"], "out_of": ["Remix ideas"]}])
+assert not bad and text == "Other - Tune (X Remix): saved in the wishlist and in Afro, 2026", text
+assert calls[-1][1]["answers"][0]["lists"] == ["Afro", "2026"] and calls[-1][1]["answers"][0]["out_of"] == ["Remix ideas"], calls[-1]
+assert use("answer_suggestion", tracks=[{"id": "d7", "answer": "keep", "lists": [1]}])[1]
+assert not use("discover_like", list="afro")[1] and calls[-1][1]["songs"] == [{"artist": "New", "title": "Real"}, {"artist": "Band", "title": "Mine"}], calls[-1]
+assert use("edit_wishlist", list="Afro", new_name="Afro house") == ("Afro is now Afro house, with 2 tracks.", False) and calls[-1] == ("discover_rename", {"list": "Afro", "new_name": "Afro house"})
+assert use("edit_wishlist", list="Afro", delete=True)[0].endswith("stay in the Wishlist.") and calls[-1][1]["new_name"] is None
+n = len(calls); assert all(use("edit_wishlist", **g)[1] for g in ({"list": "Wishlist", "delete": True}, {"list": "Afro"}, {"list": "Afro", "new_name": "x", "delete": True}, {"list": "Afro", "new_name": "wishlist"})) and len(calls) == n
+assert use("edit_wishlist", list="Techno", delete=True)[1]
 
 # The Discover screen of the app: the same answers as rows. A file the cloud does not have yet goes by its name.
 def screen(name, **given):
@@ -112,14 +131,26 @@ assert calls[n][1].get("genres") is None and calls[n + 1] == ("discover_like", {
 assert screen("find", tracks=[{"path": path}], genres=["Everything"])["found"][0]["id"] == "d7"
 assert [r["id"] for r in discover.blend([{"id": "a"}, {"id": "b"}, {"id": "c"}], [{"id": "z"}, {"id": "c"}])] == ["c", "a", "b", "z"]
 got = screen("shop", tracks=[{"id": "d7"}] + [{"artist": "a", "title": t} for t in ("Madeup", "Cover", "Mine")])["tracks"]
-assert [t["state"] for t in got] == ["same", "none", "other", "none"] and got[0]["preview"] and got[0]["link"].startswith("https://"), got
-assert screen("kept") == {"kept": [{"artist": "New", "title": "Real", "link": "https://music.example/Real"}]}
-CHECK["Real"]["have"] = "New - Real"; assert screen("kept") == {"kept": []} and use("list_kept")[0] == "The wishlist is empty."   # it reached the library
+assert [t["state"] for t in got] == ["same", "none", "other", "none"] and got[0]["preview"] and [t.get("genre") for t in got] == ["House", None, "House", None] and got[0]["link"].startswith("https://"), got
+assert screen("kept") == {"kept": [{"artist": "New", "title": "Real", "link": "https://music.example/Real", "lists": ["Afro"], "have": False}, {"artist": "Band", "title": "Mine", "link": None, "lists": ["Afro", "Remix ideas"], "have": True}]}
+assert screen("list", list="Afro", new_name="House") == {"tracks": 2}
+CHECK["Real"]["have"] = "New - Real"; assert [t["have"] for t in screen("kept")["kept"]] == [True, True] and use("list_kept")[0].startswith("Wishlist is empty.")   # it reached the library
 assert screen("answer", tracks=[{"id": "d7", "answer": "not_now"}]) == {"saved": [True]} and calls[-1][1]["answers"][0]["answer"] == "not_now"
 assert screen("answer", tracks=[{"id": "d7", "answer": "love"}])["error"] == "bad_request"
 
 # The first search after a quiet while can pass the time limit: it is tried once more.
 slow.append(1); assert screen("find", tracks=[{"path": path}])["known"] == 1 and not slow
+
+# An answer from before the genre was kept is asked again. While the shop cannot be asked, the old one serves.
+class Old: folder = pathlib.Path(tempfile.mkdtemp())
+row = {"names": ["other"], "base": "tune", "version": "x remix", "names_shown": "Other", "title_shown": "Tune (X Remix)"}
+key = json.dumps([row["names"], row["base"], row["version"]], ensure_ascii=False)
+(Old.folder / "apple.json").write_text(json.dumps({key: {"at": time.time(), "is": {"title": "Old", "same": True}}})); before = list(discover.asked), len(shop)
+wait, discover.PATIENCE = discover.PATIENCE, 0; discover.asked[:] = [time.monotonic()] * discover.A_MINUTE
+assert discover.shop([row], Old)[0]["title"] == "Old"
+discover.PATIENCE = wait; discover.asked[:] = []
+assert discover.shop([row], Old)[0]["genre"] == "House" and discover.shop([row], Old)[0]["genre"] == "House" and len(shop) == before[1] + 1
+discover.asked[:] = before[0]; shop.pop()
 
 # The shop's limit: past it, the answer says what is left instead of waiting forever.
 discover.asked[:] = [time.monotonic()] * discover.A_MINUTE

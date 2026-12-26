@@ -163,11 +163,12 @@ nonisolated enum DJSetAgent {
     /// What Apple's shop has of a track. `state` is same, other (only another version), none, or later when it could not be asked yet.
     struct Shop: Decodable, Equatable, Sendable {
         var state: String
-        var artist, title, year, link, preview, art: String?
+        var artist, title, year, link, preview, art, genre: String?
         var seconds: Int?
     }
 
-    struct Kept: Decodable, Equatable, Sendable { var artist, title: String; var link: String? }
+    /// `lists` are the ones the person made; the Wishlist is every track that is not in the library yet.
+    struct Kept: Decodable, Equatable, Sendable { var artist, title: String; var link: String?; var lists: [String]?; var have: Bool? }
 
     /// `known` is how many of the tracks sent were found in the sets.
     static func discover(_ tracks: [[String: String]], look: String, newArtists: Bool, genres: [String] = []) async throws -> (known: Int, found: [Fresh]) {
@@ -189,10 +190,19 @@ nonisolated enum DJSetAgent {
     }
 
     /// False when Discover did not recognise the track, so nothing was saved.
-    static func say(_ track: [String: String]) async throws -> Bool {
+    static func say(_ track: [String: String], lists: [String] = [], outOf: [String] = []) async throws -> Bool {
         struct Answer: Decodable { let saved: [Bool] }
-        let answer: Answer = try await ask("discover/answer", ["tracks": [track]])
+        var sent: [String: Any] = track
+        if !lists.isEmpty { sent["lists"] = lists }
+        if !outOf.isEmpty { sent["out_of"] = outOf }
+        let answer: Answer = try await ask("discover/answer", ["tracks": [sent]])
         return answer.saved.first == true
+    }
+
+    /// Another name for a list, or none to undo it. Its tracks stay in the Wishlist.
+    static func rename(list: String, to name: String?) async throws {
+        struct Answer: Decodable { let tracks: Int }
+        let _: Answer = try await ask("discover/list", ["list": list, "new_name": name ?? ""])
     }
 
     // MARK: The copy in the cloud

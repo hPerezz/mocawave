@@ -6775,46 +6775,6 @@
         }
       }
     },
-    "Favorites %lld": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Favoritas %lld"
-          }
-        }
-      }
-    },
-    "Favorite": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Favoritar"
-          }
-        }
-      }
-    },
-    "Take out of favorites": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tirar das favoritas"
-          }
-        }
-      }
-    },
-    "No favorites yet": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma favorita ainda"
-          }
-        }
-      }
-    },
     "Click the heart on a track to find it in the stores later. It leaves this list when it is in your library.": {
       "localizations": {
         "pt-BR": {
@@ -6961,6 +6921,186 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limpar busca"
+          }
+        }
+      }
+    },
+    "Wishlist %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wishlist %lld"
+          }
+        }
+      }
+    },
+    "Your wishlist is empty": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua wishlist está vazia"
+          }
+        }
+      }
+    },
+    "Take out of the wishlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar da wishlist"
+          }
+        }
+      }
+    },
+    "Add to the wishlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pôr na wishlist"
+          }
+        }
+      }
+    },
+    "Find Music Like This List": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar músicas como as desta lista"
+          }
+        }
+      }
+    },
+    "List options": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opções da lista"
+          }
+        }
+      }
+    },
+    "Rename “%@”…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear “%@”…"
+          }
+        }
+      }
+    },
+    "Undo “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer “%@”"
+          }
+        }
+      }
+    },
+    "Its tracks stay in the Wishlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As faixas continuam na Wishlist"
+          }
+        }
+      }
+    },
+    "Open “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir “%@”"
+          }
+        }
+      }
+    },
+    "Put in a list": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pôr numa lista"
+          }
+        }
+      }
+    },
+    "Lists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listas"
+          }
+        }
+      }
+    },
+    "New List…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova lista…"
+          }
+        }
+      }
+    },
+    "New list": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova lista"
+          }
+        }
+      }
+    },
+    "Rename list": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear lista"
+          }
+        }
+      }
+    },
+    "Afro, 2026, remix ideas…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afro, 2026, ideias de remix…"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear"
+          }
+        }
+      }
+    },
+    "All": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas"
           }
         }
       }

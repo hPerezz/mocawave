@@ -17,6 +17,7 @@ extension DJBrowserSession {
         case .library: urls = Array(allTracks.prefix(3000))
         case .set(let id): urls = sets.sets.first { $0.id == id }?.order ?? []
         case .track(let url): urls = [url]
+        case .list(let list): return discover.inside(list).prefix(50).map { ["path": "", "title": $0.title, "artist": $0.artist] }
         }
         return names(urls)
     }
@@ -30,6 +31,16 @@ extension DJBrowserSession {
 }
 
 extension DJBrowserSession {
+    /// A list of the person's, from anywhere in the app.
+    func openWishlist(_ list: String) {
+        discover.open(list)
+        guard source != .discover else { return }
+        query = ""
+        selection = nil
+        source = .discover
+        discover.refresh()
+    }
+
     func discoverGenres(_ start: DJDiscover.Start) -> [String] {
         guard case .set(let id) = start, let set = sets.sets.first(where: { $0.id == id }) else { return [] }
         return style(of: set.order)
@@ -64,6 +75,7 @@ struct DJSuggested: View {
     let urls: [URL]
     let isSet: Bool
     let player: AudioPlayerViewModel
+    @State private var width: CGFloat = 0
 
     /// Tracks came in or left since the list was made. The order does not matter.
     private var changed: Bool { discover.basis.map { Set($0) != Set(urls.map(\.path)) } ?? false }
@@ -83,12 +95,13 @@ struct DJSuggested: View {
             .overlay(alignment: .leading) { MocaTheme.suggested.opacity(0.5).frame(width: 2) }
             if discover.busy, discover.visible.isEmpty { DJRowsSkeleton(rows: 5, height: DJDiscoverRow.height) }
             ForEach(discover.visible) { row in
-                DJDiscoverRow(discover: discover, row: row) { player.pause(); discover.play(row) }
+                DJDiscoverRow(discover: discover, row: row, roomy: width >= DJDiscoverRow.roomy, open: session.openWishlist) { player.pause(); discover.play(row) }
             }
             if discover.rows.count > discover.visible.count {
                 Button("Show More") { discover.more() }.controlSize(.small).padding(.vertical, 10)
             }
         }
+        .background(GeometryReader { room in Color.clear.onAppear { width = room.size.width }.onChange(of: room.size.width) { width = $0 } })
         .padding(.top, 6)
         .task(id: discover.visible.map(\.id)) { await discover.browse() }
     }
@@ -139,6 +152,7 @@ struct DJDiscoverView: View {
         case .library: return nil
         case .set(let id): return session.sets.sets.first { $0.id == id }?.name
         case .track(let url): return session.title(url)
+        case .list(let list): return list ?? "Wishlist"
         }
     }
 
@@ -175,10 +189,12 @@ struct DJDiscoverView: View {
         HStack(spacing: 12) {
             Picker("", selection: $discover.showsKept) {
                 Text("New").tag(false)
-                Text("Favorites \(discover.kept.count)").tag(true)
+                Text("Wishlist \(discover.inside(nil).count)").tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-            if !discover.showsKept {
+            if discover.showsKept {
+                lists
+            } else {
                 if let startName {
                     HStack(spacing: 5) {
                         Text("Like “\(startName)”").lineLimit(1)
@@ -210,11 +226,54 @@ struct DJDiscoverView: View {
         .padding(.horizontal, 18).frame(height: 38)
     }
 
+    /// The Wishlist and the lists the person made, side by side.
+    @ViewBuilder private var lists: some View {
+        if !discover.lists.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    tab("All", nil)
+                    ForEach(discover.lists, id: \.self) { tab(verbatim: $0, $0) }
+                }
+            }
+        }
+        if !discover.visible.isEmpty {
+            Menu {
+                Button("Find Music Like This List") { discover.begin(.list(discover.list)) }
+                if let list = discover.list { edits(list) }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("List options") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("List options")
+        }
+    }
+
+    @ViewBuilder private func edits(_ list: String) -> some View {
+        Divider()
+        Button("Rename “\(list)”…") { if let name = DJListName.ask(rename: list) { discover.rename(list, to: name) } }
+        Button("Undo “\(list)”") { discover.rename(list, to: nil) }.help("Its tracks stay in the Wishlist")
+    }
+
+    private func tab(_ title: LocalizedStringKey = "", verbatim: String? = nil, _ list: String?) -> some View {
+        let on = discover.list == list
+        return Button { discover.list = list } label: {
+            HStack(spacing: 5) {
+                if let verbatim { Text(verbatim: verbatim) } else { Text(title) }
+                Text("\(discover.inside(list).count)").monospacedDigit().foregroundStyle(.secondary)
+            }
+            .lineLimit(1).padding(.horizontal, 9).frame(height: 22)
+            .background(Color.ink.opacity(on ? 0.18 : 0.06), in: Capsule()).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .contextMenu { if let list { edits(list) } }
+    }
+
     private var list: some View {
+        GeometryReader { room in rows(roomy: room.size.width >= DJDiscoverRow.roomy) }
+    }
+
+    private func rows(roomy: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(discover.visible) { row in
-                    DJDiscoverRow(discover: discover, row: row) { player.pause(); discover.play(row) }
+                    DJDiscoverRow(discover: discover, row: row, roomy: roomy, open: session.openWishlist) { player.pause(); discover.play(row) }
                 }
                 if !discover.showsKept {
                     Text("From sets published by DJs. The heart only saves the name and the link: nothing is bought or downloaded.")
@@ -235,7 +294,7 @@ struct DJDiscoverView: View {
                     Button("Try Again") { discover.load() }
                 }
             } else if discover.showsKept {
-                Text("No favorites yet").font(.headline)
+                Text("Your wishlist is empty").font(.headline)
                 Text("Click the heart on a track to find it in the stores later. It leaves this list when it is in your library.").multilineTextAlignment(.center).foregroundStyle(.secondary)
             } else {
                 Text("Nothing new from here").font(.headline)
@@ -249,8 +308,13 @@ struct DJDiscoverView: View {
 
 struct DJDiscoverRow: View {
     static let height: CGFloat = 34
+    /// From this width on, the genre has its column.
+    static let roomy: CGFloat = 820
     @ObservedObject var discover: DJDiscover
     let row: DJDiscover.Row
+    let roomy: Bool
+    /// Goes to a list.
+    let open: (String) -> Void
     let play: () -> Void
 
     private var there: DJSetAgent.Shop? { discover.shop[row.id] }
@@ -272,10 +336,11 @@ struct DJDiscoverRow: View {
             HStack(spacing: 9) {
                 listen
                 cover(24)
-                Text(row.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).help(row.title)
-                Text(row.artist).foregroundStyle(.secondary).lineLimit(1).frame(width: 126, alignment: .leading)
+                name.frame(maxWidth: .infinity, alignment: .leading)
+                if waveAt == .artist { wave(126) } else { Text(row.artist).foregroundStyle(.secondary).lineLimit(1).frame(width: 126, alignment: .leading) }
+                if roomy { if waveAt == .genre { wave(96) } else { Text(there?.genre ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).help(there?.genre ?? "") } }
                 if let said = row.said, said != .keep { answered(said) } else {
-                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else { Text(why).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading).help(why) }
+                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(140) } else { Text(why).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading).help(why) }
                     Text(there?.seconds.map { DJSetClock.length(Double($0)) } ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
                     buttons
                 }
@@ -290,11 +355,24 @@ struct DJDiscoverRow: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString("\(row.artist) - \(row.title)", forType: .string)
                 }
+                Menu("Lists") { choices }
             }
             .accessibilityAction(named: isOpen ? "Hide details" : "Show details") { discover.opened = isOpen ? nil : row.id }
             if isOpen { details }
             Divider().opacity(0.4)
         }
+    }
+
+    private enum Place { case artist, genre, why }
+
+    /// The wave of what plays takes the place of what is missed least there. The stores stay.
+    private var waveAt: Place? {
+        guard discover.playing == row.id else { return nil }
+        return row.found != nil ? .why : roomy ? .genre : .artist
+    }
+
+    private func wave(_ width: CGFloat) -> some View {
+        DJPreviewWave(clock: discover.clock, bars: discover.wave(of: row)).frame(width: width, height: 20)
     }
 
     @ViewBuilder private var listen: some View {
@@ -318,10 +396,51 @@ struct DJDiscoverRow: View {
         .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: side > 30 ? 5 : 3)).accessibilityHidden(true)
     }
 
+    private var loved: Bool { row.found == nil || row.said == .keep }
+
+    /// The title comes before the lists: with less room, fewer of them show.
+    @ViewBuilder private var name: some View {
+        if !loved { title(0) } else if #available(macOS 13.0, *) {
+            ViewThatFits(in: .horizontal) { title(3); title(2); title(1) }
+        } else { title(1) }
+    }
+
+    private func title(_ most: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(row.title).lineLimit(1).help(row.title)
+            if loved { inLists(most) }
+        }
+    }
+
+    /// The lists it is in: a click opens one. The plus puts it in another.
+    @ViewBuilder private func inLists(_ most: Int) -> some View {
+        let mine = discover.lists(of: row)
+        if row.have { Image(systemName: "checkmark.circle.fill").font(.system(size: 10)).foregroundStyle(.secondary).help("Already in your library").accessibilityLabel("Already in your library") }
+        ForEach(mine.prefix(most), id: \.self) { name in
+            Button { open(name) } label: {
+                Text(verbatim: name).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.tail)
+                    .padding(.horizontal, 6).frame(height: 16).foregroundStyle(MocaTheme.suggested)
+                    .background(MocaTheme.suggested.opacity(0.14), in: Capsule()).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).help("Open “\(name)”").accessibilityLabel("Open “\(name)”").layoutPriority(1)
+        }
+        if mine.count > most { Text(verbatim: "+\(mine.count - most)").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize().help(mine.dropFirst(most).joined(separator: ", ")) }
+        Menu { choices } label: { Image(systemName: "plus").font(.system(size: 9, weight: .semibold)).accessibilityLabel("Put in a list") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(0.6).help("Put in a list")
+    }
+
+    @ViewBuilder private var choices: some View {
+        let mine = discover.lists(of: row)
+        ForEach(discover.lists, id: \.self) { name in
+            Toggle(isOn: Binding(get: { mine.contains(name) }, set: { discover.put(row, in: name, $0) })) { Text(verbatim: name) }
+        }
+        if !discover.lists.isEmpty { Divider() }
+        Button("New List…") { if let name = DJListName.ask() { discover.put(row, in: name) } }
+    }
+
     @ViewBuilder private var buttons: some View {
-        let loved = row.found == nil || row.said == .keep
         if row.found != nil { icon("xmark", "Pass") { discover.say(.pass, row) } }
-        icon(loved ? "heart.fill" : "heart", loved ? "Take out of favorites" : "Favorite", loved ? .pink : .primary) { discover.say(loved ? .undo : .keep, row) }
+        icon(loved ? "heart.fill" : "heart", loved ? "Take out of the wishlist" : "Add to the wishlist", loved ? .pink : .primary) { discover.say(loved ? .undo : .keep, row) }
     }
 
     private func icon(_ name: String, _ label: LocalizedStringKey, _ color: Color = .primary, _ act: @escaping () -> Void) -> some View {
@@ -402,6 +521,28 @@ struct DJDiscoverRow: View {
     }
 
     private var stores: [DJStore] { DJStore.all(artist: row.artist, title: row.title, apple: there?.link ?? row.link, missing: there?.state == "none") }
+}
+
+private struct DJPreviewWave: View {
+    @ObservedObject var clock: DJPreviewClock
+    let bars: DJWaveformBars?
+
+    var body: some View { DJWaveDrawing(bars: bars, progress: clock.progress, playhead: .accentColor) }
+}
+
+/// Asks for the name of a list. nil when they give up or the name cannot be used.
+@MainActor enum DJListName {
+    static func ask(rename old: String? = nil) -> String? {
+        let alert = NSAlert(), field = NSTextField(frame: NSRect(x: 0, y: 0, width: 230, height: 24))
+        alert.messageText = old == nil ? String(localized: "New list") : String(localized: "Rename list")
+        field.stringValue = old ?? ""
+        field.placeholderString = String(localized: "Afro, 2026, remix ideas…")
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: old == nil ? String(localized: "Create") : String(localized: "Rename"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn ? DJDiscover.clean(field.stringValue) : nil
+    }
 }
 
 /// A place to get or hear a track. Apple gives the track itself; the others open their search.

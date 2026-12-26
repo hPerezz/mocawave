@@ -61,12 +61,24 @@ struct DJWaveformThumbnail: View {
     let url: URL
     var progress: Double? = nil
     var playhead: Color = .primary.opacity(0.9)
+
+    var body: some View {
+        DJWaveDrawing(bars: queue.results[url], progress: progress, playhead: playhead)
+            .onAppear { queue.request(url) }
+            .onDisappear { queue.release(url) }
+    }
+}
+
+/// The small wave, wherever its numbers come from. A thin line until they are there.
+struct DJWaveDrawing: View {
+    let bars: DJWaveformBars?
+    var progress: Double? = nil
+    var playhead: Color = .primary.opacity(0.9)
     @AppStorage(WaveLook.key) private var look = WaveLook.bands
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let bars = queue.results[url]
         let position = progress.flatMap { $0.isFinite ? min(max($0, 0), 1) : nil }
         // One colour gets stronger as it plays; colours fade, as in the player.
         let plain = look == .plain || bars?.hasBands != true
@@ -89,7 +101,5 @@ struct DJWaveformThumbnail: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
-        .onAppear { queue.request(url) }
-        .onDisappear { queue.release(url) }
     }
 }
