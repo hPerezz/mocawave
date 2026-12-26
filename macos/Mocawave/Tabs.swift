@@ -305,6 +305,7 @@ final class TabStore: ObservableObject {
 
 /// The window: browser-style tab strip in the title bar, the selected tab's player below.
 struct MocawaveRootView: View {
+    @State private var frame = MocaWindowBox()
     @StateObject private var browserSession = DJBrowserSession()
     @ObservedObject var store: TabStore
 
@@ -320,6 +321,7 @@ struct MocawaveRootView: View {
                         .environment(\.measureLoudness) { [signals = browserSession.signals] url in _ = await signals.loudness(for: [url]) }
                         .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
                         .environment(\.waveInList) { [waves = browserSession.waveformQueue] in waves.known($0) }
+                        .environment(\.genreInList) { [session = browserSession] in session.signals.style($0, session.queue.results[$0]) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .overlay {
@@ -328,6 +330,7 @@ struct MocawaveRootView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.15), value: store.settings == nil)
+                .hangs(atLeast: Self.browserHeight(on: nil))
                 .background(MocaTheme.canvas)
                 .mocaLook()
                 .ignoresSafeArea()
@@ -344,7 +347,13 @@ struct MocawaveRootView: View {
                     .environment(\.fileQualities, browserSession.signals.files).environment(\.fileLoudness, browserSession.signals.loudness)
                         .environment(\.opinions, browserSession.signals.opinions).environment(\.opine) { [signals = browserSession.signals] in signals.opine($0, $1) }
                         .environment(\.waveInList) { [waves = browserSession.waveformQueue] in waves.known($0) }
+                        .environment(\.genreInList) { [session = browserSession] in session.signals.style($0, session.queue.results[$0]) }
             }
+        }
+        .configureWindow { [frame] in frame.window = $0 }
+        // The window takes its new height in the same frame the library comes in, never after it.
+        .onChange(of: store.showingDJBrowser) { showing in
+            if showing, let window = frame.window { configureBrowserWindow(window) }
         }
         .onAppear { browserSession.waveformQueue.fetch = { await DJSetAgent.waves($0) } }
         .task { await DJCloudCopy.shared.watch() }
@@ -360,9 +369,14 @@ struct MocawaveRootView: View {
         }
     }
 
+    private static func browserHeight(on window: NSWindow?) -> CGFloat {
+        let screen = (window ?? NSApp?.mainWindow)?.screen ?? NSScreen.main
+        return min(680, screen?.visibleFrame.height ?? 680)
+    }
+
     private func configureBrowserWindow(_ window: NSWindow) {
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
-        let targetHeight = min(680, visible.height)
+        let targetHeight = Self.browserHeight(on: window)
         let width = window.contentRect(forFrameRect: window.frame).width
         let frameHeight = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: targetHeight)).height
         var frame = window.frame
@@ -376,9 +390,11 @@ struct MocawaveRootView: View {
         window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         window.minSize = NSSize(width: window.minSize.width, height: min(window.frame.height, frameHeight))
         window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: max(window.frame.height, frameHeight))
-        window.setFrame(frame, display: true, animate: false)
-        window.minSize = NSSize(width: window.minSize.width, height: frameHeight)
-        window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
+        MocaWindowMotion.shared.move(window, to: frame) { [weak window] in
+            guard let window else { return }
+            window.minSize = NSSize(width: window.minSize.width, height: frameHeight)
+            window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
+        }
     }
 }
 

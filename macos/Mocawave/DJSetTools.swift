@@ -281,7 +281,8 @@ final class DJSetTools {
         var found = ready
         var words: [String] = []
         if let text = input["text"] as? String, !text.isEmpty {
-            found = found.filter { ([title($0), name($0).artist ?? "", $0.lastPathComponent, signals.heard[$0]?.about ?? "", signals.opinion($0)?.comment ?? ""] + signals.words($0, results[$0])).contains { $0.localizedCaseInsensitiveContains(text) } }
+            // The same search as the window's. Best match first, unless another order is asked for.
+            found = DJSearch.find(text, in: session.searchable(found)).map(\.url)
             words.append("“\(text)”")
         }
         if let tags = input["tags"] as? [String], !tags.isEmpty {

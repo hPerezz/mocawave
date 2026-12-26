@@ -1794,16 +1794,6 @@
         }
       }
     },
-    "Find tracks to add": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buscar faixas para incluir"
-          }
-        }
-      }
-    },
     "Find · %@": {
       "localizations": {
         "pt-BR": {
@@ -3935,16 +3925,6 @@
         }
       }
     },
-    "Search tracks": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buscar faixas"
-          }
-        }
-      }
-    },
     "See your rekordbox playlists here. Mocawave only reads a copy.": {
       "localizations": {
         "pt-BR": {
@@ -5915,6 +5895,126 @@
           "stringUnit": {
             "state": "translated",
             "value": "Passagem avaliada: %@ → %@"
+          }
+        }
+      }
+    },
+    "Search everything": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar em tudo"
+          }
+        }
+      }
+    },
+    "No track has “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma faixa com “%@”"
+          }
+        }
+      }
+    },
+    "Search by title, artist, genre, key, BPM, comment or what the analysis heard. Try “deep house 120-124” or “4★”.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busque por título, artista, gênero, tom, BPM, comentário ou pelo que a análise ouviu. Tente “deep house 120-124” ou “4★”."
+          }
+        }
+      }
+    },
+    "Genres": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gêneros"
+          }
+        }
+      }
+    },
+    "In common": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em comum"
+          }
+        }
+      }
+    },
+    "Sound": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Som"
+          }
+        }
+      }
+    },
+    "Sounds alike in your library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parecidas na sua biblioteca"
+          }
+        }
+      }
+    },
+    "In this set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neste set"
+          }
+        }
+      }
+    },
+    "1 of these tracks is here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 destas faixas está aqui"
+          }
+        }
+      }
+    },
+    "%lld of these tracks are here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld destas faixas estão aqui"
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        }
+      }
+    },
+    "%lld with 4★ or more": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld com 4★ ou mais"
           }
         }
       }

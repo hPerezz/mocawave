@@ -23,7 +23,7 @@ ANCHOR = {"type": "object", "properties": {
 TOOLS = [
     tool("get_set", "The set as it is now: moments, tracks in order with start times, how each mix fits, the anchor, the bench and the measured timing."),
     tool("search_tracks", "Search the music at hand, the best rated by the artist first. Every filter is optional. Tells you which tags exist and how many tracks each has.",
-         text={"type": "string", "description": "Part of a title, an artist, or what it sounds like: piano, falsetto, no vocals"},
+         text={"type": "string", "description": "Words to find in titles, artists, genres, tags, the artist's comments and what was heard: piano, falsetto. A track must have all of them. Also takes 8A, 120-124, energy 7 and 4 stars"},
          tags={"type": "array", "items": TEXT, "description": "Genres, moods, moments of the night or sounds. Keeps tracks with any of the genres and all of the rest."}, bpm_min=NUMBER, bpm_max=NUMBER, energy_min=NUMBER, energy_max=NUMBER,
          stars_min={"type": "integer", "description": "Keeps tracks the artist gave at least this many stars, 1 to 5"},
          near_key={"type": "string", "description": "Camelot code; keeps what mixes with it"},

@@ -1004,6 +1004,9 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        // Coming from the library, the window is still taller than this and folds up to it.
+        .frame(maxHeight: arriving ? currentContentHeight : .infinity, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
         .onChange(of: showTabs) { _ in
             resizeWindowForDrawers()
         }
@@ -1365,9 +1368,10 @@ struct ContentView: View {
     private func applyWindowStyle(_ window: NSWindow) {
         window.title = viewModel.loadedURL == nil ? "Mocawave" : viewModel.fileName
         if window.delegate is FixedHeightWindowDelegate {
-            resizeWindowForDrawers()
+            resizeWindowForDrawers(sliding: true)
             return
         }
+        arriving = false
         window.titleVisibility = .hidden   // the tab strip is the title
         window.tabbingMode = .disallowed
         window.titlebarAppearsTransparent = true
@@ -1406,6 +1410,8 @@ struct ContentView: View {
         isImportingAudio = true
     }
 
+    /// Until the window has folded up from the library's height.
+    @State private var arriving = true
     @Environment(\.waveInList) private var waveInList
     /// Something to draw already: the list may know the track before it is read here.
     private var showsWave: Bool {
@@ -1851,8 +1857,9 @@ struct ContentView: View {
     }
 
     /// Keeps the top edge fixed (macOS origin is bottom-left) so the strip never jumps.
-    private func resizeWindowForDrawers() {
+    private func resizeWindowForDrawers(sliding: Bool = false) {
         guard let window = windowRef else { return }
+        MocaWindowMotion.shared.stop()
         let contentHeight = currentContentHeight
         let width = window.contentRect(forFrameRect: window.frame).width
         let frameHeight = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: contentHeight)).height
@@ -1867,9 +1874,14 @@ struct ContentView: View {
         window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         window.minSize = NSSize(width: Self.minimumWindowWidth, height: min(window.frame.height, frameHeight))
         window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: max(window.frame.height, frameHeight))
+        let settle = { [weak window] in
+            arriving = false
+            window?.minSize = NSSize(width: Self.minimumWindowWidth, height: frameHeight)
+            window?.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
+        }
+        if sliding { return MocaWindowMotion.shared.move(window, to: frame, in: MocaMotion.windowOutDuration, done: settle) }
         window.setFrame(frame, display: true, animate: false)
-        window.minSize = NSSize(width: Self.minimumWindowWidth, height: frameHeight)
-        window.maxSize = NSSize(width: .greatestFiniteMagnitude, height: frameHeight)
+        settle()
     }
 
     private func toggleAdjustment(_ target: Adjustment) {

@@ -101,14 +101,22 @@ struct TrackInfoFooter: View {
     }
 }
 
+private struct GenreInListKey: EnvironmentKey { static let defaultValue: (URL) -> String? = { _ in nil } }
+extension EnvironmentValues {
+    /// The genre the lists show for a file.
+    var genreInList: (URL) -> String? {
+        get { self[GenreInListKey.self] }
+        set { self[GenreInListKey.self] = newValue }
+    }
+}
+
 /// Genre and energy of the track that plays. A click opens everything known about how it sounds. In both players.
 struct DJTrackNotesButton: View {
     let info: TrackInfo?
     let url: URL?
-    /// Said by the list; otherwise the stores decide.
-    var genre: String? = nil
     var edge: Edge = .top
     @State private var open = false
+    @Environment(\.genreInList) private var genreInList
     @Environment(\.heardTracks) private var heardTracks
     @Environment(\.measuredTracks) private var measuredTracks
     @Environment(\.fileLoudness) private var loudness
@@ -118,9 +126,10 @@ struct DJTrackNotesButton: View {
     private var low: Double? { url.flatMap { loudness[$0]?.low } }
     private var knowsNothing: Bool { info?.localSources.isEmpty != false && heard == nil && sound == nil && low == nil }
 
-    /// Most specific genre a store gives (e.g. "Organic House"), else our consensus style.
+    /// What the lists say, so a track has one genre everywhere. A file no list knows: the most specific genre
+    /// a store gives (e.g. "Organic House"), else our consensus style.
     private var name: String {
-        genre ?? info.map { $0.labels.genre?.value.description ?? $0.labels.style?.value ?? "Unclear" } ?? heard?.tags.genres.first ?? String(localized: "Notes")
+        url.flatMap { genreInList($0.standardizedFileURL) } ?? info.map { $0.labels.genre?.value.description ?? $0.labels.style?.value ?? "Unclear" } ?? heard?.tags.genres.first ?? String(localized: "Notes")
     }
 
     var body: some View {

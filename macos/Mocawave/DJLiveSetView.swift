@@ -12,6 +12,8 @@ struct DJLiveSetView: View {
     @ObservedObject private var mixer = DJAutoMixer.shared
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     let id: UUID
+    /// What the search found, while there is one.
+    let found: DJSearchFound?
     /// Plays a track, from a given second when the preview asks for one.
     let play: (URL, Double?) -> Void
     /// Moves to a second of a track and keeps playing or stays paused, as it was.
@@ -496,7 +498,9 @@ struct DJLiveSetView: View {
 
     private func list(_ set: DJLiveSet, schedule: DJSetSchedule, wide: Bool) -> some View {
         ScrollView {
-            rows(set, schedule: schedule, wide: wide)
+            Group {
+                if let found { results(found, set: set, schedule: schedule, wide: wide) } else { rows(set, schedule: schedule, wide: wide) }
+            }
             .background(DJSetCarryAnchor(carry: carry))
             .background(DJScrollKeeper(places: session.places, key: set.id, yields: session.reveal != nil || session.revealsPreview))
             .overlay(alignment: .topLeading) { DJSetCarryCard(carry: carry, url: dragged, title: dragged.map(title) ?? "") }
@@ -537,8 +541,37 @@ struct DJLiveSetView: View {
                 }
             }
             bench(set, wide: wide)
-            if session.query.trimmingCharacters(in: .whitespaces).isEmpty { suggested }
+            suggested
             Color.clear.frame(height: 24)
+        }
+    }
+
+    /// The tracks found: the ones in the set in running order, then the ones waiting, then the rest of the library, ready to be added.
+    private func results(_ found: DJSearchFound, set: DJLiveSet, schedule: DJSetSchedule, wide: Bool) -> some View {
+        let hits = Set(found.hits.map(\.url)), waiting = (set.bench ?? []).filter { hits.contains(session.shown($0)) }
+        let held = Set((set.order + (set.bench ?? [])).map(session.shown))
+        let inside = schedule.slots.indices.filter { hits.contains(session.shown(schedule.slots[$0].url)) }
+        let others = found.hits.map(\.url).filter { !held.contains($0) }, alike = found.alike.map(\.url).filter { !held.contains($0) }
+        return LazyVStack(spacing: 0) {
+            if !inside.isEmpty {
+                DJSearchHeading(title: "In this set")
+                ForEach(inside, id: \.self) { slot in
+                    row(schedule.slots[slot].url, slot: schedule.slots[slot], previous: slot > 0 ? schedule.slots[slot - 1].url : nil, set: set, wide: wide)
+                        .id(schedule.slots[slot].url)
+                }
+            }
+            group("Bench", waiting, set: set, wide: wide)
+            group("In your library", others, set: set, wide: wide)
+            group("Sounds alike in your library", alike, set: set, wide: wide)
+            Color.clear.frame(height: 24)
+        }
+    }
+
+    @ViewBuilder
+    private func group(_ title: LocalizedStringKey, _ tracks: [URL], set: DJLiveSet, wide: Bool) -> some View {
+        if !tracks.isEmpty {
+            DJSearchHeading(title: title)
+            ForEach(tracks, id: \.self) { row($0, slot: nil, previous: nil, set: set, wide: wide) }
         }
     }
 
@@ -600,14 +633,10 @@ struct DJLiveSetView: View {
 
     private func bench(_ set: DJLiveSet, wide: Bool) -> some View {
         let waiting = set.bench ?? []
-        let query = session.query.trimmingCharacters(in: .whitespaces)
-        let shown = query.isEmpty ? waiting : waiting.filter { matches($0, query) }
-        let held = Set((set.order + waiting).map(session.shown))
-        let others = query.isEmpty ? [] : session.allTracks.filter { !held.contains($0) && matches($0, query) }
         return Group {
             Button { benchOpen.toggle() } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: benchOpen || !query.isEmpty ? "chevron.down" : "chevron.right").frame(width: 12)
+                    Image(systemName: benchOpen ? "chevron.down" : "chevron.right").frame(width: 12)
                     Text("Bench").fontWeight(.semibold)
                     Text(waiting.isEmpty ? "Tracks you take out wait here" : "\(waiting.count) waiting · not in the set")
                         .foregroundStyle(.secondary)
@@ -620,13 +649,8 @@ struct DJLiveSetView: View {
             .buttonStyle(.plain)
             .padding(.top, 10)
             .spot(.bench)
-            if benchOpen || !query.isEmpty {
-                ForEach(shown, id: \.self) { url in row(url, slot: nil, previous: nil, set: set, wide: wide).id(url) }
-                if !others.isEmpty {
-                    Text("In your library").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 7)
-                    ForEach(others.prefix(60), id: \.self) { url in row(url, slot: nil, previous: nil, set: set, wide: wide) }
-                }
+            if benchOpen {
+                ForEach(waiting, id: \.self) { url in row(url, slot: nil, previous: nil, set: set, wide: wide).id(url) }
             }
         }
     }
@@ -646,12 +670,6 @@ struct DJLiveSetView: View {
         .overlay(alignment: .leading) { MocaTheme.suggested.opacity(0.5).frame(width: 2) }
         .padding(.top, 6)
         .accessibilityElement(children: .combine)
-    }
-
-    private func matches(_ url: URL, _ query: String) -> Bool {
-        let info = session.queue.results[url]
-        return [title(url), info?.artist ?? "", url.lastPathComponent, info?.key ?? "", info?.key.map { notation.text($0) } ?? "", info?.bpm.map(String.init) ?? ""]
-            .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     private func row(_ url: URL, slot: DJSetSchedule.Slot?, previous: URL?,
@@ -716,6 +734,8 @@ struct DJLiveSetView: View {
         guard let spot = DJSetPlace.best(url, in: set, durations: durations(set), metadata: session.queue.results, energies: tenths(set.order + [url]),
                                          bars: signals.bars, rubs: signals.rubs(set.order + [url], session.queue.results), within: moment, limit: 1).first else { return }
         session.selection = url
+        // From a search, back to the whole set to see where it went.
+        session.query = ""
         if moment == nil, spot.fit.light == .no {
             session.preview = .init(set: id, track: url, place: spot)
             session.revealsPreview = true
