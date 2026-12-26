@@ -180,12 +180,6 @@ struct WaveformSection: Equatable {
     var name: String? = nil
 }
 
-/// A stretch of a drawing, from one point to another across it.
-struct WavePart: Shape {
-    let from: CGFloat, to: CGFloat
-    func path(in rect: CGRect) -> Path { Path(CGRect(x: rect.minX + from, y: rect.minY, width: max(0, to - from), height: rect.height)) }
-}
-
 /// A wave that does not move, drawn twice: as played and as still to come. The music only uncovers one and covers the
 /// other, so nothing is drawn again while it plays.
 struct WaveProgress<Still: View>: View {
@@ -194,12 +188,14 @@ struct WaveProgress<Still: View>: View {
     @ViewBuilder let still: (_ played: Bool) -> Still
 
     var body: some View {
-        let played = width * CGFloat(min(max(progress.isFinite ? progress : 0, 0), 1))
+        // To the pixel: a long track moves a few of them a second, and in between there is nothing to draw.
+        let played = (width * CGFloat(min(max(progress.isFinite ? progress : 0, 0), 1)) * 2).rounded() / 2
         ZStack(alignment: .topLeading) {
-            still(true).clipShape(WavePart(from: 0, to: played))
-            still(false).clipShape(WavePart(from: played, to: width))
+            still(true).frame(width: width).frame(width: played, alignment: .leading).clipped()
+            still(false).frame(width: width).frame(width: max(0, width - played), alignment: .trailing).clipped().offset(x: played)
             if played > 0, played < width { MocaTheme.wavePlayed.frame(width: 1.5).offset(x: played - 0.75) }
         }
+        .frame(width: width, alignment: .topLeading)
     }
 }
 
