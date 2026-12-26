@@ -28,6 +28,8 @@ trap 'rm -rf -- "$scratch"' EXIT
 // The model only asks these for tags; the real ones talk to local agents.
 @MainActor final class DJSignalQueue: ObservableObject {
     struct Tags { var all: [String] = [] }
+    struct Book { var folders: [DJLiveSetStore.Item] = [] }
+    var book = Book()
     var asked: [URL] = []
     var copies: [URL: URL] = [:]
     func request(_ tracks: [URL], shapes: Bool, bpm: (URL) -> Int?) { asked += tracks }
@@ -37,7 +39,10 @@ trap 'rm -rf -- "$scratch"' EXIT
     func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {}
 }
 @MainActor final class DJTrackNames {}
-@MainActor final class DJLiveSetStore: ObservableObject {}
+@MainActor final class DJLiveSetStore: ObservableObject {
+    struct Item { let id: UUID }
+    var sets: [Item] = []
+}
 @MainActor final class DJScrollPlaces {}
 struct DJPlacePreview {}
 enum DJSetAgent {

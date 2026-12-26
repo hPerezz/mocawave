@@ -297,8 +297,7 @@ final class DJBrowserSession: ObservableObject {
 
     /// Tempo, key and energy are read only for the playlist the artist opens, not for all of rekordbox.
     func openRekordbox(_ id: String) {
-        source = .rekordbox(id)
-        selection = nil
+        open(.rekordbox(id))
         readRekordbox(id)
     }
 
@@ -360,9 +359,71 @@ final class DJBrowserSession: ObservableObject {
     }
     @Published var scanning: Set<URL> = []
     @Published private(set) var scanFailures: Set<URL> = []
-    @Published var source: Source = .all
-    @Published var query = ""
+    @Published var source: Source = .all { didSet { if source != oldValue { leave(Page(source: oldValue, query: query, selection: selection)) } } }
+    @Published var query = "" { didSet { if query.isEmpty, !oldValue.isEmpty { leave(Page(source: source, query: oldValue, selection: selection)) } } }
     @Published var selection: URL?
+
+    /// What the library was showing, to come back to it as it was.
+    struct Page: Equatable {
+        var source: Source
+        var query = ""
+        var selection: URL?
+    }
+    @Published private var behind: [Page] = []
+    @Published private var ahead: [Page] = []
+    /// The page being left. One gesture may set the search and the source more than once: only where it ends counts.
+    private var leaving: Page?
+
+    private func leave(_ page: Page) {
+        guard leaving == nil else { return }
+        leaving = page
+        Task { [weak self] in self?.settlePage() }
+    }
+
+    /// Clearing a search is not another page; going somewhere else is.
+    private func settlePage() {
+        guard let page = leaving else { return }
+        leaving = nil
+        guard page.source != source else { return }
+        behind = Array((behind + [page]).suffix(50))
+        ahead = []
+    }
+
+    /// Shows a page picked by the artist, without the search that was open.
+    func open(_ place: Source) {
+        query = ""
+        source = place
+        selection = nil
+    }
+
+    /// The nearest page that still exists, for the arrows by the title.
+    var previousPage: Page? { behind.last(where: exists) }
+    var nextPage: Page? { ahead.last(where: exists) }
+    func goBack() { settlePage(); travel(from: \.behind, to: \.ahead) }
+    func goForward() { settlePage(); travel(from: \.ahead, to: \.behind) }
+
+    private func travel(from: ReferenceWritableKeyPath<DJBrowserSession, [Page]>, to: ReferenceWritableKeyPath<DJBrowserSession, [Page]>) {
+        guard let index = self[keyPath: from].lastIndex(where: exists) else { return }
+        let page = self[keyPath: from][index], here = Page(source: source, query: query, selection: selection)
+        self[keyPath: from].removeSubrange(index...)
+        self[keyPath: to].append(here)
+        leaving = here          // the changes below are the journey itself, not a new step
+        (source, query, selection) = (page.source, page.query, page.selection)
+        leaving = nil
+        if case .rekordbox(let id) = source { readRekordbox(id) }
+    }
+
+    /// Sets, folders and playlists may be gone, and the page on screen is not a step.
+    private func exists(_ page: Page) -> Bool {
+        guard page.source != source else { return false }
+        switch page.source {
+        case .folder(let url): return folders[url] != nil
+        case .liveSet(let id): return sets.sets.contains { $0.id == id }
+        case .smart(let id): return signals.book.folders.contains { $0.id == id }
+        case .rekordbox(let id): return rekordbox.playlist(id) != nil
+        default: return true
+        }
+    }
     @Published var sidebarVisible = true
 }
 
@@ -449,8 +510,10 @@ struct DJBrowserView: View {
         jump(to: url, at: 0, playing: store.selected.viewModel.isPlaying || playsWhenReady)
     }
 
-    private var libraryTitle: String {
-        switch session.source {
+    private var libraryTitle: String { title(session.source) }
+
+    private func title(_ source: DJBrowserSession.Source) -> String {
+        switch source {
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.name ?? "Set"
         case .all: return String(localized: "Library")
         case .favorites: return String(localized: "Favorites")
@@ -492,19 +555,17 @@ struct DJBrowserView: View {
                 sidebar
                     .padding(.top, 26)
                     .frame(width: 224)
+                    // On the line of the window's own buttons.
+                    .overlay(alignment: .topTrailing) { sidebarButton.padding(.top, 1).padding(.trailing, 10) }
                 Divider()
             }
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { session.sidebarVisible.toggle() }
-                    } label: {
-                        Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium))
-                            .frame(width: 24, height: 26).contentShape(Rectangle())
+                    if !session.sidebarVisible { sidebarButton }
+                    HStack(spacing: 0) {
+                        pageButton("chevron.left", session.previousPage, "[", help: { "Back to \($0)" }, label: "Back", action: session.goBack)
+                        pageButton("chevron.right", session.nextPage, "]", help: { "Forward to \($0)" }, label: "Forward", action: session.goForward)
                     }
-                    .buttonStyle(.plain)
-                    .help(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
-                    .accessibilityLabel(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
                     if liveSetID != nil {
                         TextField("Set name", text: $setName).textFieldStyle(.plain)
                             .font(.system(size: 17, weight: .semibold)).focused($renamingSet)
@@ -562,9 +623,7 @@ struct DJBrowserView: View {
                 if let found {
                     DJSearchBand(found: found) { place in
                         searchFocused = false
-                        session.query = ""
-                        session.selection = nil
-                        session.source = place
+                        session.open(place)
                     }
                     Divider()
                 }
@@ -862,10 +921,39 @@ struct DJBrowserView: View {
         if name.isEmpty { setName = libraryTitle } else { liveSets.edit(id) { $0.name = name } }
     }
 
+    /// Inside the sidebar while it is open, and by the title to bring it back.
+    private var sidebarButton: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.18)) { session.sidebarVisible.toggle() }
+        } label: {
+            Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium))
+                .frame(width: 24, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+        .accessibilityLabel(session.sidebarVisible ? "Hide sidebar" : "Show sidebar")
+    }
+
+    /// Back or forward through the pages, like in the Finder. The tooltip says where it goes.
+    private func pageButton(_ icon: String, _ page: DJBrowserSession.Page?, _ key: KeyEquivalent, help: (String) -> LocalizedStringKey,
+                            label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button {
+            searchFocused = false
+            action()
+        } label: {
+            Image(systemName: icon).font(.system(size: 14, weight: .semibold))
+                .frame(width: 26, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: .command)
+        .disabled(page == nil).opacity(page == nil ? 0.3 : 0.85)
+        .help(page.map { help(title($0.source)) } ?? label)
+        .accessibilityLabel(label)
+    }
+
     private func sourceRow(_ title: String, icon: String, count: Int, source target: DJBrowserSession.Source) -> some View {
         Button {
-            session.source = target
-            session.selection = nil
+            session.open(target)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: icon)
