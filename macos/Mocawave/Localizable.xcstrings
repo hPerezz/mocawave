@@ -7114,6 +7114,86 @@
           }
         }
       }
+    },
+    "Copy to Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar para a pasta"
+          }
+        }
+      }
+    },
+    "New Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova pasta…"
+          }
+        }
+      }
+    },
+    "New folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova pasta"
+          }
+        }
+      }
+    },
+    "Already in “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já está em “%@”"
+          }
+        }
+      }
+    },
+    "Copied to “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiada para “%@”"
+          }
+        }
+      }
+    },
+    "There is already a folder called “%@”.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe uma pasta chamada “%@”."
+          }
+        }
+      }
+    },
+    "The Mac does not let Mocawave write in “%@”. Folders inside Music work.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mac não deixa o Mocawave gravar em “%@”. Pastas dentro de Música funcionam."
+          }
+        }
+      }
+    },
+    "On your Mac, in “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No seu Mac, em “%@”"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,8 +1,8 @@
 import Foundation
 
-/// A set or playlist waiting for its name, with the track it starts with if there is one.
+/// A set, playlist or folder waiting for its name, with the track it starts with if there is one.
 struct DJNewList: Equatable {
-    enum Kind { case set, playlist }
+    enum Kind { case set, playlist, folder }
     let kind: Kind
     var track: URL?
 }

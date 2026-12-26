@@ -175,7 +175,7 @@ struct DJLinkPicker: View {
     }
 }
 
-/// Puts a track in a set or playlist, or in a new one, without leaving the list.
+/// Puts a track in a set, playlist or folder, or in a new one, without leaving the list.
 struct DJAddMenu: View {
     var title: LocalizedStringKey = "Add to"
     @ObservedObject var session: DJBrowserSession
@@ -195,6 +195,13 @@ struct DJAddMenu: View {
                     entry(list.deletingPathExtension().lastPathComponent, held: session.folders[list]?.contains(url) == true) { session.add([url], toPlaylist: list) }
                 }
                 Button("New Playlist…") { session.making = .init(kind: .playlist, track: url) }
+            }
+            // The file is copied there, and stays where it was.
+            Section("Copy to Folder") {
+                ForEach(session.diskFolders, id: \.self) { folder in
+                    entry(folder.lastPathComponent, held: session.holds(url, in: folder)) { session.add(url, toFolder: folder) }
+                }
+                Button("New Folder…") { session.making = .init(kind: .folder, track: url) }
             }
         }
     }
@@ -231,6 +238,10 @@ extension DJBrowserSession {
             case .playlist:
                 let list = try makePlaylist(name, tracks)
                 if tracks.isEmpty { open(.folder(list)) }
+            case .folder:
+                // The copy tells how it went by itself.
+                try makeFolder(name, new.track)
+                return nil
             case .set:
                 tracks.forEach(keep)
                 try sets.save(DJLiveSet.make(name: name, tracks: tracks, durations: queue.results.compactMapValues(\.duration)))
@@ -244,6 +255,8 @@ extension DJBrowserSession {
 /// Asks only for the name.
 struct DJNewListSheet: View {
     let new: DJNewList
+    /// Where a folder would go.
+    let place: URL
     let make: (String) -> String?
     let done: () -> Void
     @ObservedObject private var cloud = DJCloudCopy.shared
@@ -258,11 +271,14 @@ struct DJNewListSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(new.kind == .set ? "New set" : "New playlist").font(.system(size: 13, weight: .semibold))
+            Text(new.kind == .set ? "New set" : new.kind == .folder ? "New folder" : "New playlist").font(.system(size: 13, weight: .semibold))
             TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
             if new.kind == .playlist, problem == nil {
                 Label(cloud.reaches ? "Goes to your cloud account" : "Stays in Mocawave until you use the cloud, in Settings", systemImage: cloud.reaches ? "icloud" : "icloud.slash")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if new.kind == .folder, problem == nil {
+                Label("On your Mac, in “\(place.lastPathComponent)”", systemImage: "folder").font(.system(size: 11)).foregroundStyle(.secondary).help(place.path)
             }
             if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {

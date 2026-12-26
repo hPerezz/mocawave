@@ -195,6 +195,12 @@ final class DJBrowserSession: ObservableObject {
         }
     }
 
+    /// A copy just made in a folder. It is the same song from the first moment, not a new one to listen to.
+    func gained(_ file: URL, of original: URL, in folder: URL) {
+        copies[file] = shown(original)
+        finishScan(folder: folder, tracks: playlistOrder.restore(folder: folder, scanned: (folders[folder] ?? []) + [file]), playlists: Array(discoveredPlaylists[folder] ?? []))
+    }
+
     func failScan(folder: URL) {
         scanning.remove(folder)
         scanFailures.insert(folder)
@@ -791,7 +797,7 @@ struct DJBrowserView: View {
             }
         }
         .sheet(isPresented: Binding(get: { session.making != nil }, set: { if !$0 { session.making = nil } })) {
-            if let new = session.making { DJNewListSheet(new: new, make: { session.make(new, called: $0) }) { session.making = nil } }
+            if let new = session.making { DJNewListSheet(new: new, place: session.newFolderPlace, make: { session.make(new, called: $0) }) { session.making = nil } }
         }
         .confirmationDialog("Delete “\(setToDelete?.name ?? "")”?", isPresented: Binding(
             get: { setToDelete != nil }, set: { if !$0 { setToDelete = nil } }), presenting: setToDelete) { item in
@@ -889,6 +895,9 @@ struct DJBrowserView: View {
                                   icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                                   source: .folder(folder), tint: .secondary)
                             .help(session.shelf.owns(folder) ? folder.deletingPathExtension().lastPathComponent : folder.path)
+                            .takesTrack($draggedTrack) { track in
+                                if session.playlistURLs.contains(folder) { session.add([track], toPlaylist: folder) } else { session.add(track, toFolder: folder) }
+                            }
                             .contextMenu {
                                 if !session.playlistURLs.contains(folder) {
                                     Button("Rescan Folder") { addFolders([folder], remember: false) }
@@ -982,6 +991,7 @@ struct DJBrowserView: View {
     private func setRow(_ item: DJLiveSet) -> some View {
         sourceRow(item.name, icon: item.archived == true ? "archivebox" : "moon.stars", count: item.order.count, source: .liveSet(item.id), tint: item.archived == true ? .secondary : .accentColor)
             .help("\(item.name) · \(item.minutes) min")
+            .takesTrack($draggedTrack) { session.add([$0], toSet: item.id) }
             .contextMenu {
                 Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
                 Button("Duplicate") {
@@ -1186,17 +1196,7 @@ struct DJBrowserView: View {
     @ViewBuilder
     private func trackRow(_ url: URL, columns: DJColumns) -> some View {
         if let folder = dragFolder {
-            row(url, columns: columns, grip: {
-                draggedTrack = url
-                insertion = nil
-                let provider = NSItemProvider()
-                provider.registerDataRepresentation(forTypeIdentifier: PlaylistRowDrop.type.identifier,
-                                                    visibility: .ownProcess) { completion in
-                    completion(Data([1]), nil)
-                    return nil
-                }
-                return provider
-            })
+            row(url, columns: columns, grip: { carry(url) })
             .overlay(alignment: insertion?.after == true ? .bottom : .top) {
                 if insertion?.target == url {
                     Rectangle()
@@ -1205,7 +1205,7 @@ struct DJBrowserView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .onDrop(of: [PlaylistRowDrop.type], delegate: PlaylistRowDrop(
+            .onDrop(of: [DJCarried.type], delegate: PlaylistRowDrop(
                 target: url, dragged: $draggedTrack, insertion: $insertion,
                 move: { source, after in
                     guard dragFolder == folder else { return false }
@@ -1214,6 +1214,18 @@ struct DJBrowserView: View {
         } else {
             row(url, columns: columns, grip: nil)
         }
+    }
+
+    /// To another place in the list, or to a set, playlist or folder in the left menu.
+    private func carry(_ url: URL) -> NSItemProvider {
+        draggedTrack = url
+        insertion = nil
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: DJCarried.type.identifier, visibility: .ownProcess) { completion in
+            completion(Data([1]), nil)
+            return nil
+        }
+        return provider
     }
 
     /// `said` is why a search shows the track. Everything else known about it is in the card.
@@ -1235,6 +1247,7 @@ struct DJBrowserView: View {
                 searchFocused = false
                 session.selection = url
             })
+            .onDrag { carry(url) } preview: { DJCarriedLabel(title: session.title(url)) }
             .contextMenu {
                 Button("Open in Analyze") { open(url) }
                 Divider()
@@ -1502,8 +1515,6 @@ private struct PlaylistInsertion: Equatable {
 }
 
 private struct PlaylistRowDrop: DropDelegate {
-    static let type = UTType(exportedAs: "com.mocawave.playlist-reorder")
-
     let target: URL
     @Binding var dragged: URL?
     @Binding var insertion: PlaylistInsertion?
@@ -1511,7 +1522,7 @@ private struct PlaylistRowDrop: DropDelegate {
 
     func validateDrop(info: DropInfo) -> Bool {
         guard let dragged else { return false }
-        return dragged != target && info.hasItemsConforming(to: [Self.type])
+        return dragged != target && info.hasItemsConforming(to: [DJCarried.type])
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {

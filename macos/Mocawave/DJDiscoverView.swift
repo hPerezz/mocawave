@@ -447,8 +447,8 @@ struct DJDiscoverRow: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        if row.found != nil { icon("xmark", "Pass") { discover.say(.pass, row) } }
         icon(loved ? "heart.fill" : "heart", loved ? "Take out of the wishlist" : "Add to the wishlist", loved ? .pink : .primary) { discover.say(loved ? .undo : .keep, row) }
+        if row.found != nil { icon("xmark", "Pass") { discover.say(.pass, row) } }
     }
 
     private func icon(_ name: String, _ label: LocalizedStringKey, _ color: Color = .primary, _ act: @escaping () -> Void) -> some View {
