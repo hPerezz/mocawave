@@ -3,9 +3,11 @@ import base64, concurrent.futures, json, os, shutil, subprocess, sys, threading,
 from pathlib import Path
 
 from claude import Failure, answer, environment
+import plan
 from cloud import Cloud
 from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS
-from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, listener, made, saved)
+from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, listener, made, saved, spare_key)
+from plan import PLAN
 from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, TAGS_PROMPT
 from tools import IDS, TEXT
 
@@ -98,7 +100,13 @@ def find_ffmpeg():
     return next((path for path in (shutil.which("ffmpeg"), "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if path and os.access(path, os.X_OK)), None)
 
 
-def ask_astra(key, path, length, instructions, text, schema, effort="low"):
+def astra_way():
+    """How tracks reach Astra: the artist's key, their ChatGPT plan, or None when they do not."""
+    chosen = listener()
+    return PLAN if chosen == "chatgpt" else astra_key() if chosen == "astra" else None
+
+
+def ask_astra(way, path, length, instructions, text, schema, effort="low"):
     """What GPT-6.3 Astra answers after hearing one file from start to end, and what it cost."""
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
@@ -112,6 +120,14 @@ def ask_astra(key, path, length, instructions, text, schema, effort="low"):
         raise Failure("no_ears", "ffmpeg could not prepare the audio.")
     if sound.returncode or not sound.stdout:
         raise ValueError("ffmpeg could not read the file")
+    key = way
+    if way == PLAN:
+        try:
+            return plan.hear(sound.stdout, instructions, text, schema, effort), 0
+        except Failure as problem:
+            key = spare_key() if problem.code == "plan_limit" else None
+            if not key:
+                raise
     body = {"model": ASTRA, "store": False, "reasoning": {"effort": effort}, "instructions": instructions,
             "input": [{"role": "user", "content": [
                 {"type": "input_audio", "audio_url": "data:audio/mpeg;base64," + base64.b64encode(sound.stdout).decode()},
@@ -209,9 +225,9 @@ def old_parts(row):
         return {"voice": spans[0], "solo": spans[1], "searched": True, "cost": 0, "recipe": row["recipe"], "at": row.get("made_at")}
 
 
-def astra(key, path, row, schema, words):
+def astra(way, path, row, schema, words):
     """The notes of one track."""
-    notes, cost = ask_astra(key, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
+    notes, cost = ask_astra(way, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
                             json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False), schema)
     return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost, **stamped(listen_recipe("astra"))}
 
@@ -238,9 +254,9 @@ def parts(body):
     recipe = f"{ASTRA}/{PARTS}"
     if (row := reused(body, [path], voices=[recipe]).get(path, {}).get("voices")) and (old := old_parts(row)):
         return old
-    key = astra_key() if listener() == "astra" else None
-    if not key:
-        raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings and add an OpenAI key.")
+    way = astra_way()
+    if not way:
+        raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings, on your ChatGPT plan or with an OpenAI key.")
     length = seconds(path)
     if not length:
         raise Failure("bad_request", "This track could not be read.")
@@ -248,7 +264,7 @@ def parts(body):
                                        "required": ["from", "to"], "additionalProperties": False}}
     schema = {"type": "object", "properties": {"voice": span, "solo": span}, "required": ["voice", "solo"], "additionalProperties": False}
     try:
-        heard, cost = ask_astra(key, path, length, PARTS_PROMPT % length, "Return the times.", schema, "medium")
+        heard, cost = ask_astra(way, path, length, PARTS_PROMPT % length, "Return the times.", schema, "medium")
     except (ValueError, KeyError):
         raise Failure("failed", "Astra could not listen right now. Try again.")
     return {"voice": joined(heard["voice"], 6, 1.5, length), "solo": joined(heard["solo"], 12, 5, length), "searched": True, "cost": cost, **stamped(recipe)}
@@ -285,14 +301,14 @@ def measure(body):
 def listen(body):
     words = body.get("vocabulary") or {}
     chosen = listener()
-    key = astra_key() if chosen == "astra" else None
+    way = astra_way()
     # Astra hears best, so its notes are good for everyone. Whoever chose Astra gets only those.
     here = files(body)
     found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), listen_recipe(chosen)])), sound=[EARS_RECIPE])
     old = {id: notes for id, path in here.items() if (row := found.get(path, {}).get("heard")) and (notes := old_notes(id, row))}
     known = {id: levels for id in old if (row := found[here[id]].get("sound")) and (levels := old_levels(row))}
     body = {**body, "tracks": [t for t in body.get("tracks") or [] if not isinstance(t, dict) or t.get("id") not in old]}
-    tracks, paths, heard = measured(body, alone=key is not None)
+    tracks, paths, heard = measured(body, alone=way is not None)
     rows = []
     for track in tracks:
         path = paths.get(track["id"])
@@ -306,7 +322,7 @@ def listen(body):
                              "instruments": {name: f"{round(i['typical'] * 100)}, peak {round(i['peak'] * 100)} at {i['at']}s"
                                              for name, i in sound["instruments"].items() if i["peak"] >= 0.2},
                              "feel": sound["feel"]})
-    answer_rows = []
+    answer_rows, stopped = [], []
     if rows:
         def some(group):
             return {"type": "array", "items": {"type": "string", "enum": words[group]}}
@@ -317,14 +333,21 @@ def listen(body):
         except KeyError:
             raise Failure("bad_request", "The vocabulary is missing.")
         asked = {row["id"] for row in rows}
-        if key:
+        if way:
             def one(row):
+                if stopped:
+                    return None
                 try:
-                    return astra(key, paths[row["id"]], row, schema, words)
+                    return astra(way, paths[row["id"]], row, schema, words)
                 except (ValueError, KeyError, IndexError) as error:
                     print(f"unheard: {type(error).__name__}", file=sys.stderr, flush=True)
+                except Failure as problem:
+                    stopped.append(problem)
             with concurrent.futures.ThreadPoolExecutor(3) as pool:
                 answer_rows = [row for row in pool.map(one, rows) if row]
+            # What was heard before the plan or the credit ran out is kept.
+            if stopped and not answer_rows and not old:
+                raise stopped[0]
             print(f"astra: {len(answer_rows)} tracks, US$ {sum(row['cost'] for row in answer_rows):.2f}", flush=True)
         else:
             prompt = LISTEN_PROMPT.replace("HEARING `voice`", READING + " `voice`")
@@ -332,4 +355,4 @@ def listen(body):
                            if row["id"] in asked]
     done = {row["id"] for row in answer_rows}
     return {"tracks": [*old.values(), *answer_rows], "unheard": [t["id"] for t in tracks if t["id"] not in done],
-            "sounds": {**known, **sounds(paths, heard)}}
+            "sounds": {**known, **sounds(paths, heard)}, "problem": stopped[0].told() if stopped else None}

@@ -100,7 +100,8 @@ struct DJSettings: View {
     ]
 
     private static let listeners = [
-        Listener(id: "astra", name: "GPT-6.3 Astra", how: "Hears each track from start to end. The audio goes to OpenAI, about US$ 0.08 a track on your key."),
+        Listener(id: "chatgpt", name: "GPT-6.3 Astra · ChatGPT", how: "Hears each track from start to end. The audio goes to OpenAI and uses your ChatGPT plan, with no charge per track."),
+        Listener(id: "astra", name: "GPT-6.3 Astra · API", how: "Hears each track from start to end. The audio goes to OpenAI, about US$ 0.08 a track on your key."),
         Listener(id: "opus", name: "Claude Opus 5.6", how: "Reads what this Mac measured in the sound. The audio stays here. Uses your Claude plan."),
         Listener(id: "sonnet", name: "Claude Sonnet 5.6", how: "Reads what this Mac measured in the sound. The audio stays here. Lighter on your Claude plan."),
         Listener(id: "haiku", name: "Claude Haiku 5.5", how: "Reads what this Mac measured in the sound. The audio stays here. The lightest, with simpler descriptions."),
@@ -118,6 +119,8 @@ struct DJSettings: View {
     @State private var entering = false
     @AppStorage(DJTimedSetExport.Cues.key) private var cues = DJTimedSetExport.Cues.all
     @State private var state: DJSetAgent.State?
+    /// What the ChatGPT plan has left. nil while it is being asked.
+    @State private var plan: DJSetAgent.ChatPlan?
     @State private var looked = false
     @State private var key = ""
     @State private var working = false
@@ -415,8 +418,9 @@ struct DJSettings: View {
                 .disabled(state == nil || working)
             }
             if let chosen { note(chosen.how) }
+            if let state, state.onPlan { planLeft(state) }
             if let state, state.listener == "astra", !state.key { warning("Astra needs an OpenAI key. Until then, this Mac measures and Claude describes.") }
-            if let state, state.listener == "astra", state.key, !state.ffmpeg { warning("Astra needs ffmpeg to receive your tracks. In Terminal: brew install ffmpeg") }
+            if let state, state.astra, !state.ffmpeg { warning("Astra needs ffmpeg to receive your tracks. In Terminal: brew install ffmpeg") }
             if let state, !state.astra, !state.ears { warning("The listening models are not on this Mac. In Terminal: zsh scripts/setup-ears.zsh") }
             row("Listen on Its Own") {
                 chooser(freely == 0 ? Text("Always ask") : Text("Up to \(freely) new tracks"), label: "How many new tracks are heard without asking") {
@@ -426,7 +430,8 @@ struct DJSettings: View {
                 }
                 .disabled(state?.astra != true)
             }
-            if state?.astra == true { note("Above this, Astra waits for your click in the sidebar and shows the price first.") }
+            if state?.onPlan == true { note("Above this, Astra waits for your click in the sidebar.") }
+            else if state?.astra == true { note("Above this, Astra waits for your click in the sidebar and shows the price first.") }
         }
         section("OpenAI") {
             row("API Key") {
@@ -447,6 +452,46 @@ struct DJSettings: View {
             }
             if let problem { warning("\(problem)") }
             note("Create one at platform.openai.com/api-keys. It is kept in a file on this Mac that only your user can read, and used only with OpenAI.")
+        }
+    }
+
+    @ViewBuilder private func planLeft(_ state: DJSetAgent.State) -> some View {
+        row("Your ChatGPT Plan") {
+            if let plan {
+                HStack(spacing: 8) {
+                    Circle().fill(plan.problem == nil ? Color.green : .orange).frame(width: 7, height: 7)
+                    if plan.problem?.isPlanLimit == true { Text("Limit reached") }
+                    else if plan.problem != nil { Text("Not ready") }
+                    else if let used = plan.used { Text("\(max(0, 100 - used))% left") }
+                    else { Text("Ready") }
+                    flat("Check") { look(at: state) }
+                }
+                .foregroundStyle(.secondary)
+            } else { ProgressView().controlSize(.small).frame(height: 28) }
+        }
+        .task { if plan == nil { look(at: state) } }
+        if let problem = plan?.problem {
+            if problem.isPlanLimit { if let until = problem.until { note("It comes back \(DJListenProblem.moment(until)), and Moca goes on by itself.") } }
+            else { warning("\(problem.message)") }
+        }
+        if state.key {
+            row("When the Plan Runs Out") {
+                chooser(state.spare == true ? Text("Go on with the API key") : Text("Wait for it to come back"), label: "What happens when the ChatGPT plan runs out") {
+                    pick(Text("Wait for it to come back"), on: state.spare != true) { change(spare: false) }
+                    pick(Text("Go on with the API key"), on: state.spare == true) { change(spare: true) }
+                }
+                .disabled(working)
+            }
+        }
+    }
+
+    private func look(at state: DJSetAgent.State) {
+        plan = nil
+        Task {
+            do { plan = try await DJSetAgent.planLeft() }
+            catch { plan = .init(status: "failed", message: (error as? DJSetAgent.Problem)?.message ?? "Moca could not answer. Try again.") }
+            // Solved from here: what was stopped may go on.
+            if plan?.problem == nil { signals.changed(to: state) }
         }
     }
 
@@ -607,16 +652,16 @@ struct DJSettings: View {
     private func saveKey() {
         let words = key.trimmingCharacters(in: .whitespacesAndNewlines)
         // Someone who brings a key wants to be heard by Astra.
-        if !words.isEmpty { change(listener: "astra", key: words) }
+        if !words.isEmpty { change(listener: state?.onPlan == true ? nil : "astra", key: words) }
     }
 
-    private func change(listener: String? = nil, key new: String? = nil) {
+    private func change(listener: String? = nil, key new: String? = nil, spare: Bool? = nil) {
         guard !working else { return }
         working = true
         problem = nil
         Task {
             do {
-                let now = try await DJSetAgent.change(listener: listener, key: new)
+                let now = try await DJSetAgent.change(listener: listener, key: new, spare: spare)
                 state = now
                 key = ""
                 signals.changed(to: now)

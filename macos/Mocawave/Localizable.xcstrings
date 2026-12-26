@@ -1744,12 +1744,12 @@
         }
       }
     },
-    "Finding voices and solos needs Astra. Choose it in Settings and add an OpenAI key.": {
+    "Finding voices and solos needs Astra. Choose it in Settings, on your ChatGPT plan or with an OpenAI key.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para achar vozes e solos é preciso o Astra. Escolha ele nos ajustes e coloque uma chave da OpenAI."
+            "value": "Para achar vozes e solos é preciso o Astra. Escolha ele nos ajustes, pela sua assinatura do ChatGPT ou com uma chave da OpenAI."
           }
         }
       }
@@ -7191,6 +7191,256 @@
           "stringUnit": {
             "state": "translated",
             "value": "No seu Mac, em “%@”"
+          }
+        }
+      }
+    },
+    "To listen with your plan, install the ChatGPT app for Mac and sign in to it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ouvir pela assinatura, instale o app do ChatGPT para Mac e entre na sua conta."
+          }
+        }
+      }
+    },
+    "ChatGPT is signed out on this Mac. Open the ChatGPT app, sign in, and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ChatGPT está sem conta neste Mac. Abra o app do ChatGPT, entre na sua conta e tente de novo."
+          }
+        }
+      }
+    },
+    "Your ChatGPT account cannot hear music yet. Update the ChatGPT app, or use your API key for now.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta do ChatGPT ainda não consegue ouvir música. Atualize o app do ChatGPT ou use a chave da API por enquanto."
+          }
+        }
+      }
+    },
+    "Your ChatGPT plan reached its limit. Nothing was charged.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O limite da sua assinatura do ChatGPT acabou. Nada foi cobrado."
+          }
+        }
+      }
+    },
+    "ChatGPT stopped answering. Open the ChatGPT app and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ChatGPT parou de responder. Abra o app do ChatGPT e tente de novo."
+          }
+        }
+      }
+    },
+    "ChatGPT took too long. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ChatGPT demorou demais. Tente de novo."
+          }
+        }
+      }
+    },
+    "ChatGPT is busy right now. Try again in a few minutes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ChatGPT está ocupado agora. Tente de novo em alguns minutos."
+          }
+        }
+      }
+    },
+    "ChatGPT limit reached": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite do ChatGPT atingido"
+          }
+        }
+      }
+    },
+    "Moca goes on by itself: %@. Nothing was charged.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca continua sozinha: %@. Nada foi cobrado."
+          }
+        }
+      }
+    },
+    "Try again later. Nothing was charged.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tente de novo mais tarde. Nada foi cobrado."
+          }
+        }
+      }
+    },
+    "GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O GPT-6.3 Astra ouve cada faixa do começo ao fim. O áudio vai para a OpenAI, pela sua assinatura do ChatGPT."
+          }
+        }
+      }
+    },
+    "Find": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achar"
+          }
+        }
+      }
+    },
+    "Hears each track from start to end. The audio goes to OpenAI and uses your ChatGPT plan, with no charge per track.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouve cada faixa do começo ao fim. O áudio vai para a OpenAI e usa sua assinatura do ChatGPT, sem custo por faixa."
+          }
+        }
+      }
+    },
+    "Above this, Astra waits for your click in the sidebar.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acima disso, o Astra espera o seu clique na barra lateral."
+          }
+        }
+      }
+    },
+    "Your ChatGPT Plan": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua assinatura"
+          }
+        }
+      }
+    },
+    "Limit reached": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite atingido"
+          }
+        }
+      }
+    },
+    "Not ready": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não está pronta"
+          }
+        }
+      }
+    },
+    "Ready": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronta"
+          }
+        }
+      }
+    },
+    "Check": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferir"
+          }
+        }
+      }
+    },
+    "%lld%% left": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restam %lld%%"
+          }
+        }
+      }
+    },
+    "It comes back %@, and Moca goes on by itself.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volta %@, e a Moca continua sozinha."
+          }
+        }
+      }
+    },
+    "When the Plan Runs Out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando acabar o limite"
+          }
+        }
+      }
+    },
+    "Go on with the API key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir com a chave da API"
+          }
+        }
+      }
+    },
+    "Wait for it to come back": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperar voltar"
+          }
+        }
+      }
+    },
+    "What happens when the ChatGPT plan runs out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que acontece quando acaba o limite do ChatGPT"
           }
         }
       }

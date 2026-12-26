@@ -36,11 +36,15 @@ private struct DJListening: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let problem = signals.hearProblem {
-                Text(problem).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("Try Again") { signals.retryHearing(session.allTracks, metadata: session.queue.results) }
-                    Button("Settings") { TabStore.shared.openSettings(.analysis) }
-                }.controlSize(.small)
+                DJListenProblem(problem: problem) { signals.retryHearing(session.allTracks, metadata: session.queue.results) }
+                    .task(id: problem.until) {
+                        // The plan comes back by itself, and so does Moca. Small steps, because the Mac may sleep meanwhile.
+                        guard problem.isPlanLimit, let until = problem.until else { return }
+                        while Date() < until.addingTimeInterval(60) {
+                            do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
+                        }
+                        signals.retryHearing(session.allTracks, metadata: session.queue.results)
+                    }
             } else if signals.waiting > 0 {
                 Text("Listening to \(signals.waiting) more…").foregroundColor(.secondary)
             } else if signals.parting != nil {
@@ -48,10 +52,52 @@ private struct DJListening: View {
             } else if signals.astra, !quick.isEmpty {
                 Button("Listen to \(quick.count) with Astra") { signals.hear(quick, again: true, metadata: session.queue.results) }
                     .controlSize(.small)
-                    .help("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI. About \(price(quick)) on your key.")
+                    .help(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
+                          : Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI. About \(price(quick)) on your key."))
             }
         }
         .font(.caption).padding(.horizontal, 10)
+    }
+}
+
+/// Why nobody is listening now, and what to do. A plan that ran out is a wait, not a fault, so it does not look like one.
+struct DJListenProblem: View {
+    let problem: DJSetAgent.Problem
+    var retry: (() -> Void)?
+
+    /// "today at 14:00", "Friday 14:00", "2 Jan, 14:00".
+    static func moment(_ date: Date, now: Date = Date()) -> String {
+        let words = DateFormatter(), days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: now), to: date).day ?? 0
+        words.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+        if days < 2 {
+            words.dateStyle = .medium
+            words.timeStyle = .short
+            words.doesRelativeDateFormatting = true
+        } else { words.setLocalizedDateFormatFromTemplate(days < 7 ? "EEEEjmm" : "dMMMjmm") }
+        let said = words.string(from: date)
+        return days < 2 ? said.prefix(1).lowercased() + said.dropFirst() : said   // it goes in the middle of a sentence
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if problem.isPlanLimit {
+                Label("ChatGPT limit reached", systemImage: "hourglass").font(.system(size: 11, weight: .semibold))
+                Group {
+                    if let until = problem.until { Text("Moca goes on by itself: \(Self.moment(until)). Nothing was charged.") }
+                    else { Text("Try again later. Nothing was charged.") }
+                }
+                .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Label { Text(problem.message).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                    .foregroundColor(.orange)
+            }
+            HStack {
+                if let retry { Button("Try Again", action: retry) }
+                Button("Settings") { TabStore.shared.openSettings(.analysis) }
+            }
+            .controlSize(.small)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -156,12 +202,11 @@ struct DJPartsButton: View {
         VStack(alignment: .leading, spacing: 4) {
             if let work = signals.parting {
                 if let problem = work.problem {
-                    Text(problem).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        if !missing.isEmpty { Button("Try Again") { signals.stopParts(); signals.findParts(tracks) } }
-                        Button("Close") { signals.stopParts() }
+                    HStack(alignment: .top) {
+                        DJListenProblem(problem: problem, retry: missing.isEmpty ? nil : { signals.stopParts(); signals.findParts(tracks) })
+                        Spacer(minLength: 4)
+                        Button("Close") { signals.stopParts() }.controlSize(.small)
                     }
-                    .controlSize(.small)
                 } else {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -175,8 +220,9 @@ struct DJPartsButton: View {
                     Text("\(missing.count) without voice and solo cues").foregroundColor(.secondary)
                     Spacer(minLength: 4)
                     if signals.astra {
-                        Button("Find · \(price(missing))") { signals.findParts(tracks) }
-                            .help("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your key.")
+                        Button { signals.findParts(tracks) } label: { signals.onPlan ? Text("Find") : Text("Find · \(price(missing))") }
+                            .help(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
+                                  : Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your key."))
                     } else {
                         Button("Choose Astra") { TabStore.shared.openSettings(.analysis) }
                     }

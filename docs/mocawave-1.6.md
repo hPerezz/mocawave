@@ -74,6 +74,13 @@ funcionar; o resto do app continua.
 
 ## 3. Colocar a chave da OpenAI
 
+**Sem chave, pela assinatura do ChatGPT:** com o app do ChatGPT para Mac instalado e a conta aberta nele, escolha
+**Ajustes › Análise › Modelo › GPT-6.3 Astra · ChatGPT**. O áudio também vai para a OpenAI, usa o limite da sua assinatura e não
+cobra por faixa. Quando o limite acaba, o Mocawave avisa quando volta e continua sozinho; seguir com a chave só se você escolher.
+Algumas contas ainda não ouvem áudio. A OpenAI aceita isso em apps que rodam no seu Mac, não em um produto vendido.
+
+**Com chave:**
+
 1. Crie uma chave em platform.openai.com/api-keys.
 2. No Mocawave: **Ajustes (⌘,) › Análise › Chave da API**. Cole e clique em **Salvar**.
 

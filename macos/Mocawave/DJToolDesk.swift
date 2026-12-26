@@ -259,7 +259,7 @@ final class DJToolDesk {
         return lines.joined(separator: "\n")
     }
 
-    /// Astra is paid, so the first answer is only the price. 20 audio tokens a second, and three cents of thinking and writing.
+    /// Astra on a key is paid, so the first answer is only the price. 20 audio tokens a second, and three cents of thinking and writing.
     private func analyze(_ input: [String: Any]) async throws -> String {
         guard let ids = input["tracks"] as? [Any], !ids.isEmpty, ids.count <= 200 else { throw Refusal(text: "Give 1 to 200 track ids.") }
         let tracks = try ids.map { try track(["track": $0]) }, signals = session.signals, metadata = session.queue.results
@@ -268,6 +268,9 @@ final class DJToolDesk {
         session.queue.enqueue(missing.filter { metadata[$0] == nil })
         guard !missing.isEmpty else { return "All \(tracks.count) were listened to before. See track_details." }
         guard !ready.isEmpty else { return "Mocawave is still reading the tempo and key of these files. Ask again in a minute." }
+        if state.onPlan, input["accept_cost"] as? Bool != true {
+            throw Refusal(text: "Nothing started. Listening to \(ready.count) tracks uses the person's ChatGPT plan, and costs nothing else. Ask them, and only then call again with accept_cost true.")
+        }
         if state.astra, input["accept_cost"] as? Bool != true {
             let price = ready.reduce(0) { $0 + (metadata[$1]?.duration ?? 360) } * 20 * 8 / 1e6 + Double(ready.count) * 0.03
             throw Refusal(text: String(format: "Nothing started. Listening to %d tracks costs about US$ %.2f on the person's OpenAI key. Ask them, and only then call again with accept_cost true.", ready.count, max(0.01, price)))

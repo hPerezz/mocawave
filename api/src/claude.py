@@ -6,9 +6,12 @@ from config.settings import MODEL
 
 
 class Failure(Exception):
-    def __init__(self, code, message):
+    def __init__(self, code, message, until=None):
         super().__init__(message)
-        self.code = code
+        self.code, self.until = code, until   # until: when it is worth trying again, in seconds since 1970
+
+    def told(self):
+        return {"error": self.code, "message": str(self), "until": self.until}
 
 
 def find_claude():

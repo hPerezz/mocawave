@@ -18,7 +18,22 @@ nonisolated enum DJSetAgent {
     struct Problem: Error, Equatable, Sendable {
         let code: String
         let message: String
+        /// When it is worth trying again, if that is known.
+        var until: Date?
+
+        /// The artist's ChatGPT plan has nothing left. It comes back by itself.
+        var isPlanLimit: Bool { code == "plan_limit" }
+
+        init(code: String, message: String, until: Date? = nil) { (self.code, self.message, self.until) = (code, message, until) }
+
+        /// What the helper answered instead.
+        init(_ said: Said?) {
+            self.init(code: said?.error ?? "failed", message: local(said?.message) ?? String(localized: "Moca could not answer. Try again."),
+                      until: said?.until.map(Date.init(timeIntervalSince1970:)))
+        }
     }
+
+    struct Said: Decodable, Sendable { var error, message: String?; var until: Double? }
 
     // MARK: Talking to the helper
 
@@ -65,8 +80,7 @@ nonisolated enum DJSetAgent {
             let call = try request(path, body, timeout: 600)
             let (data, response) = try await awake { try await URLSession.shared.data(for: call) }
             if (response as? HTTPURLResponse)?.statusCode == 200 { return try JSONDecoder().decode(Answer.self, from: data) }
-            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            throw Problem(code: answer?["error"] as? String ?? "failed", message: local(answer?["message"]) ?? String(localized: "Moca could not answer. Try again."))
+            throw Problem(try? JSONDecoder().decode(Said.self, from: data))
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch is URLError {
@@ -93,11 +107,13 @@ nonisolated enum DJSetAgent {
     nonisolated static var usesCloud: Bool { UserDefaults.standard.bool(forKey: cloudKey) }
 
     /// Tracks listened to from start to end. This one names the files, for the helper on this Mac to open.
-    static func listen(_ tracks: [[String: Any]]) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound]) {
+    /// `problem` is what stopped it halfway: what was heard until then is still good.
+    static func listen(_ tracks: [[String: Any]]) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound], problem: Problem?) {
         struct Answer: Decodable {
             struct Row: Decodable { let id, about, vocals, by: String; let recipe, at: String?; let traits, genres, moods, moments, sounds: [String] }
             let tracks: [Row]
             let sounds: [String: DJSound]?
+            let problem: Said?
         }
         let answer: Answer = try await ask("listen", ["tracks": tracks, "vocabulary": vocabulary, "cloud": usesCloud])
         let notes = Dictionary(answer.tracks.map { row in
@@ -107,7 +123,7 @@ nonisolated enum DJSetAgent {
             let tags = DJTagSet(genres: row.genres, moods: row.moods, moments: row.moments, sounds: row.sounds).cleaned()
             return (row.id, DJHeard(traits: Array(traits.prefix(6)), about: String(row.about.prefix(300)), vocals: row.vocals, tags: tags, by: row.by, recipe: row.recipe, at: row.at))
         }, uniquingKeysWith: { first, _ in first })
-        return (notes, answer.sounds ?? [:])
+        return (notes, answer.sounds ?? [:], answer.problem.map { Problem($0) })
     }
 
     /// Only the measurements, made on this Mac. Nothing is sent anywhere, so nothing is paid.
@@ -122,14 +138,31 @@ nonisolated enum DJSetAgent {
 
     /// What the helper has at hand. The key itself is never told, only that there is one.
     struct State: Decodable, Equatable, Sendable {
-        /// astra, opus, sonnet or haiku.
+        /// astra, chatgpt, opus, sonnet or haiku.
         var listener: String
         var key, astra, claude, ears, ffmpeg: Bool
         /// nil with a helper from before the cloud.
         var cloud: Cloud?
         /// nil with a helper from before the connector.
         var chats: Chats?
+        /// The saved key goes on when the ChatGPT plan runs out. nil with a helper from before the plan.
+        var spare: Bool?
+        /// Astra listens on the artist's ChatGPT plan, so nothing is charged by the track.
+        var onPlan: Bool { listener == "chatgpt" }
     }
+
+    /// The ChatGPT plan on this Mac: `ready`, or why it cannot listen.
+    struct ChatPlan: Decodable, Equatable, Sendable {
+        var status: String
+        var message: String?
+        /// Percent of the week, or of the hours, that is gone.
+        var used: Int?
+        var until: Double?
+        var problem: Problem? { status == "ready" ? nil : Problem(Said(error: status, message: message, until: until)) }
+    }
+
+    /// Looks at the plan without spending any of it. About two seconds.
+    static func planLeft() async throws -> ChatPlan { try await ask("plan", [:]) }
 
     /// The chats outside the app that can use Mocawave.
     struct Chats: Decodable, Equatable, Sendable {
@@ -276,8 +309,9 @@ nonisolated enum DJSetAgent {
     }
 
     /// An empty key forgets the one saved.
-    static func change(listener: String? = nil, key: String? = nil) async throws -> State {
+    static func change(listener: String? = nil, key: String? = nil, spare: Bool? = nil) async throws -> State {
         var body: [String: Any] = [:]
+        body["spare"] = spare
         body["listener"] = listener
         body["key"] = key
         return try await ask("settings", body)

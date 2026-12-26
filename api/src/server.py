@@ -13,7 +13,8 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /folders           {"tracks"} -> {"folders": [{"name", "why", "tracks"}]}
     POST /listen            {"tracks": [{"id", "path", "title", "artist", ...}], "vocabulary"} -> {"tracks": [{"id",
                             "traits", "about", "vocals", "genres", "moods", "moments", "sounds"}], "unheard": [ids],
-                            "sounds": {id: measurements}}
+                            "sounds": {id: measurements}, "problem": what stopped it halfway, or null}
+    POST /plan              {} -> {"status": "ready" or what is wrong, "message", "used": percent, "until"}, the ChatGPT plan. Spends none
     POST /measure           {"tracks": [{"id", "path"}]} -> {"sounds": {id: measurements}}, made here and sent to nobody
     POST /waves             {"tracks": [paths], "version", "cloud"} -> {"waves": {path: {"bars", "low", "mid", "high"}}}, the
                             small waves of the lists the cloud already has
@@ -41,6 +42,7 @@ length, what listen.py measured in the sound and the name of the folder they are
 Two ears for /listen, and either is enough. Without a key, listen.py measures the sound on this Mac and Claude writes the notes. With
 OPENAI_API_KEY in the .env file at the top of this repo (never committed, never printed), GPT-6.3 Astra hears the whole
 track: the audio goes to OpenAI inside the request, with the same measurements when there are any, and is not stored there as a file.
+On the artist's ChatGPT plan the same goes through the Codex of this Mac, see plan.py.
 """
 import json, queue, re, select, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,13 +52,14 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import chats  # noqa: E402
 import desk  # noqa: E402
 import discover  # noqa: E402
+import plan  # noqa: E402
 import protocol  # noqa: E402
 from chat import Turn  # noqa: E402
 from claude import Failure, environment, find_claude  # noqa: E402
 from cloud import Problem as CloudProblem  # noqa: E402
 from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, MODEL, PORT, READER, TIMEOUT, astra_key, listener,  # noqa: E402
-                             save)
-from listening import CLOUD, find_ffmpeg, folders, has_ears, listen, measure, parts, tags, waves  # noqa: E402
+                             save, spare_key)
+from listening import CLOUD, astra_way, find_ffmpeg, folders, has_ears, listen, measure, parts, tags, waves  # noqa: E402
 from prompts import PROMPT  # noqa: E402
 from tools import FROM_CLOUD, INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
 
@@ -64,12 +67,12 @@ from tools import FROM_CLOUD, INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
 
 def state():
     return {"ok": True, "claude": find_claude() is not None, "ears": has_ears(), "ffmpeg": find_ffmpeg() is not None,
-            "key": astra_key() is not None, "listener": listener(), "astra": listener() == "astra" and astra_key() is not None,
+            "key": astra_key() is not None, "listener": listener(), "astra": astra_way() is not None, "spare": spare_key() is not None,
             "cloud": CLOUD.state(), "chats": chats.state()}
 
 
 def settings(body):
-    """Changes who listens, the OpenAI key, or both. The key is tried first, which is free, and never sent back."""
+    """Changes who listens, the OpenAI key, or what happens when the ChatGPT plan runs out. The key is tried first, which is free, and never sent back."""
     chosen, key = body.get("listener"), body.get("key")
     if chosen is not None and chosen not in LISTENERS:
         raise Failure("bad_request", "Moca does not know this model.")
@@ -92,6 +95,8 @@ def settings(body):
         save(KEY_NAMES[0], key, *KEY_NAMES[1:])
     if chosen is not None:
         save("MOCA_LISTENER", chosen)
+    if isinstance(body.get("spare"), bool):
+        save("MOCA_PLAN_SPARE", "key" if body["spare"] else "")
     return state()
 
 
@@ -217,12 +222,12 @@ class Handler(BaseHTTPRequestHandler):
             route, _, key = self.path[1:].partition("/")
             if route == "chat" and not key:
                 self.chat(body)
-            elif route in ("tags", "folders", "listen", "measure", "parts", "waves", "settings", "chats", "rekordbox") and not key:
+            elif route in ("tags", "folders", "listen", "measure", "parts", "waves", "settings", "chats", "rekordbox", "plan") and not key:
                 started = time.monotonic()
                 try:
-                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "waves": waves, "settings": settings, "chats": chats.change, "rekordbox": rekordbox}[route](body))
+                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "waves": waves, "settings": settings, "chats": chats.change, "rekordbox": rekordbox, "plan": plan.look}[route](body))
                 except Failure as failure:
-                    self.reply(502, {"error": failure.code, "message": str(failure)})
+                    self.reply(502, failure.told())
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)
             elif route == "cloud" and key in ("enter", "leave", "look", "playlists", "send"):
                 self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave,

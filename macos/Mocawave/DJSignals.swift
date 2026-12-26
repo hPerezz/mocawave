@@ -34,11 +34,13 @@ final class DJSignalQueue: ObservableObject {
     @Published private(set) var parts: [URL: DJTrackParts] = [:]
     /// Looking for voices and solos in several tracks.
     @Published private(set) var parting: Parting?
-    struct Parting: Equatable { var done = 0; var total: Int; var problem: String? }
+    struct Parting: Equatable { var done = 0; var total: Int; var problem: DJSetAgent.Problem? }
     private var partTask: Task<Void, Never>?
-    @Published private(set) var hearProblem: String?
-    /// The artist saved a key, so new tracks go to GPT-6.3 Astra.
+    @Published private(set) var hearProblem: DJSetAgent.Problem?
+    /// The artist saved a key or uses their ChatGPT plan, so new tracks go to GPT-6.3 Astra.
     @Published private(set) var astra = false
+    /// It is the plan, so there is no price to show.
+    @Published private(set) var onPlan = false
     /// More tracks than Astra takes without asking, because listening costs money.
     @Published private(set) var held = false
     static let freelyKey = "DJListen.freely"
@@ -316,7 +318,7 @@ final class DJSignalQueue: ObservableObject {
                         write(parts, to: partsFolder.appendingPathComponent("DJParts.json"))
                         parting?.done += 1
                     case .failure(let error):
-                        if !Task.isCancelled { parting?.problem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Astra could not listen right now. Try again.") }
+                        if !Task.isCancelled { parting?.problem = error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "Astra could not listen right now. Try again.")) }
                     }
                     if !Task.isCancelled, parting?.problem == nil { start() }
                 }
@@ -427,7 +429,7 @@ final class DJSignalQueue: ObservableObject {
     /// Everything new in the library, on its own, unless it would be a big bill.
     func hearLibrary(_ tracks: [URL], metadata: [URL: DJTrackMetadata]) {
         Task {
-            if !earsKnown, let found = await DJSetAgent.state() { astra = found.astra; earsKnown = true }
+            if !earsKnown, let found = await DJSetAgent.state() { astra = found.astra; onPlan = found.onPlan; earsKnown = true }
             held = astra && tracks.filter { heard[$0] == nil }.count > Self.freely
             if !held { hear(tracks, metadata: metadata) }
             measure(tracks.filter { metadata[$0] != nil && (held || heard[$0] != nil) })
@@ -470,6 +472,7 @@ final class DJSignalQueue: ObservableObject {
     /// Another model or key: what stopped the listening may be solved.
     func changed(to state: DJSetAgent.State) {
         astra = state.astra
+        onPlan = state.onPlan
         earsKnown = true
         hearProblem = nil
     }
@@ -498,14 +501,21 @@ final class DJSignalQueue: ObservableObject {
                 write(next, to: heardFile)
                 keep(found.sounds, of: batch.map(\.url))
                 hearing = 0
-                nextHear()
+                if let problem = found.problem {
+                    stopHearing(problem, asking: batch.map(\.url).filter { heard[$0] == nil })
+                } else { nextHear() }
             } catch {
                 hearing = 0
-                askedHear.subtract((batch + hearWork).map(\.url))
-                hearWork = []
-                hearProblem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Moca could not listen. Try again.")
+                stopHearing(error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "Moca could not listen. Try again.")), asking: batch.map(\.url))
             }
         }
+    }
+
+    /// Everything that was waiting may be asked for again.
+    private func stopHearing(_ problem: DJSetAgent.Problem, asking urls: [URL]) {
+        askedHear.subtract(urls + hearWork.map(\.url))
+        hearWork = []
+        hearProblem = problem
     }
 
     /// `shapes` also finds the sections, which takes longer and only sets need.

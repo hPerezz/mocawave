@@ -23,8 +23,9 @@ LABELS = "http://127.0.0.1:47321/track/info?path="
 ENV_FILE = Path(os.environ.get("MOCA_ENV_FILE") or REPO / ".env")
 ASTRA = os.environ.get("MOCA_ASTRA_MODEL", "gpt-6.3-astra")
 KEY_NAMES = ("OPENAI_API_KEY", "OPEN_API_KEY")
-# Astra is the only OpenAI model that takes sound here. The others are Claude, reading what this Mac measured.
-LISTENERS = {"astra": None, "opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
+# Astra is the only OpenAI model that takes sound here: on the artist's key, or on their ChatGPT plan. The others are Claude,
+# reading what this Mac measured.
+LISTENERS = {"astra": None, "chatgpt": None, "opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
 ASTRA_URL = os.environ.get("MOCA_ASTRA_URL", "https://api.openai.com/v1/responses")
 ASTRA_PRICE = {"in": 8 / 1e6, "out": 40 / 1e6}   # US$ per token, December 2026
 AUDIO = {".mp3", ".wav", ".aac", ".m4a", ".flac", ".aif", ".aiff"}
@@ -71,6 +72,11 @@ def astra_key():
 
 
 def listener():
-    """Who describes the tracks: astra hears them, a Claude reads what this Mac measured."""
+    """Who describes the tracks: astra and chatgpt hear them, a Claude reads what this Mac measured."""
     chosen = saved("MOCA_LISTENER")
     return chosen if chosen in LISTENERS else "astra" if astra_key() else "opus"
+
+
+def spare_key():
+    """The key that goes on when the ChatGPT plan runs out, only if the artist asked for that."""
+    return astra_key() if saved("MOCA_PLAN_SPARE") == "key" else None
