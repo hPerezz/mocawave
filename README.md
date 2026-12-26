@@ -4,7 +4,7 @@ Mocawave is a macOS audio player and analyzer built with SwiftUI, AppKit, AVFoun
 
 Supported audio document types are configured in `App-Info.plist`: MP3, WAV, AAC, and M4A.
 
-Planning a DJ set with 1.6: [install and use guide](docs/mocawave-1.6.md) (Portuguese).
+**[Download 1.6 for Mac](https://github.com/hPerezz/mocawave/releases/latest)** · [Install and use guide](docs/mocawave-1.6.md) (Portuguese).
 
 ## Folders
 
@@ -17,7 +17,7 @@ Planning a DJ set with 1.6: [install and use guide](docs/mocawave-1.6.md) (Portu
 | [`scripts/`](scripts) | Install, turn Moca on, connect a chat |
 | [`docs/`](docs) | Guides and decisions |
 
-To use Mocawave from Claude Code, Codex, ChatGPT for Mac or Claude for Mac: **Settings › Chats** in the app, or `zsh scripts/setup-chats.zsh`.
+To use Mocawave from Claude Code, Codex, ChatGPT for Mac or Claude for Mac: **Settings › AI** in the app, or `zsh scripts/setup-chats.zsh`.
 
 The rest of this page is about the Mac app. Its files are in `macos/`.
 

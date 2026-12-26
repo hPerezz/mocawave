@@ -42,6 +42,6 @@ Before paying for any of these on the whole library: tag 30 tracks by hand, run 
 
 ## Limits
 
-- Above 200 unheard tracks (Settings › Analysis can lower it) the app stops and shows the price before listening with Astra.
-- The key is added in Settings › Analysis and kept in `.env` at the top of the repo. It is not committed and never printed.
+- Above 200 unheard tracks (Settings › AI can lower it) the app stops and shows the price before listening with Astra.
+- The key is added in Settings › AI › Advanced and kept in `.env` at the top of the repo. It is not committed and never printed.
 - The audio goes to OpenAI inside each request, with storage of the answer turned off.

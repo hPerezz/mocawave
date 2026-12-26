@@ -93,7 +93,7 @@ struct DJListenProblem: View {
             }
             HStack {
                 if let retry { Button("Try Again", action: retry) }
-                Button("Settings") { TabStore.shared.openSettings(.analysis) }
+                Button("Settings") { TabStore.shared.openSettings(.ai) }
             }
             .controlSize(.small)
         }
@@ -224,7 +224,7 @@ struct DJPartsButton: View {
                             .help(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
                                   : Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your key."))
                     } else {
-                        Button("Choose Astra") { TabStore.shared.openSettings(.analysis) }
+                        Button("Choose Astra") { TabStore.shared.openSettings(.ai) }
                     }
                 }
                 .controlSize(.small)

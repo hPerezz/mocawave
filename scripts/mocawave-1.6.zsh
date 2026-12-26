@@ -14,7 +14,7 @@ claude=$(for c in ${CLAUDE_BIN:-} ~/.claude/local/claude ${commands[claude]:-} ~
 if grep -qE '^(export )?OPENAI_API_KEY=.*[^[:space:]"'"'"']' .env 2>/dev/null; then
     [[ -n ${commands[ffmpeg]:-} || -x /opt/homebrew/bin/ffmpeg || -x /usr/local/bin/ffmpeg ]] || say "Astra cannot hear yet:" "brew install ffmpeg"
 else
-    say "No OpenAI key:" "tracks get no description by ear. To add one: Mocawave › Settings › Analysis."
+    say "Tracks heard by AI:" "Mocawave › Settings › AI, with your ChatGPT plan."
 fi
 
 # The reader of rekordbox playlists comes along when there is a rekordbox to read.

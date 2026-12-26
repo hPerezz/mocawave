@@ -2,9 +2,32 @@
 
 Guia para instalar, analisar as suas músicas, montar um set e levar para o rekordbox.
 
-A 1.6 está em desenvolvimento: instala pelo código, com os passos abaixo. Na App Store está só a 1.2.
+Na App Store está só a 1.2. A 1.6 é baixada pelo GitHub.
 
 ## 1. Instalar
+
+Precisa do macOS 12 ou mais novo, em Mac com Apple silicon ou Intel.
+
+1. Baixe o **Mocawave-1.6.dmg** em [Releases](https://github.com/hPerezz/mocawave/releases/latest) e abra.
+2. Arraste o **Mocawave 1.6** para **Applications** e abra o app por lá.
+3. Na primeira vez o macOS avisa que não conhece o desenvolvedor, porque esta versão ainda não tem a assinatura da Apple. Feche o
+   aviso, abra **Ajustes do Sistema › Privacidade e Segurança**, desça até o fim e clique em **Abrir Mesmo Assim**. No macOS 14
+   ou anterior: botão direito no app, **Abrir**, e **Abrir** de novo.
+
+BPM, tom, energia, seções, sets, onda e exportação já funcionam assim.
+
+**Para usar com o Claude ou o ChatGPT**, a ajudante do app, a **Moca**, precisa ser ligada uma vez. Ela já vem dentro do app. Abra
+**Ajustes › IA**, clique em **Copiar** e cole o comando no Terminal:
+
+```bash
+zsh "/Applications/Mocawave 1.6.app/Contents/Resources/moca/scripts/setup-moca.zsh"
+```
+
+Se ele disser que falta o Python, rode `xcode-select --install`, espere terminar e rode o comando de novo.
+
+**Para atualizar:** feche o app, arraste a versão nova por cima e rode o comando de novo. Seus sets e notas ficam.
+
+### Pelo código, para quem desenvolve
 
 Precisa de um Mac com Apple silicon e do Xcode (App Store, aberto uma vez). No Terminal:
 
@@ -23,14 +46,20 @@ abrir o Mocawave. Para atualizar: `git pull` e rode o script de novo. Ele só co
 Para isso ele cria `~/Applications/Mocawave Moca.app`, sem janela, e um serviço que não abre com o Mac. Se mudar a pasta
 de lugar, rode `zsh scripts/setup-moca.zsh`. Para tirar os dois: `zsh scripts/setup-moca.zsh --remove`.
 
-O que é opcional, e o que cada coisa libera:
+### O que é opcional
+
+Os comandos `zsh scripts/…` deste guia valem na pasta do projeto. Quem instalou pelo .dmg roda antes, no mesmo Terminal:
+
+```bash
+cd "/Applications/Mocawave 1.6.app/Contents/Resources/moca"
+```
 
 | O quê | Para quê | Como |
 |---|---|---|
 | Claude ou ChatGPT no Mac | Pedir sets e mudanças pelo chat | Passo 6 |
 | Claude Code | Organizar as faixas em pastas inteligentes | Instale em claude.com/claude-code, rode `claude` e entre na sua conta |
-| Chave da OpenAI + ffmpeg | Descrição, gêneros, voz e clima de cada faixa, ouvidos por IA | `brew install ffmpeg` e o passo 3 |
-| Leitor do rekordbox | Ver as playlists do rekordbox na lateral | `brew install uv`; o script instala o leitor na próxima vez (cerca de 45 MB) |
+| Assinatura do ChatGPT + ffmpeg | Descrição, gêneros, voz e clima de cada faixa, ouvidos por IA | `brew install ffmpeg` e o passo 3 |
+| Leitor do rekordbox | Ver as playlists do rekordbox na lateral | `brew install uv`, depois `zsh scripts/setup-rekordbox.zsh` (cerca de 45 MB) |
 | Modelos de escuta locais | Níveis de groove e voz, sem chave (o de grave é medido no arquivo e não precisa deles) | `brew install uv`, depois `zsh scripts/setup-ears.zsh` (macOS 15+; os modelos não permitem uso comercial) |
 
 Sem nada disso continuam funcionando: BPM, tom, energia, seções, qualidade do arquivo, montar o set à mão e exportar.
@@ -72,23 +101,24 @@ Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para 
 O leitor é o pyrekordbox, um projeto aberto que não é da AlphaTheta. Uma versão nova do rekordbox pode fazer ele parar de
 funcionar; o resto do app continua.
 
-## 3. Colocar a chave da OpenAI
+## 3. Escolher quem ouve as faixas
 
-**Sem chave, pela assinatura do ChatGPT:** com o app do ChatGPT para Mac instalado e a conta aberta nele, escolha
-**Ajustes › Análise › Modelo › GPT-6.3 Astra · ChatGPT**. O áudio também vai para a OpenAI, usa o limite da sua assinatura e não
-cobra por faixa. Quando o limite acaba, o Mocawave avisa quando volta e continua sozinho; seguir com a chave só se você escolher.
+**Pela assinatura do ChatGPT:** com o app do ChatGPT para Mac instalado e a conta aberta nele, escolha
+**Ajustes › IA › Modelo › GPT-6.3 Astra**. O áudio também vai para a OpenAI, usa o limite da sua assinatura e não
+cobra por faixa. Quando o limite acaba, o Mocawave avisa quando volta e continua sozinho; seguir com uma chave só se você escolher.
 Algumas contas ainda não ouvem áudio. A OpenAI aceita isso em apps que rodam no seu Mac, não em um produto vendido.
 
-**Com chave:**
+**Com uma chave da OpenAI**, para quem prefere pagar por faixa:
 
 1. Crie uma chave em platform.openai.com/api-keys.
-2. No Mocawave: **Ajustes (⌘,) › Análise › Chave da API**. Cole e clique em **Salvar**.
+2. No Mocawave: **Ajustes (⌘,) › IA › Avançado**. Cole e clique em **Salvar**. **Usar a chave** diz quando ela entra.
 
 - Custa cerca de US$ 0,08 por faixa, uma vez só, cobrado pela OpenAI na sua conta.
 - O áudio das faixas vai para a OpenAI.
 - Até 200 faixas novas o app ouve sozinho. Acima disso, mostra o preço e espera o seu clique. Dá para mudar em
   **Ouvir sozinho**: até 25, ou sempre perguntar.
-- A chave fica no arquivo `.env` da pasta do projeto, que o git ignora. Não mande esse arquivo para ninguém.
+- A chave fica num arquivo `.env` deste Mac: em `~/Library/Application Support/Mocawave Moca`, ou na pasta do projeto, onde o git
+  o ignora. Não mande esse arquivo para ninguém.
 
 ## 4. Montar o set
 
@@ -197,7 +227,7 @@ O ponto de saída vai com o nome **OUT 16 bars**, e o de entrada, **IN**. Um **?
 - "Separa os stems dessa faixa e gera o MIDI do baixo"
 - "Quais faixas minhas cabem depois desta?"
 
-Em **Ajustes › Chats**, clique em **Conectar** ao lado de **Claude** (vale para o Claude Code e o Claude para Mac) ou de
+Em **Ajustes › IA**, clique em **Conectar** ao lado de **Claude** (vale para o Claude Code e o Claude para Mac) ou de
 **ChatGPT** (vale para o Codex e o ChatGPT para Mac; precisa do Codex instalado). Para outro chat que funcione no Mac, clique em
 **Copiar instruções** e cole como mensagem.
 
@@ -224,15 +254,16 @@ O que já tocou fica mais apagado. A tira embaixo da onda mostra as seções; cl
 - **Em breve**, só anunciado no app: contas (Beatport, Spotify, SoundCloud e outras) e sugestões de fora da biblioteca.
 - A tela de análise, stems e MIDI ainda está em inglês.
 - Usar o Mocawave pelo ChatGPT ou pelo Claude na web e no celular.
-- Separar stems e gerar MIDI dependem de serviços que não vêm neste repositório.
+- Separar stems e gerar MIDI dependem de serviços que não vêm no app nem neste repositório.
+- O **Discover** e a cópia na **nuvem** precisam do endereço de uma nuvem, que não vem no app.
 - A importação no rekordbox foi conferida pelo formato do arquivo, não com um set importado de verdade.
 
 ## Se algo der errado
 
 | O que aparece | O que fazer |
 |---|---|
-| A Moca não responde | Em **Ajustes › Análise**, clique em **Ligar a Moca**. Se não ligar, rode `zsh scripts/setup-moca.zsh`. O motivo fica em `~/Library/Logs/Mocawave/moca.log` |
+| A Moca não responde | Em **Ajustes › IA**, clique em **Ligar a Moca**. Se não ligar, rode `zsh scripts/setup-moca.zsh`. O motivo fica em `~/Library/Logs/Mocawave/moca.log` |
 | O copinho se mexe ou cai sem parar | Corrigimos um defeito assim no build 88. Feche o app, rode `git pull` e o script de novo. Se continuar, mande um vídeo e a versão do macOS |
 | "Quit Mocawave 1.6 first" | Feche o app e rode o script de novo. Há uma versão nova para instalar |
-| O chat diz que o Mocawave está fechado | Abra o app e peça de novo. Se mudou a pasta do projeto de lugar, conecte outra vez em **Ajustes › Chats** |
-| As faixas não ganham descrição | Veja **Ajustes › Status**: falta a chave ou o ffmpeg |
+| O chat diz que o Mocawave está fechado | Abra o app e peça de novo. Se mudou a pasta do projeto de lugar, conecte outra vez em **Ajustes › IA** |
+| As faixas não ganham descrição | Veja **Ajustes › Status**: falta o Claude, o ffmpeg ou os modelos |

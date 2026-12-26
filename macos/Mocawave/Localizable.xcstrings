@@ -252,16 +252,6 @@
         }
       }
     },
-    "API Key": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chave da API"
-          }
-        }
-      }
-    },
     "About": {
       "localizations": {
         "pt-BR": {
@@ -572,16 +562,6 @@
         }
       }
     },
-    "Analysis": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Análise"
-          }
-        }
-      }
-    },
     "Analysis queue": {
       "localizations": {
         "pt-BR": {
@@ -678,16 +658,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Astra não conseguiu ouvir agora. Tente de novo."
-          }
-        }
-      }
-    },
-    "Astra needs an OpenAI key. Until then, this Mac measures and Claude describes.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Astra precisa de uma chave da OpenAI. Até lá, este Mac mede e o Claude descreve."
           }
         }
       }
@@ -1744,16 +1714,6 @@
         }
       }
     },
-    "Finding voices and solos needs Astra. Choose it in Settings, on your ChatGPT plan or with an OpenAI key.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Para achar vozes e solos é preciso o Astra. Escolha ele nos ajustes, pela sua assinatura do ChatGPT ou com uma chave da OpenAI."
-          }
-        }
-      }
-    },
     "Finding voices and solos · %lld of %lld": {
       "localizations": {
         "pt-BR": {
@@ -1940,16 +1900,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvida pelo GPT-6.3 Astra"
-          }
-        }
-      }
-    },
-    "Hears each track from start to end. The audio goes to OpenAI, about US$ 0.08 a track on your key.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouve cada faixa do começo ao fim. O áudio vai para a OpenAI, cerca de US$ 0,08 por faixa na sua chave."
           }
         }
       }
@@ -2514,16 +2464,6 @@
         }
       }
     },
-    "Moca did not start on this Mac. Settings › Analysis says what to do.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Moca não ligou neste Mac. Veja o que fazer em Ajustes › Análise."
-          }
-        }
-      }
-    },
     "Moca does not know this model.": {
       "localizations": {
         "pt-BR": {
@@ -2874,16 +2814,6 @@
         }
       }
     },
-    "None, optional": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma, opcional"
-          }
-        }
-      }
-    },
     "Not for sets: %@": {
       "localizations": {
         "pt-BR": {
@@ -3111,16 +3041,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "A OpenAI não respondeu. Confira a internet e tente de novo."
-          }
-        }
-      }
-    },
-    "OpenAI key": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chave da OpenAI"
           }
         }
       }
@@ -4645,16 +4565,6 @@
         }
       }
     },
-    "To hear your tracks, Moca needs an OpenAI key, in Settings, or the local models: zsh scripts/setup-ears.zsh": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Para ouvir as suas faixas, a Moca precisa de uma chave da OpenAI, nos Ajustes, ou dos modelos locais: zsh scripts/setup-ears.zsh"
-          }
-        }
-      }
-    },
     "To read rekordbox, run zsh scripts/setup-rekordbox.zsh in Terminal, once.": {
       "localizations": {
         "pt-BR": {
@@ -4911,16 +4821,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dá para usar depois da anterior, confira de ouvido"
-          }
-        }
-      }
-    },
-    "Works with the apps on this Mac, not on the web or the phone yet.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Funciona com os apps deste Mac. Na web e no celular, ainda não."
           }
         }
       }
@@ -7405,7 +7305,47 @@
         }
       }
     },
-    "When the Plan Runs Out": {
+    "AI": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IA"
+          }
+        }
+      }
+    },
+    "Advanced": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avançado"
+          }
+        }
+      }
+    },
+    "Use the Key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar a chave"
+          }
+        }
+      }
+    },
+    "Never": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nunca"
+          }
+        }
+      }
+    },
+    "When the plan runs out": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
@@ -7415,32 +7355,112 @@
         }
       }
     },
-    "Go on with the API key": {
+    "Always": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seguir com a chave da API"
+            "value": "Sempre"
           }
         }
       }
     },
-    "Wait for it to come back": {
+    "When Astra uses the API key": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esperar voltar"
+            "value": "Quando o Astra usa a chave da API"
           }
         }
       }
     },
-    "What happens when the ChatGPT plan runs out": {
+    "Use My ChatGPT Plan": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que acontece quando acaba o limite do ChatGPT"
+            "value": "Usar minha assinatura"
+          }
+        }
+      }
+    },
+    "On your API key, about US$ 0.08 a track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na sua chave da API, cerca de US$ 0,08 por faixa"
+          }
+        }
+      }
+    },
+    "Astra still has no account to listen with": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra ainda não tem conta para ouvir"
+          }
+        }
+      }
+    },
+    "OpenAI API Key": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chave da API da OpenAI"
+          }
+        }
+      }
+    },
+    "Move Mocawave to the Applications folder and open it from there, to turn Moca on.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ligar a Moca, mova o Mocawave para a pasta Aplicativos e abra por lá."
+          }
+        }
+      }
+    },
+    "Moca needs a one-time setup. Paste this in Terminal:": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca precisa ser preparada uma única vez. Cole isto no Terminal:"
+          }
+        }
+      }
+    },
+    "Moca did not start on this Mac. Settings › AI says what to do.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca não ligou neste Mac. Veja o que fazer em Ajustes › IA."
+          }
+        }
+      }
+    },
+    "To hear your tracks, choose Astra in Settings, or add the local models: zsh scripts/setup-ears.zsh": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ouvir as suas faixas, escolha o Astra nos Ajustes ou instale os modelos locais: zsh scripts/setup-ears.zsh"
+          }
+        }
+      }
+    },
+    "Finding voices and solos needs Astra. Choose it in Settings.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achar vozes e solos precisa do Astra. Escolha nos Ajustes."
           }
         }
       }

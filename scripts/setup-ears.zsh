@@ -34,4 +34,4 @@ get $h/mood_happy/mood_happy-discogs-effnet-1.pb de322aee7f4da29ecbd149c86e7964b
 get $h/mood_happy/mood_happy-discogs-effnet-1.json ed4601bc396b23367d29cf45aa327366cdfdbd3e2baeb7a3f7893237f1ffd9e6
 get $h/timbre/timbre-discogs-effnet-1.pb 0e474d9b297a6b76917a9260618d44d336ecb103560e66b785231cf69ff67a25
 get $h/timbre/timbre-discogs-effnet-1.json 7bc71d932b4bd1254de9941d169c3b5b6daf5aaec7b3eeb6787b87f395b6d053
-echo "Moca can hear on this Mac now. Start it again: zsh scripts/mocawave-1.6.zsh"
+echo "Moca can hear on this Mac now. To start it again: zsh \"${0:A:h}/setup-moca.zsh\""

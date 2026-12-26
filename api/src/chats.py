@@ -2,7 +2,7 @@
 """Adds Mocawave's connector to the chats on this Mac and says which have it.
 
 Claude Code and Codex take it through their own command lines. Claude for Mac reads it from a settings file, and ChatGPT for
-Mac from the same settings as Codex. scripts/setup-chats.zsh runs this from Terminal; Settings › Chats asks Moca for the same.
+Mac from the same settings as Codex. scripts/setup-chats.zsh runs this from Terminal; Settings › AI asks Moca for the same.
 """
 import json, os, shutil, subprocess, sys
 from pathlib import Path

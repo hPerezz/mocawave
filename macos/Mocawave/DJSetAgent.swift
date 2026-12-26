@@ -38,7 +38,7 @@ nonisolated enum DJSetAgent {
     // MARK: Talking to the helper
 
     /// The helper speaks English. What it says is in the app's own list of phrases.
-    private static func local(_ message: Any?) -> String? { (message as? String).map { String(localized: String.LocalizationValue($0)) } }
+    private static func local(_ message: Any?) -> String? { (message as? String).map { MocaFolder.here(String(localized: String.LocalizationValue($0))) } }
 
     static let base: URL = {
         #if DEBUG
@@ -84,7 +84,7 @@ nonisolated enum DJSetAgent {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch is URLError {
-            throw Problem(code: "offline", message: String(localized: "Moca did not start on this Mac. Settings › Analysis says what to do."))
+            throw Problem(code: "offline", message: String(localized: "Moca did not start on this Mac. Settings › AI says what to do."))
         }
     }
 
@@ -444,5 +444,22 @@ nonisolated enum DJSetAgent {
         let still = Set(best.max { $0.count < $1.count } ?? [])
         return Change(added: new.filter { !before.contains($0) }, removed: old.filter { !after.contains($0) },
                       moved: kept.filter { !still.contains($0) })
+    }
+}
+
+/// Where the scripts that set Moca up are. The app people download carries Moca inside; one built from the project has
+/// them in the project's folder.
+enum MocaFolder {
+    static let inside: URL? = Bundle.main.url(forResource: "moca", withExtension: nil)
+    /// Opened from the disk image, or from where macOS puts what was just downloaded: a place that goes away.
+    static let isPassing = passes(Bundle.main.bundlePath)
+
+    static func passes(_ path: String) -> Bool { path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") }
+
+    /// The same words with the full address of each script, when Moca is inside the app.
+    static func here(_ text: String, folder: URL? = inside) -> String {
+        guard let folder else { return text }
+        return text.replacingOccurrences(of: #"zsh scripts/([a-z-]+\.zsh)"#,
+                                         with: "zsh \"" + NSRegularExpression.escapedTemplate(for: folder.path) + "/scripts/$1\"", options: .regularExpression)
     }
 }

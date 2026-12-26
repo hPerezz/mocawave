@@ -72,7 +72,7 @@ def hear(paths):
     """{path: measurements}. Files that cannot be heard are left out."""
     python = EARS / ".venv/bin/python"
     if not has_ears():
-        raise Failure("no_ears", "To hear your tracks, Moca needs an OpenAI key, in Settings, or the local models: zsh scripts/setup-ears.zsh")
+        raise Failure("no_ears", "To hear your tracks, choose Astra in Settings, or add the local models: zsh scripts/setup-ears.zsh")
     with hearing:
         try:
             done = subprocess.run(["nice", "-n", "10", str(python), "-B", str(Path(__file__).with_name("listen.py"))],
@@ -256,7 +256,7 @@ def parts(body):
         return old
     way = astra_way()
     if not way:
-        raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings, on your ChatGPT plan or with an OpenAI key.")
+        raise Failure("no_astra", "Finding voices and solos needs Astra. Choose it in Settings.")
     length = seconds(path)
     if not length:
         raise Failure("bad_request", "This track could not be read.")

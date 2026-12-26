@@ -11,6 +11,7 @@ import importlib, json, subprocess, sys, threading, time, urllib.error, urllib.r
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.dont_write_bytecode = True   # it may live inside the app, which must stay as it was signed
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import protocol  # noqa: E402
 from config.settings import PORT, STARTER, TOOL_TIMEOUT  # noqa: E402

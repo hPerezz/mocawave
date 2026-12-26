@@ -8,7 +8,8 @@
 #  1. wave.mocawave.moca, which tells macOS how to run api/src/server.py. It never starts at login, only when asked.
 #  2. "Mocawave Moca.app" in ~/Applications, without window or Dock icon, which asks for it when the app opens
 #     mocawave-moca://start.
-# Both point at this folder: run this again if it moves.
+# Both point at this folder: run this again if it moves. The app people download carries this folder inside, in
+# Contents/Resources/moca, and then the .env file is kept outside, where an update of the app does not take it away.
 set -euo pipefail
 label=wave.mocawave.moca; repo=${0:A:h:h}; domain=gui/$(id -u)
 plist=$HOME/Library/LaunchAgents/$label.plist; helper="$HOME/Applications/Mocawave Moca.app"; log=$HOME/Library/Logs/Mocawave/moca.log
@@ -22,8 +23,16 @@ if [[ ${1:-} == --remove ]]; then
     exit 0
 fi
 
+if [[ $repo == /Volumes/* || $repo == */AppTranslocation/* ]]; then
+    echo "Move Mocawave to the Applications folder, open it from there, and copy the command again."; exit 1
+fi
+keep=$repo
+if [[ $repo == *.app/Contents/Resources/moca ]]; then keep="$HOME/Library/Application Support/Mocawave Moca"; mkdir -p "$keep"; chmod 700 "$keep"; fi
+
 python=${commands[python3]:-}
-[[ -n $python ]] || { echo "Python 3 is missing: xcode-select --install"; exit 1; }
+# A Mac without Apple's tools has a python3 that only offers to install them.
+[[ -n $python ]] && "$python" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null ||
+    { echo "Python 3 is missing. Run xcode-select --install, wait for it to finish, and run this again."; exit 1; }
 xml() { print -rn -- "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 mkdir -p "${plist:h}" "${log:h}" "$HOME/Applications"
 cat > "$plist" <<EOF
@@ -38,7 +47,7 @@ cat > "$plist" <<EOF
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>$(xml "$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")</string>
-    <key>MOCA_ENV_FILE</key><string>$(xml "${MOCA_ENV_FILE:-$repo/.env}")</string>
+    <key>MOCA_ENV_FILE</key><string>$(xml "${MOCA_ENV_FILE:-$keep/.env}")</string>
   </dict>
   <key>RunAtLoad</key><false/>
   <key>KeepAlive</key><false/>

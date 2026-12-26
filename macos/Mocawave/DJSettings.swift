@@ -19,7 +19,7 @@ enum MocaLanguage: String, CaseIterable {
     }
 }
 
-/// The mark of a music service, in its own colour. rekordbox shows the icon of the app on this Mac.
+/// The mark of a music service or of a chat, in its own colour. rekordbox shows the icon of the app on this Mac.
 struct MocaBrand: View {
     let name, fallback: String
     var size: CGFloat = 22
@@ -43,6 +43,7 @@ struct MocaBrand: View {
         "Beatport": .look(dark: Color(red: 0.004, green: 1, blue: 0.584), light: .black),
         "Spotify": Color(red: 0.118, green: 0.843, blue: 0.376), "SoundCloud": Color(red: 1, green: 0.333, blue: 0),
         "Bandcamp": Color(red: 0.114, green: 0.627, blue: 0.765), "Apple Music": Color(red: 0.98, green: 0.141, blue: 0.235), "TIDAL": .ink,
+        "Claude": Color(red: 0.851, green: 0.467, blue: 0.341), "ChatGPT": .ink,
     ]
 }
 
@@ -60,13 +61,12 @@ struct DJSettings: View {
     @Binding var page: Page?
 
     enum Page: String, CaseIterable, Sendable {
-        case general, analysis, rekordbox, chats, storage, accounts, status, about
+        case general, ai, rekordbox, storage, accounts, status, about
         var title: LocalizedStringKey {
             switch self {
             case .general: return "General"
-            case .analysis: return "Analysis"
+            case .ai: return "AI"
             case .rekordbox: return "rekordbox"
-            case .chats: return "Chats"
             case .storage: return "Cloud"
             case .accounts: return "Accounts"
             case .status: return "Status"
@@ -76,9 +76,8 @@ struct DJSettings: View {
         var icon: String {
             switch self {
             case .general: return "slider.horizontal.3"
-            case .analysis: return "waveform"
+            case .ai: return "sparkles"
             case .rekordbox: return "square.and.arrow.up"
-            case .chats: return "bubble.left.and.bubble.right"
             case .storage: return "icloud"
             case .accounts: return "person.crop.circle"
             case .status: return "checkmark.circle"
@@ -100,8 +99,7 @@ struct DJSettings: View {
     ]
 
     private static let listeners = [
-        Listener(id: "chatgpt", name: "GPT-6.3 Astra · ChatGPT", how: "Hears each track from start to end. The audio goes to OpenAI and uses your ChatGPT plan, with no charge per track."),
-        Listener(id: "astra", name: "GPT-6.3 Astra · API", how: "Hears each track from start to end. The audio goes to OpenAI, about US$ 0.08 a track on your key."),
+        Listener(id: "chatgpt", name: "GPT-6.3 Astra", how: "Hears each track from start to end. The audio goes to OpenAI and uses your ChatGPT plan, with no charge per track."),
         Listener(id: "opus", name: "Claude Opus 5.6", how: "Reads what this Mac measured in the sound. The audio stays here. Uses your Claude plan."),
         Listener(id: "sonnet", name: "Claude Sonnet 5.6", how: "Reads what this Mac measured in the sound. The audio stays here. Lighter on your Claude plan."),
         Listener(id: "haiku", name: "Claude Haiku 5.5", how: "Reads what this Mac measured in the sound. The audio stays here. The lightest, with simpler descriptions."),
@@ -127,9 +125,10 @@ struct DJSettings: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
-    private static let setup = "zsh scripts/setup-moca.zsh"
+    private static let setup = MocaFolder.here("zsh scripts/setup-moca.zsh")
     @State private var waking = false
     @State private var copied = false
+    @State private var advanced = false
 
     private func close() { page = nil }
 
@@ -142,8 +141,7 @@ struct DJSettings: View {
                     VStack(alignment: .leading, spacing: 24) {
                         Text((page ?? .general).title).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
                         switch page {
-                        case .analysis: analysis
-                        case .chats: chats
+                        case .ai: ai
                         case .rekordbox: rekordbox
                         case .storage: storage
                         case .accounts: connections
@@ -407,52 +405,113 @@ struct DJSettings: View {
         }
     }
 
-    @ViewBuilder private var analysis: some View {
+    /// The chats that use Mocawave and the one that describes the tracks: the same two accounts, so the same page.
+    @ViewBuilder private var ai: some View {
         if looked, state == nil { offline }
-        section("Track Analysis") {
-            let chosen = Self.listeners.first { $0.id == state?.listener }
-            row("Model") {
+        section("Chats") {
+            if let link = state?.chats {
+                connect("Claude", "claude", link.claude)
+                connect("ChatGPT", "chatgpt", link.chatgpt)
+                row("Another Chat") {
+                    flat(copied ? "Copied" : "Copy Instructions") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Self.request(link.command), forType: .string)
+                        copied = true
+                    }
+                    .help("Paste it as a message. The chat connects itself, or says where it goes.")
+                }
+                note(link.claude == .on || link.chatgpt == .on
+                     ? "Keep Mocawave open and start a new conversation. If Claude for Mac was open, open it again."
+                     : "Build sets, split stems and find tracks from the chat you already use. It sees titles and notes, not your audio.")
+            } else if state != nil {
+                warning("\(MocaFolder.here(String(localized: "This Moca is from before chats could connect. In Terminal: zsh scripts/setup-moca.zsh")))")
+            }
+            if let problem, !advanced { warning("\(problem)") }
+        }
+        section("Track Analysis") { analysis }
+        section {
+            Button { withAnimation(.easeOut(duration: 0.15)) { advanced.toggle() } } label: {
+                HStack(spacing: 5) {
+                    Text("Advanced")
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(advanced ? 90 : 0))
+                }
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityValue(advanced ? Text("Expanded") : Text("Collapsed"))
+            if advanced { apiKey }
+        }
+    }
+
+    @ViewBuilder private var analysis: some View {
+        // Astra is one choice here. Whether it listens on the plan or on a key is in Advanced.
+        let onKey = state?.listener == "astra"
+        let chosen = Self.listeners.first { $0.id == (onKey ? "chatgpt" : state?.listener) }
+        row("Model") {
+            HStack(spacing: 8) {
+                if let chosen { MocaBrand(name: chosen.id == "chatgpt" ? "ChatGPT" : "Claude", fallback: "sparkles", size: 16) }
                 chooser(Text(verbatim: chosen?.name ?? "—"), label: "Model that describes your tracks") {
-                    ForEach(Self.listeners, id: \.id) { item in pick(Text(verbatim: item.name), on: item.id == chosen?.id) { change(listener: item.id) } }
-                }
-                .disabled(state == nil || working)
-            }
-            if let chosen { note(chosen.how) }
-            if let state, state.onPlan { planLeft(state) }
-            if let state, state.listener == "astra", !state.key { warning("Astra needs an OpenAI key. Until then, this Mac measures and Claude describes.") }
-            if let state, state.astra, !state.ffmpeg { warning("Astra needs ffmpeg to receive your tracks. In Terminal: brew install ffmpeg") }
-            if let state, !state.astra, !state.ears { warning("The listening models are not on this Mac. In Terminal: zsh scripts/setup-ears.zsh") }
-            row("Listen on Its Own") {
-                chooser(freely == 0 ? Text("Always ask") : Text("Up to \(freely) new tracks"), label: "How many new tracks are heard without asking") {
-                    ForEach([0, 25, 200], id: \.self) { count in
-                        pick(count == 0 ? Text("Always ask") : Text("Up to \(count) new tracks"), on: count == freely) { freely = count; signals.checkEars() }
-                    }
-                }
-                .disabled(state?.astra != true)
-            }
-            if state?.onPlan == true { note("Above this, Astra waits for your click in the sidebar.") }
-            else if state?.astra == true { note("Above this, Astra waits for your click in the sidebar and shows the price first.") }
-        }
-        section("OpenAI") {
-            row("API Key") {
-                HStack(spacing: 6) {
-                    if state?.key == true {
-                        Text("Saved").foregroundStyle(.secondary).padding(.horizontal, 12).frame(width: 150, height: 28, alignment: .leading)
-                            .background(Color.ink.opacity(0.06), in: Capsule())
-                        flat("Remove") { change(key: "") }
-                    } else {
-                        SecureField("Paste your key", text: $key).textFieldStyle(.plain).focused($typing).onSubmit(saveKey)
-                            .padding(.horizontal, 12).frame(width: 190, height: 28)
-                            .background(Color.paper.opacity(0.22), in: Capsule()).overlay(Capsule().strokeBorder(typing ? Color.accentColor : Color.ink.opacity(0.14)))
-                            .accessibilityLabel("OpenAI API key")
-                        flat(working ? "Checking…" : "Save", press: saveKey).disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    ForEach(Self.listeners, id: \.id) { item in
+                        pick(Text(verbatim: item.name), on: item.id == chosen?.id) { if item.id != chosen?.id { change(listener: item.id) } }
                     }
                 }
                 .disabled(state == nil || working)
             }
-            if let problem { warning("\(problem)") }
-            note("Create one at platform.openai.com/api-keys. It is kept in a file on this Mac that only your user can read, and used only with OpenAI.")
         }
+        if let state, onKey {
+            row(state.key ? "On your API key, about US$ 0.08 a track" : "Astra still has no account to listen with") {
+                flat("Use My ChatGPT Plan") { change(listener: "chatgpt") }.disabled(working)
+            }
+            .foregroundStyle(.secondary)
+        } else if let chosen { note(chosen.how) }
+        if let state, state.onPlan { planLeft(state) }
+        if let state, state.astra, !state.ffmpeg { warning("Astra needs ffmpeg to receive your tracks. In Terminal: brew install ffmpeg") }
+        if let state, !state.astra, !state.ears {
+            warning("\(MocaFolder.here(String(localized: "The listening models are not on this Mac. In Terminal: zsh scripts/setup-ears.zsh")))")
+        }
+        row("Listen on Its Own") {
+            chooser(freely == 0 ? Text("Always ask") : Text("Up to \(freely) new tracks"), label: "How many new tracks are heard without asking") {
+                ForEach([0, 25, 200], id: \.self) { count in
+                    pick(count == 0 ? Text("Always ask") : Text("Up to \(count) new tracks"), on: count == freely) { freely = count; signals.checkEars() }
+                }
+            }
+            .disabled(state?.astra != true)
+        }
+        if freely == 0 { EmptyView() }
+        else if state?.onPlan == true { note("Above this, Astra waits for your click in the sidebar.") }
+        else if state?.astra == true { note("Above this, Astra waits for your click in the sidebar and shows the price first.") }
+    }
+
+    /// For who prefers to pay OpenAI by the track. The plan needs none of this.
+    @ViewBuilder private var apiKey: some View {
+        row("OpenAI API Key") {
+            HStack(spacing: 6) {
+                if state?.key == true {
+                    Text("Saved").foregroundStyle(.secondary).padding(.horizontal, 12).frame(width: 150, height: 28, alignment: .leading)
+                        .background(Color.ink.opacity(0.06), in: Capsule())
+                    flat("Remove") { change(listener: state?.listener == "astra" ? "chatgpt" : nil, key: "") }
+                } else {
+                    SecureField("Paste your key", text: $key).textFieldStyle(.plain).focused($typing).onSubmit(saveKey)
+                        .padding(.horizontal, 12).frame(width: 190, height: 28)
+                        .background(Color.paper.opacity(0.22), in: Capsule()).overlay(Capsule().strokeBorder(typing ? Color.accentColor : Color.ink.opacity(0.14)))
+                        .accessibilityLabel("OpenAI API key")
+                    flat(working ? "Checking…" : "Save", press: saveKey).disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .disabled(state == nil || working)
+        }
+        if let state, state.key, state.listener == "astra" || state.onPlan {
+            let always = state.listener == "astra"
+            row("Use the Key") {
+                chooser(always ? Text("Always") : state.spare == true ? Text("When the plan runs out") : Text("Never"), label: "When Astra uses the API key") {
+                    pick(Text("Never"), on: !always && state.spare != true) { change(listener: "chatgpt", spare: false) }
+                    pick(Text("When the plan runs out"), on: !always && state.spare == true) { change(listener: "chatgpt", spare: true) }
+                    pick(Text("Always"), on: always) { change(listener: "astra") }
+                }
+                .disabled(working)
+            }
+        }
+        if let problem { warning("\(problem)") }
+        note("Create one at platform.openai.com/api-keys. It is kept in a file on this Mac that only your user can read, and used only with OpenAI.")
     }
 
     @ViewBuilder private func planLeft(_ state: DJSetAgent.State) -> some View {
@@ -474,15 +533,6 @@ struct DJSettings: View {
             if problem.isPlanLimit { if let until = problem.until { note("It comes back \(DJListenProblem.moment(until)), and Moca goes on by itself.") } }
             else { warning("\(problem.message)") }
         }
-        if state.key {
-            row("When the Plan Runs Out") {
-                chooser(state.spare == true ? Text("Go on with the API key") : Text("Wait for it to come back"), label: "What happens when the ChatGPT plan runs out") {
-                    pick(Text("Wait for it to come back"), on: state.spare != true) { change(spare: false) }
-                    pick(Text("Go on with the API key"), on: state.spare == true) { change(spare: true) }
-                }
-                .disabled(working)
-            }
-        }
     }
 
     private func look(at state: DJSetAgent.State) {
@@ -495,39 +545,11 @@ struct DJSettings: View {
         }
     }
 
-    // MARK: Chats
-
-    @ViewBuilder private var chats: some View {
-        if looked, state == nil { offline }
-        section {
-            note("Build sets, split stems and find tracks from the chat you already use. It sees titles and notes, not your audio.")
-        }
-        if let link = state?.chats {
-            section {
-                connect("Claude", "claude", link.claude)
-                connect("ChatGPT", "chatgpt", link.chatgpt)
-                row("Another Chat") {
-                    flat(copied ? "Copied" : "Copy Instructions") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(Self.request(link.command), forType: .string)
-                        copied = true
-                    }
-                    .help("Paste it as a message. The chat connects itself, or says where it goes.")
-                }
-                if let problem { warning("\(problem)") }
-            }
-            section {
-                note(link.claude == .on || link.chatgpt == .on
-                     ? "Keep Mocawave open and start a new conversation. If Claude for Mac was open, open it again."
-                     : "Works with the apps on this Mac, not on the web or the phone yet.")
-            }
-        } else if state != nil {
-            section { warning("This Moca is from before chats could connect. In Terminal: zsh scripts/setup-moca.zsh") }
-        }
-    }
-
-    private func connect(_ name: LocalizedStringKey, _ chat: String, _ link: DJSetAgent.Chats.Link) -> some View {
-        row(name) {
+    private func connect(_ name: String, _ chat: String, _ link: DJSetAgent.Chats.Link) -> some View {
+        HStack {
+            MocaBrand(name: name, fallback: "bubble.left", size: 18).frame(width: 22)
+            Text(verbatim: name)
+            Spacer(minLength: 12)
             switch link {
             case .missing: Text("Not installed").foregroundStyle(.secondary)
             case .off: flat("Connect") { connect(chat, true) }.disabled(working)
@@ -538,6 +560,7 @@ struct DJSettings: View {
                 }
             }
         }
+        .frame(minHeight: 28).accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: name))
     }
 
     private func connect(_ chat: String, _ on: Bool) {
@@ -561,9 +584,8 @@ struct DJSettings: View {
         section("On This Mac") {
             check("Moca", state != nil, "Running", "Off")
             check("Claude Code", state?.claude, "Installed", "Install it from claude.com/claude-code and sign in")
-            check("OpenAI key", state?.key, "Saved", "None, optional")
             check("ffmpeg", state?.ffmpeg, "Installed", "Only for Astra: brew install ffmpeg")
-            check("Listening models", state?.ears, "Installed", "Optional: zsh scripts/setup-ears.zsh")
+            check("Listening models", state?.ears, "Installed", "\(MocaFolder.here(String(localized: "Optional: zsh scripts/setup-ears.zsh")))")
         }
         section("Without Any of These") {
             note("BPM, key, energy, sections, file quality, sets by hand and the export to rekordbox work on their own.")
@@ -586,12 +608,16 @@ struct DJSettings: View {
                     }
                 }
             } else {
-                warning("Moca needs a one-time setup. In Terminal, in the Mocawave folder:")
-                HStack(spacing: 6) {
-                    Text(Self.setup).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                    flat("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.setup, forType: .string) }
+                if MocaFolder.isPassing {
+                    warning("Move Mocawave to the Applications folder and open it from there, to turn Moca on.")
+                } else {
+                    warning(MocaFolder.inside == nil ? "Moca needs a one-time setup. In Terminal, in the Mocawave folder:" : "Moca needs a one-time setup. Paste this in Terminal:")
+                    HStack(spacing: 6) {
+                        Text(Self.setup).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        flat("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.setup, forType: .string) }
+                    }
+                    note("After that Moca turns on by itself whenever Mocawave needs it.")
                 }
-                note("After that Moca turns on by itself whenever Mocawave needs it.")
             }
         }
     }

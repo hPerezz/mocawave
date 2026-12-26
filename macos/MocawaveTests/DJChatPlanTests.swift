@@ -78,4 +78,14 @@ final class DJChatPlanTests: XCTestCase {
         XCTAssertFalse(old.onPlan)
         XCTAssertNil(old.spare)
     }
+
+    func testScriptsHaveTheirAddressWhenMocaIsInsideTheApp() {
+        let text = "In Terminal: zsh scripts/setup-ears.zsh"
+        XCTAssertEqual(MocaFolder.here(text, folder: nil), text)
+        XCTAssertEqual(MocaFolder.here(text, folder: URL(fileURLWithPath: "/Applications/Mocawave 1.6.app/Contents/Resources/moca")),
+                       "In Terminal: zsh \"/Applications/Mocawave 1.6.app/Contents/Resources/moca/scripts/setup-ears.zsh\"")
+        XCTAssertTrue(MocaFolder.passes("/Volumes/Mocawave 1.6/Mocawave 1.6.app"))
+        XCTAssertTrue(MocaFolder.passes("/private/var/folders/x/AppTranslocation/y/d/Mocawave 1.6.app"))
+        XCTAssertFalse(MocaFolder.passes("/Applications/Mocawave 1.6.app"))
+    }
 }

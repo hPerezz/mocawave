@@ -18,4 +18,15 @@ if grep -q kickstart "$temp/calls"; then echo "setup must not start Moca"; exit 
 go "$helper/Contents/MacOS/start"; grep -q "kickstart gui/$(id -u)/wave.mocawave.moca" "$temp/calls"
 go zsh "$repo/scripts/setup-moca.zsh" --remove >/dev/null
 [[ ! -e $plist && ! -e $helper ]]
+# Inside the app people download: the notes and the key stay outside it, and a disk image is refused.
+inside="$home/Applications/Mocawave 1.6.app/Contents/Resources/moca"; mkdir -p "$inside/scripts"; cp "$repo/scripts/setup-moca.zsh" "$inside/scripts/"
+HOME="$home" PATH="$temp/bin:$PATH" LSREGISTER="$temp/bin/lsregister" zsh "$inside/scripts/setup-moca.zsh" >/dev/null
+[[ $(plutil -extract EnvironmentVariables.MOCA_ENV_FILE raw "$plist") == "$home/Library/Application Support/Mocawave Moca/.env" ]]
+[[ $(plutil -extract ProgramArguments.2 raw "$plist") == "${inside:A}/api/src/server.py" ]]
+passing="$temp/AppTranslocation/x/moca"; mkdir -p "$passing/scripts"; cp "$repo/scripts/setup-moca.zsh" "$passing/scripts/"
+if go zsh "$passing/scripts/setup-moca.zsh" >/dev/null; then echo "it must not point at a place that goes away"; exit 1; fi
+# Without a Python that works it says so, and leaves nothing half done.
+rm "$plist"; print '#!/bin/zsh\nexit 1' > "$temp/bin/python3"; chmod +x "$temp/bin/python3"
+if go zsh "$repo/scripts/setup-moca.zsh" >/dev/null; then echo "it needs Python"; exit 1; fi
+[[ ! -e $plist ]]
 echo "PASS: starter written, asked for and removed"

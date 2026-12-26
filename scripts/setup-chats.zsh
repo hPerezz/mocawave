@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Lets the chats on this Mac use Mocawave: sets, playlists, analysis, stems and MIDI. The same as Settings › Chats.
+# Lets the chats on this Mac use Mocawave: sets, playlists, analysis, stems and MIDI. The same as Settings › AI.
 #
 #   zsh scripts/setup-chats.zsh           shows how, and changes nothing
 #   zsh scripts/setup-chats.zsh claude    adds it to Claude Code and Claude for Mac
