@@ -236,6 +236,9 @@ extension DJBrowserSession {
         let tracks = [new.track].compactMap { $0 }
         do {
             switch new.kind {
+            case .playlist where new.old != nil:
+                if let list = new.list { _ = try rename(list, name) }
+                return nil
             case .playlist:
                 let list = try makePlaylist(name, tracks)
                 if tracks.isEmpty { open(.folder(list)) }
@@ -340,9 +343,9 @@ struct DJNewListSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(new.old != nil ? "Rename folder" : new.kind == .set ? "New set" : new.kind == .playlist ? "New playlist" : new.kind == .group ? "New playlist folder" : "New folder").font(.system(size: 13, weight: .semibold))
+            Text(new.old != nil ? new.kind == .playlist ? "Rename playlist" : "Rename folder" : new.kind == .set ? "New set" : new.kind == .playlist ? "New playlist" : new.kind == .group ? "New playlist folder" : "New folder").font(.system(size: 13, weight: .semibold))
             TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
-            if new.kind == .playlist, problem == nil {
+            if new.kind == .playlist, new.old == nil, problem == nil {
                 Label(cloud.reaches ? "Goes to your cloud account" : "Stays in Mocawave until you use the cloud, in Settings", systemImage: cloud.reaches ? "icloud" : "icloud.slash")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }

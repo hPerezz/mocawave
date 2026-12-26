@@ -78,6 +78,13 @@ final class DJToolDesk {
         case "remove_from_playlist": return try removeFromPlaylist(input)
         case "organize_playlists": return try organize(input)
         case "edit_playlist_folder": return try editFolder(input)
+        case "rename_playlist":
+            let id = input["playlist"] as? String ?? ""
+            guard let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else { throw Refusal(text: "There is no playlist of Mocawave with this id. See list_playlists.") }
+            let old = session.listName(list), new = try session.rename(list, word(input, "name"))
+            return "Done. \(old) is called \(session.listName(new)) now, and its id is \(Self.id(folder: new))."
+        case "library_overview": return overview
+        case "propose_folders": return try propose(input)
         case "track_details": return try await details(track(input))
         case "analyze_tracks": return try await analyze(input)
         case "split_stems": return try await split(track(input))
@@ -119,7 +126,8 @@ final class DJToolDesk {
         let name = try word(input, "name")
         if let lists = input["playlists"] as? [Any], !lists.isEmpty {
             guard input["tracks"] == nil, input["playlist"] == nil else { throw Refusal(text: "Give playlists alone, without tracks or playlist.") }
-            return try await create(name, from: lists.map { try source(["playlist": $0]) }, minutes: (input["minutes"] as? NSNumber)?.intValue)
+            let sources = try lists.map { try source(["playlist": $0]) }
+            return try await create(name, from: input["in_common"] as? Bool == true ? session.crossed(sources) : sources, minutes: (input["minutes"] as? NSNumber)?.intValue)
         }
         var tracks: [URL] = []
         if let list = input["tracks"] as? [Any], !list.isEmpty {
@@ -140,7 +148,7 @@ final class DJToolDesk {
     /// One or more playlists to choose from. With a length the app writes the first version, without one the chat plans it.
     private func create(_ name: String, from sources: [DJSetSource], minutes: Int?) async throws -> String {
         let tracks = session.music(in: sources).tracks
-        guard !tracks.isEmpty else { throw Refusal(text: "None of the tracks of these playlists can be played now.") }
+        guard !tracks.isEmpty else { throw Refusal(text: "These playlists have no track that can be played now, or none in common.") }
         let id: UUID
         do {
             if let minutes {
@@ -334,6 +342,82 @@ final class DJToolDesk {
         }
         let name = try session.renameGroup(old, word(input, "new_name"))
         return "Done. \(old) is called \(name) now, and its id is \(Self.id(group: name))."
+    }
+
+    /// What the person has, in few lines, and where Mocawave would put it.
+    private var overview: String {
+        session.lookAtLibrary()
+        let desk = session.organizer, library = session.searchable(session.allTracks.filter { session.queue.results[$0] != nil })
+        func counted(_ names: [String]) -> String { DJSearch.counts(names).map { "\($0.name) \($0.count)" }.joined(separator: ", ") }
+        let bpm = Dictionary(grouping: library.compactMap(\.bpm)) { $0 / 5 * 5 }.sorted { $0.key < $1.key }.map { "\($0.key)-\($0.key + 4): \($0.value.count)" }
+        var lines = ["\(session.allTracks.count) tracks from \(session.diskFolders.count) sources, \(session.playlistURLs.count) playlists. \(session.allTracks.count - library.count) are still being read.",
+                     "Main genre: " + counted(library.compactMap(\.genres.first)), "Moment: " + counted(library.flatMap { $0.tags.filter(DJTag.moments.contains) }),
+                     "Mood: " + counted(library.flatMap { $0.tags.filter(DJTag.moods.contains) }), "Sound: " + counted(library.flatMap { $0.tags.filter(DJTag.sounds.contains) }),
+                     "Tempo: " + bpm.joined(separator: ", "), "Energy, of 10: " + counted(library.compactMap(\.energy).sorted().map(String.init)), "Stars: " + counted(library.compactMap(\.stars).sorted(by: >).map(String.init))]
+        lines += desk.insights.map { insight in
+            if case .few(let moment) = insight.kind { return "Little music for \(moment): \(insight.tracks.count)" }
+            return ["loose": "In no playlist or set", "noGenre": "Without a genre", "low": "Low quality files", "repeated": "Songs with repeated files"][insight.id, default: insight.id] + ": \(insight.tracks.count)"
+        }
+        lines += ["", "The catalog Mocawave proposes, for sets to combine:"] + told(desk.plans[.catalog] ?? [])
+        return lines.joined(separator: "\n")
+    }
+
+    private func told(_ lists: [DJOrganizer.List]) -> [String] {
+        lists.isEmpty ? ["Nothing: everything is in its place."] : lists.map {
+            "\($0.folder.map { $0 + " › " } ?? "")\($0.name): \($0.into == nil ? "" : "+")\($0.tracks.count) tracks\($0.into.map { " to the playlist \(Self.id(folder: $0))" } ?? "")\($0.review ? ", to review" : "")"
+        }
+    }
+
+    /// Puts folders and playlists on the Organize page, and makes them only when the person agreed.
+    private func propose(_ input: [String: Any]) throws -> String {
+        let desk = session.organizer, way: DJOrganizer.Way
+        if let folders = input["folders"] as? [[String: Any]], !folders.isEmpty {
+            guard input["way"] == nil else { throw Refusal(text: "Give folders or way, not both.") }
+            let library = session.searchable(session.allTracks.filter { session.queue.results[$0] != nil })
+            let asked = try folders.flatMap { folder in
+                try (folder["playlists"] as? [[String: Any]] ?? []).map { try list($0, in: (folder["name"] as? String).map(DJPlaylist.clean).flatMap { $0.isEmpty ? nil : $0 }, library) }
+            }
+            guard !asked.isEmpty else { throw Refusal(text: "Each folder needs its playlists.") }
+            desk.chosen = desk.chosen.filter { !$0.key.hasPrefix(DJOrganizer.Way.ideas.rawValue) }
+            desk.out = desk.out.filter { !$0.key.hasPrefix(DJOrganizer.Way.ideas.rawValue) }
+            desk.asked = asked
+            way = .ideas
+        } else {
+            guard let named = (input["way"] as? String).flatMap(DJOrganizer.Way.init) else { throw Refusal(text: "Give folders, or way: catalog, or ideas for the last ones you proposed.") }
+            way = named
+        }
+        session.lookAtLibrary()
+        desk.way = way
+        let lists = desk.lists
+        if input["create"] as? Bool == true {
+            let picked = desk.picked
+            guard !picked.isEmpty else { throw Refusal(text: "There is nothing to make: every song is already there.") }
+            let made = session.organize(picked)
+            return "Done. The person can undo it in Mocawave.\n" + made.map { "\(Self.id(folder: $0)) | \(session.shelf.group(of: $0).map { $0 + " › " } ?? "")\(session.listName($0)) | \(session.folders[$0]?.count ?? 0) tracks" }.joined(separator: "\n")
+        }
+        let empty = (desk.asked ?? []).filter { list in way == .ideas && list.tracks.isEmpty }.map(\.name)
+        let taken = Set(lists.flatMap(\.tracks)), left = session.allTracks.filter { !taken.contains($0) }.count
+        return (told(lists) + (empty.isEmpty ? [] : ["No song fits: " + empty.joined(separator: ", ")])
+            + ["\(taken.count) songs have a place here and \(left) do not. It is on the Organize page of Mocawave, and nothing was made yet. Ask the person before create."]).joined(separator: "\n")
+    }
+
+    private func list(_ input: [String: Any], in folder: String?, _ library: [DJSearch.Track]) throws -> DJOrganizer.List {
+        func number(_ key: String) -> Int? { (input[key] as? NSNumber)?.intValue }
+        func range(_ key: String, _ all: ClosedRange<Int>) throws -> ClosedRange<Int>? {
+            guard number(key + "_from") != nil || number(key + "_to") != nil else { return nil }
+            let low = number(key + "_from") ?? all.lowerBound, high = number(key + "_to") ?? all.upperBound
+            guard low <= high, all.contains(low), all.contains(high) else { throw Refusal(text: "\(key)_from and \(key)_to go from \(all.lowerBound) to \(all.upperBound), the lower one first.") }
+            return low...high
+        }
+        let name = try word(input, "name"), known = DJTag.moods + DJTag.moments + DJTag.sounds
+        let rule = DJOrganizer.Rule(genres: input["genres"] as? [String] ?? [], tags: input["tags"] as? [String] ?? [], bpm: try range("bpm", 40...220), energy: try range("energy", 1...10), stars: number("stars"))
+        func unknown(_ names: [String], _ all: [String]) -> String? { names.first { name in !all.contains { $0.caseInsensitiveCompare(name) == .orderedSame } } }
+        if let odd = unknown(rule.genres, DJTag.genres) { throw Refusal(text: "\(odd) is not a genre of Mocawave. They are: \(DJTag.genres.joined(separator: ", ")).") }
+        if let odd = unknown(rule.tags, known) { throw Refusal(text: "\(odd) is not a tag of Mocawave. They are: \(known.joined(separator: ", ")).") }
+        let ids = input["tracks"] as? [Any] ?? []
+        guard !ids.isEmpty || !rule.isEmpty else { throw Refusal(text: "\(name) needs tracks, or a rule: genres, tags, bpm, energy or stars.") }
+        let tracks = try ids.map { session.shown(try track(["track": $0])) } + (rule.isEmpty ? [] : library.filter(rule.takes).map(\.url))
+        return .init(name: DJPlaylist.clean(name), folder: folder, tracks: tracks, why: input["why"] as? String)
     }
 
     static func id(group: String) -> String { "g" + DJTrackNames.short(URL(fileURLWithPath: "/Mocawave/Folders/" + group)) }

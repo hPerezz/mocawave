@@ -2164,16 +2164,6 @@
         }
       }
     },
-    "Let Moca review the tags and suggest folders. It reads titles, tags, BPM and folder names. Your files stay as they are.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixe a Moca rever as tags e sugerir pastas. Ela lê títulos, tags, BPM e nomes de pastas. Seus arquivos ficam como estão."
-          }
-        }
-      }
-    },
     "Library": {
       "localizations": {
         "pt-BR": {
@@ -3935,16 +3925,6 @@
         }
       }
     },
-    "Smart folders": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pastas inteligentes"
-          }
-        }
-      }
-    },
     "Smooth Order by Tempo and Key": {
       "localizations": {
         "pt-BR": {
@@ -4021,16 +4001,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Algo errado?"
-          }
-        }
-      }
-    },
-    "Sort with Moca": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Organizar com a Moca"
           }
         }
       }
@@ -8385,12 +8355,592 @@
         }
       }
     },
-    "New playlist or folder, or look through a disk": {
+    "Organize": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nova playlist ou pasta, ou ver um disco"
+            "value": "Organizar"
+          }
+        }
+      }
+    },
+    "Sources": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fontes"
+          }
+        }
+      }
+    },
+    "Ideas": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ideias"
+          }
+        }
+      }
+    },
+    "Organize by": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizar por"
+          }
+        }
+      }
+    },
+    "Organize my music…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizar minhas músicas…"
+          }
+        }
+      }
+    },
+    "To review": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para revisar"
+          }
+        }
+      }
+    },
+    "In no playlist or set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora de playlist e set"
+          }
+        }
+      }
+    },
+    "Little for %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pouca coisa de %@"
+          }
+        }
+      }
+    },
+    "Without a genre": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem gênero"
+          }
+        }
+      }
+    },
+    "Low quality files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos de baixa qualidade"
+          }
+        }
+      }
+    },
+    "Repeated files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos repetidos"
+          }
+        }
+      }
+    },
+    "Ideas from Moca": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ideias da Moca"
+          }
+        }
+      }
+    },
+    "%lld songs in %lld playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld músicas em %2$lld playlists"
+          }
+        }
+      }
+    },
+    "“%@” is out of Mocawave. The files stay where they are.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” saiu do Mocawave. Os arquivos ficam onde estão."
+          }
+        }
+      }
+    },
+    "“%@” is out of the library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” saiu da biblioteca"
+          }
+        }
+      }
+    },
+    "%lld songs are out of the library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld músicas saíram da biblioteca"
+          }
+        }
+      }
+    },
+    "Drop all your music here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogue todas as suas músicas aqui"
+          }
+        }
+      }
+    },
+    "Folders, disks, loose songs, however they are. Mocawave puts them in order and leaves the files where they are.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastas, discos, músicas soltas, do jeito que estiverem. O Mocawave organiza e deixa os arquivos onde estão."
+          }
+        }
+      }
+    },
+    "%lld songs from %lld sources": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld músicas de %2$lld fontes"
+          }
+        }
+      }
+    },
+    "Mostly %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais %@"
+          }
+        }
+      }
+    },
+    "Reading %lld more. They join the proposal by themselves.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo mais %lld. Elas entram na proposta sozinhas."
+          }
+        }
+      }
+    },
+    "See these songs": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver estas músicas"
+          }
+        }
+      }
+    },
+    "The files stay where they are": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os arquivos ficam onde estão"
+          }
+        }
+      }
+    },
+    "Add to Playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar às playlists"
+          }
+        }
+      }
+    },
+    "Create Playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar playlists"
+          }
+        }
+      }
+    },
+    "No ideas yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma ideia ainda"
+          }
+        }
+      }
+    },
+    "Ask Moca here, or ask the chat connected to Mocawave for folders the way you want them. They show up in this page before anything is made.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peça à Moca aqui, ou peça ao chat conectado ao Mocawave as pastas do jeito que você quer. Elas aparecem nesta página antes de qualquer coisa ser criada."
+          }
+        }
+      }
+    },
+    "Everything is in its place": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Está tudo no lugar"
+          }
+        }
+      }
+    },
+    "Ask Moca for Ideas": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedir ideias à Moca"
+          }
+        }
+      }
+    },
+    "Moca reads titles, tags, BPM and folder names. The audio stays on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Moca lê títulos, tags, BPM e nomes de pastas. O áudio fica neste Mac."
+          }
+        }
+      }
+    },
+    "Leave this song out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixar esta música de fora"
+          }
+        }
+      }
+    },
+    "All Genres": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos os gêneros"
+          }
+        }
+      }
+    },
+    "On": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligado"
+          }
+        }
+      }
+    },
+    "New playlist or folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova playlist ou pasta"
+          }
+        }
+      }
+    },
+    "Add Music…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar músicas…"
+          }
+        }
+      }
+    },
+    "Add music, or look through a disk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar músicas ou explorar um disco"
+          }
+        }
+      }
+    },
+    "Bring Back %lld Songs Taken Out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazer de volta %lld músicas retiradas"
+          }
+        }
+      }
+    },
+    "Remove Source…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover fonte…"
+          }
+        }
+      }
+    },
+    "Remove Source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover fonte"
+          }
+        }
+      }
+    },
+    "Remove “%@” from Mocawave?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover “%@” do Mocawave?"
+          }
+        }
+      }
+    },
+    "The files stay on your Mac. Songs in your playlists and sets stay in Mocawave.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os arquivos ficam no seu Mac. As músicas das suas playlists e sets continuam no Mocawave."
+          }
+        }
+      }
+    },
+    "Remove from Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover da biblioteca"
+          }
+        }
+      }
+    },
+    "Tracks added: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Músicas adicionadas: %lld"
+          }
+        }
+      }
+    },
+    "Sources added: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fontes adicionadas: %lld"
+          }
+        }
+      }
+    },
+    "Playlists added: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlists adicionadas: %lld"
+          }
+        }
+      }
+    },
+    "Already here: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já estavam aqui: %lld"
+          }
+        }
+      }
+    },
+    "Could not be added: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível adicionar: %lld"
+          }
+        }
+      }
+    },
+    "Catalog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catálogo"
+          }
+        }
+      }
+    },
+    "Moments": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentos"
+          }
+        }
+      }
+    },
+    "Moods": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Climas"
+          }
+        }
+      }
+    },
+    "New music goes in by itself": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Músicas novas entram sozinhas"
+          }
+        }
+      }
+    },
+    "Into the playlists you made on this page, as soon as Mocawave knows what each song is. You can undo it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nas playlists que você criou nesta página, assim que o Mocawave souber o que cada música é. Dá para desfazer."
+          }
+        }
+      }
+    },
+    "Make a set by combining playlists of the catalog: open one and click Make Set.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monte um set combinando playlists do catálogo: abra uma e clique em Criar set."
+          }
+        }
+      }
+    },
+    "New in the catalog: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novas no catálogo: %lld"
+          }
+        }
+      }
+    },
+    "Only playlists made in Mocawave can be renamed.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só playlists criadas no Mocawave podem ser renomeadas."
+          }
+        }
+      }
+    },
+    "Only what the folders have in common": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só o que as pastas têm em comum"
+          }
+        }
+      }
+    },
+    "Deep House and Indie Dance from one folder, Warm-up from another: the songs of these genres that are for the warm-up.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deep House e Indie Dance de uma pasta, Warm-up de outra: as músicas desses gêneros que servem para o aquecimento."
+          }
+        }
+      }
+    },
+    "Rename playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear playlist"
+          }
+        }
+      }
+    },
+    "Rename Playlist…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear playlist…"
           }
         }
       }

@@ -21,7 +21,7 @@ struct DJTagMenu: View {
 }
 
 /// How far the listening is, what stopped it, and the way to a better ear.
-private struct DJListening: View {
+struct DJListening: View {
     @ObservedObject var session: DJBrowserSession
     @ObservedObject var signals: DJSignalQueue
 
@@ -111,69 +111,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Folders that follow the tags. Until Moca proposes better ones, one per genre.
-struct DJSmartFolders<Row: View>: View {
-    @ObservedObject var session: DJBrowserSession
-    @ObservedObject var signals: DJSignalQueue
-    let row: (String, String, Int, DJBrowserSession.Source) -> Row
-    @AppStorage("DJSidebar.smartFolders") private var open = true
-
-    private var genres: [(name: String, count: Int)] {
-        var counts: [String: Int] = [:]
-        for url in session.allTracks { for tag in signals.tags(url, session.queue.results[url]).genres { counts[tag, default: 0] += 1 } }
-        return counts.map { ($0.key, $0.value) }.filter { $0.1 >= 2 }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.prefix(8).map { ($0.0, $0.1) }
-    }
-
-    var body: some View {
-        if !session.allTracks.isEmpty {
-            DJSidebarSection(title: "Smart folders", open: $open) {
-                if signals.sorting == nil {
-                    Button { signals.sort(session.allTracks.filter { session.queue.results[$0] != nil }, metadata: session.queue.results) } label: {
-                        Image(systemName: "wand.and.stars").frame(width: 20, height: 18).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!session.queue.pending.isEmpty)
-                    .help("Let Moca review the tags and suggest folders. It reads titles, tags, BPM and folder names. Your files stay as they are.")
-                    .accessibilityLabel("Sort with Moca")
-                }
-            }
-            if let sorting = signals.sorting {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let problem = sorting.problem {
-                        Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Dismiss") { signals.cancelSort() }.controlSize(.small)
-                    } else {
-                        HStack {
-                            DJWorking(since: sorting.since, step: sorting.step)
-                            Spacer(minLength: 0)
-                            Button { signals.cancelSort() } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).foregroundColor(.secondary).accessibilityLabel("Stop")
-                        }
-                    }
-                }
-                .font(.caption).padding(.horizontal, 10)
-            }
-            if open { VStack(alignment: .leading, spacing: 1) {
-                ForEach(signals.book.folders) { folder in
-                    row(folder.name, "sparkles", session.tracks(at: folder.paths).count, .smart(folder.id))
-                        .help(folder.why)
-                        .contextMenu {
-                            Button("Remove Folder") {
-                                if session.source == .smart(folder.id) { session.source = .all }
-                                signals.removeFolder(folder.id)
-                            }
-                        }
-                }
-                if signals.book.folders.isEmpty {
-                    ForEach(genres, id: \.name) { row($0.name, "tag", $0.count, .tag($0.name)) }
-                }
-                DJListening(session: session, signals: signals)
-            } }
-        }
-    }
-}
-
 /// Turns a track down for sets, or takes it back. It stays in the library.
 struct DJAvoidButton: View {
     @ObservedObject var signals: DJSignalQueue
@@ -234,7 +171,7 @@ struct DJPartsButton: View {
 }
 
 /// What is being done now and for how long.
-private struct DJWorking: View {
+struct DJWorking: View {
     let since: Date
     let step: String
 

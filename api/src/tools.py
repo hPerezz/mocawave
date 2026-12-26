@@ -75,6 +75,12 @@ SET = {"type": "string", "description": "Set id from list_sets, like s1a2b3c4"}
 TRACK = {"type": "string", "description": "Track id, like t1a2b3c4"}
 SONG = {"type": "object", "properties": {"artist": TEXT, "title": {"type": "string", "description": "With the version: Blue Monday (Hardfloor Remix)"}},
         "required": ["artist", "title"], "additionalProperties": False}
+RULE = {"name": TEXT, "genres": {"type": "array", "items": TEXT, "description": "Any of these as the main genre"},
+        "tags": {"type": "array", "items": TEXT, "description": "Moods, moments and sounds as library_overview names them. All of them must be there"},
+        **{f"{what}_{end}": {"type": "integer", "description": told} for what, told in (("bpm", "Tempo"), ("energy", "From 1 to 10")) for end in ("from", "to")},
+        "stars": {"type": "integer", "description": "At least this many"}, "tracks": IDS, "why": {"type": "string", "description": "What it is for, in one line"}}
+FOLDER = {"type": "object", "properties": {"name": {"type": "string", "description": "Leave it out for playlists in no folder"}, "playlists": {"type": "array", "items": {
+    "type": "object", "properties": RULE, "required": ["name"], "additionalProperties": False}}}, "required": ["playlists"], "additionalProperties": False}
 DISCOVERED = {"type": "string", "description": "Id from discover_like, like d123, instead of artist and title"}
 READS = {"get_set", "search_tracks", "find_replacements", "find_similar"}
 ONE_CHAT = {"offer_choices"}                              # needs the chat of the app
@@ -102,6 +108,7 @@ OUTSIDE = [
     outside(tool("list_sets", "The person's sets: id, name, tracks, length, and whether it is archived."), reads=True),
     outside(tool("create_set", "Make a new set: from one or more playlists to choose from, from tracks or one playlist in the order they are in, or empty. Then build_set plans it by moments.", ["name"],
                  name=TEXT, playlists={"type": "array", "items": TEXT, "description": "Playlist ids from list_playlists. Every track waits on the bench, once, for build_set to choose from"},
+                 in_common={"type": "boolean", "description": "Only with playlists of more than one folder: true keeps the tracks that are in a chosen playlist of every one of these folders, such as Deep House or Indie Dance, and Warm-up"},
                  minutes={"type": "integer", "description": "Only with playlists: the app writes a first version of this length by energy, tempo, key and stars, for you to improve"},
                  tracks=IDS, playlist={"type": "string", "description": "One playlist to keep whole, in its order"})),
     outside(tool("rename_set", "Change the name of a set.", ["set", "name"], set=SET, name=TEXT), repeats=True),
@@ -128,6 +135,12 @@ OUTSIDE = [
                  playlists={"type": "array", "items": TEXT, "description": "Playlist ids from list_playlists"}, folder={"type": "string", "description": "Name or id of the folder of playlists"}), repeats=True),
     outside(tool("edit_playlist_folder", "Rename a folder of playlists, or take the folder away. Its playlists always stay.", ["folder"],
                  folder={"type": "string", "description": "Name or id from list_playlists"}, new_name=TEXT, remove={"type": "boolean", "description": "true takes the folder away, its playlists stay in no folder"})),
+    outside(tool("rename_playlist", "Change the name of a playlist made in Mocawave. Its id changes with it.", ["playlist", "name"],
+                 playlist={"type": "string", "description": "Playlist id from list_playlists"}, name=TEXT)),
+    outside(tool("library_overview", "What the person has: how many tracks by genre, moment, mood, tempo, energy and stars, what needs care (songs in no playlist, without a genre, low quality, repeated), and the folders and playlists Mocawave itself would make. Start here when they want their music in order or ask what they have."), reads=True),
+    outside(tool("propose_folders", "Propose a structure for the library: folders of playlists, each filled by a rule or by tracks. It shows up on the Organize page, where the person can change it, and nothing is made until create is true. A playlist that exists, by name, only gets the songs it does not have. No file is moved or copied.", [],
+                 way={"type": "string", "enum": ["catalog", "ideas"], "description": "Instead of folders: the catalog of Mocawave itself by genre, moment and mood, or ideas for the last folders you gave"},
+                 folders={"type": "array", "items": FOLDER}, create={"type": "boolean", "description": "true makes the playlists, as the person left them on the page. Only after they agreed to this proposal"}), repeats=True),
     outside(tool("export_playlist", "Write a playlist, a whole folder of playlists or a folder of Mocawave, with its cues, in the file rekordbox imports, and as a plain .m3u8 for other apps. It does not touch the rekordbox library: the person imports it there.", ["playlist"],
                  playlist={"type": "string", "description": "Playlist id from list_playlists"}), repeats=True),
     outside(tool("track_details", "All that is known of a track: key, tempo, energy, tags, notes by ear, sections, voices, and whether its stems and MIDI are ready.", ["track"], track=TRACK), reads=True),
@@ -165,6 +178,7 @@ INSTRUCTIONS = """Mocawave is a DJ and producer's library on this Mac: tracks wi
 Ids come from the tools: list_sets for sets, search_tracks or get_playlist for tracks, get_set for moments. Never invent one.
 Stars and comments are the person's own taste: build sets around tracks with 4 and 5 stars, follow what the comments say about where a track works, and leave out those with 1 or 2 unless asked. They also judge mixes, one track into another: reuse those that work and never put side by side, in that order, those that do not. Tracks they connected go well together: keep them close.
 A new set starts with a playlist. First gather: search the library in several ways (genre, mood, moment, words of the comments, stars, find_similar for the tracks they name) and put everything that suits the idea in a playlist with add_to_playlist, two to three times the music the set needs. Key and tempo do not matter yet. Say what is in it in a line or two and ask what to add or drop, and whether to make the set from it, alone or with other playlists. Only after that create_set with those playlists, and build_set choosing from them by energy, tempo and key. Go straight to the set only when they ask for that, or give you the tracks.
+To put loose music in order, start with library_overview, then propose_folders the way the person thinks of their music, say it in a few lines, and create only after they agree. The catalog stays, and each set combines playlists of it: avoid one more playlist for a single set when the catalog already has the music.
 Look at a set before changing it, and say what changed. undo_set takes back the last change.
 Stems, MIDI and analysis take minutes: start them, tell the person, and ask again later instead of waiting in a loop.
 For new music, start with discover_like, read search_guide before searching the web, and check every pick with propose_tracks. These work with Mocawave closed. When the person says which ones they liked, save those at once with answer_suggestion: that is their wishlist, and they can have others by name. Never save one they did not name.

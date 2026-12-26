@@ -24,6 +24,17 @@ extension DJBrowserSession {
         }
     }
 
+    /// The folder of playlists each list is in. nil for sources and loose playlists.
+    func folder(of source: DJSetSource) -> String? { if case .folder(let list) = source.id { return shelf.group(of: list) } else { return nil } }
+
+    /// Crosses folders: Deep House or Indie Dance from one, and Warm-up from another. Lists in no folder count together.
+    func crossed(_ sources: [DJSetSource]) -> [DJSetSource] {
+        let folders = Dictionary(grouping: sources) { folder(of: $0) }.values.map { Set($0.flatMap(\.tracks).map(shown)) }
+        guard folders.count > 1, let first = folders.first else { return sources }
+        let both = folders.dropFirst().reduce(first) { $0.intersection($1) }
+        return sources.map { .init(id: $0.id, name: $0.name, tracks: $0.tracks.filter { both.contains(shown($0)) }) }
+    }
+
     private func durations(of sources: [DJSetSource]) -> [URL: Double] {
         var known = queue.results.compactMapValues(\.duration)
         for case .rekordbox(let id) in sources.map(\.id) {
@@ -104,6 +115,8 @@ struct DJMakeSet: View {
     @State private var picked: Set<DJBrowserSession.Source> = []
     /// nil until somebody chooses. 0 is everything, in the order it is in.
     @State private var length: Int?
+    /// Only the songs every chosen folder has.
+    @State private var crossing = false
     @State private var making = false
     @State private var problem: String?
 
@@ -122,11 +135,16 @@ struct DJMakeSet: View {
     }
 
     var body: some View {
-        let sources = sources, chosen = sources.filter { picked.contains($0.id) }, music = session.music(in: chosen)
+        let sources = sources, all = sources.filter { picked.contains($0.id) }, crosses = Set(all.map { session.folder(of: $0) }).count > 1
+        let chosen = crosses && crossing ? session.crossed(all) : all, music = session.music(in: chosen)
         let lengths = Self.lengths(music.seconds), length = length.flatMap { $0 == 0 || lengths.contains($0) ? $0 : nil } ?? Self.suggested(music.seconds, lists: chosen.count)
         VStack(alignment: .leading, spacing: 10) {
             TextField("Set name", text: $name).textFieldStyle(.roundedBorder)
-            if sources.count > 6 { ScrollView { rows(sources) }.frame(height: 156) } else { rows(sources) }
+            if sources.count > 6 { ScrollView { shelves(sources) }.frame(height: 236) } else { rows(sources) }
+            if crosses {
+                Toggle("Only what the folders have in common", isOn: $crossing).toggleStyle(.checkbox)
+                    .help("Deep House and Indie Dance from one folder, Warm-up from another: the songs of these genres that are for the warm-up.")
+            }
             Divider()
             HStack {
                 Text("Length")
@@ -151,6 +169,27 @@ struct DJMakeSet: View {
         .padding(14).frame(width: 300, alignment: .leading)
         .solidPopover()
         .onAppear { name = start.id == .all ? String(localized: "New set") : start.name; picked = [start.id] }
+    }
+
+    /// The list on screen first, then each folder of the catalog, and the sources in the end.
+    private func shelves(_ sources: [DJSetSource]) -> some View {
+        let rest = sources.filter { $0.id != start.id }
+        func isList(_ source: DJSetSource) -> Bool { if case .folder(let list) = source.id { return session.playlistURLs.contains(list) } else { return true } }
+        let folders = Set(rest.compactMap { session.folder(of: $0) }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return VStack(alignment: .leading, spacing: 0) {
+            rows([start])
+            ForEach(folders, id: \.self) { folder in
+                part(Text(verbatim: folder))
+                rows(rest.filter { session.folder(of: $0) == folder })
+            }
+            let loose = rest.filter { isList($0) && session.folder(of: $0) == nil }, places = rest.filter { !isList($0) }
+            if !loose.isEmpty { part(Text("Playlists")); rows(loose) }
+            if !places.isEmpty { part(Text("Sources")); rows(places) }
+        }
+    }
+
+    private func part(_ name: Text) -> some View {
+        name.font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).padding(.top, 8).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
     }
 
     private func rows(_ sources: [DJSetSource]) -> some View {

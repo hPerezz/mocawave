@@ -104,6 +104,21 @@ struct DJNewList: Equatable {
         return Self.url(playlist)
     }
 
+    /// Only the ones made here: a playlist file keeps the name it has.
+    func rename(_ playlist: URL, _ name: String) throws -> URL {
+        guard let index = index(playlist) else { throw Problem(errorDescription: String(localized: "Only playlists made in Mocawave can be renamed.")) }
+        let clean = DJPlaylist.clean(name)
+        guard !clean.isEmpty else { throw Problem(errorDescription: String(localized: "Give the playlist a name.")) }
+        guard !mine.contains(where: { $0.gone != true && $0.id != mine[index].id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) else {
+            throw Problem(errorDescription: String(localized: "There is already a playlist called “\(clean)”."))
+        }
+        guard mine[index].name != clean else { return playlist }
+        mine[index].name = clean
+        mine[index].changed = Date().timeIntervalSince1970
+        changed()
+        return Self.url(mine[index])
+    }
+
     func add(_ tracks: [URL], to playlist: URL) {
         if let index = index(playlist) {
             let old = mine[index].tracks

@@ -46,6 +46,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 @MainActor final class DJDiscover { var files: (Int) -> [[String: String]] = { _ in [] }; var genres: (Int) -> [String] = { _ in [] }; var brief: (Int) -> (name: String, tracks: [[String: String]]) = { _ in ("", []) }; func hush() {} }
 extension DJBrowserSession { func discoverFiles(_ start: Int) -> [[String: String]] { [] }; func discoverGenres(_ start: Int) -> [String] { [] }; func discoverBrief(_ start: Int) -> (name: String, tracks: [[String: String]]) { ("", []) } }
 @MainActor final class DJScrollPlaces {}
+@MainActor final class DJOrganizing {}
 struct DJPlacePreview {}
 enum DJSetAgent {
     struct Problem: Error { let code, message: String }

@@ -22,6 +22,9 @@ final class DJBrowserSession: ObservableObject {
         case discover
         /// A folder of a disk, by its path.
         case disk(String)
+        case organize
+        /// The songs something worth knowing is about, by its id.
+        case insight(String)
     }
 
     let folderStore = DJFolderStore()
@@ -45,6 +48,7 @@ final class DJBrowserSession: ObservableObject {
     let sets = DJLiveSetStore()
     let places = DJScrollPlaces()
     let discover = DJDiscover()
+    let organizer = DJOrganizing()
     /// The Suggested part of each set and playlist, kept while the app is open.
     var suggestions: [Source: DJDiscover] = [:]
     func hushSuggestions() { suggestions.values.forEach { $0.hush() } }
@@ -144,6 +148,8 @@ final class DJBrowserSession: ObservableObject {
     func importFile(_ original: URL) throws -> Bool {
         let url = original.standardizedFileURL
         try fileStore.remember(original)
+        // Asked for again, it is back.
+        if hidden.contains(url.path) { setHidden([url.path], false) }
         let inserted = importedURLs.insert(url).inserted
         return inserted && !collectionURLs.contains(url)
     }
@@ -207,6 +213,8 @@ final class DJBrowserSession: ObservableObject {
     func finishScan(folder: URL, tracks: [URL], playlists: [URL]) {
         let previousPlaylists = discoveredPlaylists[folder] ?? []
         var updatedFolders = folders
+        whole[folder] = tracks
+        let tracks = tracks.filter { !hidden.contains($0.path) }
         updatedFolders[folder] = tracks
         discoveredPlaylists[folder] = Set(playlists)
         scanning.remove(folder)
@@ -225,15 +233,43 @@ final class DJBrowserSession: ObservableObject {
                 if !allTracks.contains(selection) { self.selection = nil }
             case .favorites:
                 if !favorites.contains(selection) { self.selection = nil }
-            case .opened, .pending, .liveSet, .group, .smart, .tag, .rekordbox, .discover, .disk: break
+            case .opened, .pending, .liveSet, .group, .smart, .tag, .rekordbox, .discover, .disk, .organize, .insight: break
             }
         }
+    }
+
+    // MARK: Songs taken out of the library
+
+    private static let hiddenKey = "DJBrowser.hidden.v1"
+    /// Paths of songs the artist does not want in the library. The files stay where they are.
+    private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
+    /// Every file of each folder, also the ones taken out.
+    private var whole: [URL: [URL]] = [:]
+
+    func setHidden(_ paths: Set<String>, _ on: Bool) {
+        hidden = on ? hidden.union(paths) : hidden.subtracting(paths)
+        UserDefaults.standard.set(hidden.sorted(), forKey: Self.hiddenKey)
+        var updated = folders
+        for (folder, files) in whole where updated[folder] != nil {
+            updated[folder] = playlistOrder.restore(folder: folder, scanned: files.filter { !hidden.contains($0.path) })
+        }
+        refreshPlaylists(in: updated)
+    }
+
+    /// Every file of a folder of the Mac, also what is out of the library.
+    func files(in folder: URL) -> [URL] { whole[folder] ?? folders[folder] ?? [] }
+
+    func dropSource(_ folder: URL) {
+        discoveredPlaylists[folder] = nil
+        whole[folder] = nil
+        scanFailures.remove(folder)
+        folders.removeValue(forKey: folder)
     }
 
     /// A copy just made in a folder. It is the same song from the first moment, not a new one to listen to.
     func gained(_ file: URL, of original: URL, in folder: URL) {
         copies[file] = shown(original)
-        finishScan(folder: folder, tracks: playlistOrder.restore(folder: folder, scanned: (folders[folder] ?? []) + [file]), playlists: Array(discoveredPlaylists[folder] ?? []))
+        finishScan(folder: folder, tracks: playlistOrder.restore(folder: folder, scanned: files(in: folder) + [file]), playlists: Array(discoveredPlaylists[folder] ?? []))
     }
 
     func failScan(folder: URL) {
@@ -321,6 +357,8 @@ final class DJBrowserSession: ObservableObject {
     private var songs: [String: URL] = [:]
     private var comparing: Task<Void, Never>?
 
+    func inLibrary(_ url: URL) -> Bool { songs[url.path] != nil }
+
     /// The track the library shows for this file.
     func shown(_ url: URL) -> URL { copies[url] ?? url }
 
@@ -380,7 +418,7 @@ final class DJBrowserSession: ObservableObject {
     private var publishingFolders = false
 
     private func rebuildCollection(from snapshot: [URL: [URL]]) {
-        let tracks = openURLs.union(importedURLs).union(snapshot.filter { !playlistURLs.contains($0.key) }.values.flatMap { $0 })
+        let tracks = openURLs.union(importedURLs).union(snapshot.filter { !playlistURLs.contains($0.key) }.values.flatMap { $0 }).filter { !hidden.contains($0.path) }
         guard tracks != collectionURLs else { return }
         collectionURLs = tracks
         // What was already known holds until the new files are compared, unless the one shown is gone.
@@ -503,6 +541,7 @@ struct DJBrowserView: View {
     @ObservedObject private var liveSets: DJLiveSetStore
     @State private var setToDelete: DJLiveSet?
     @State private var playlistToDelete: URL?
+    @State private var sourceToRemove: URL?
     @State private var setTab: UUID?
     @State private var jumpCount = 0
     /// A jump that will play once its track is ready: skipping again before then must not leave it paused.
@@ -513,6 +552,7 @@ struct DJBrowserView: View {
     /// What the search found on the disks and the library does not have.
     @State private var onDisks: [DJDiskIndex.Song] = []
     @AppStorage("DJSidebar.folders") private var showsFolders = true
+    @AppStorage("DJSidebar.sources") private var showsSources = false
     @AppStorage("DJSidebar.library") private var showsLibrary = true
     @AppStorage("DJSidebar.sets") private var showsSets = true
     @AppStorage("DJSidebar.archived") private var showsArchived = false
@@ -593,11 +633,14 @@ struct DJBrowserView: View {
 
     private var libraryTitle: String { title(session.source) }
 
+    private var genreShown: String? { if case .tag(let tag) = session.source, DJTag.genres.contains(tag) { return tag } else { return nil } }
+
     /// Favorites, the tracks with four and five stars, is a filter of the library.
     @ViewBuilder private var tableFilters: some View {
         let on = session.source == .favorites, count = session.favorites.count
-        if session.query.isEmpty, on || session.source == .all && count > 0 {
+        if session.query.isEmpty, on || genreShown != nil || session.source == .all && !session.allTracks.isEmpty {
             DJTableFilters {
+                DJGenreFilter(session: session, shown: genreShown)
                 DJFilterChip(title: "Favorites", icon: "star", count: count, on: on) {
                     searchFocused = false
                     session.source = on ? .all : .favorites
@@ -635,10 +678,10 @@ struct DJBrowserView: View {
     /// The page as the start of a set, when it is a list somebody chose.
     private var setStart: DJSetSource? {
         switch session.source {
-        case .all, .folder, .group, .rekordbox, .smart, .favorites, .tag:
+        case .all, .folder, .group, .rekordbox, .smart, .favorites, .tag, .insight:
             let tracks = plainTracks
             return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
-        case .opened, .pending, .liveSet, .discover, .disk: return nil
+        case .opened, .pending, .liveSet, .discover, .disk, .organize: return nil
         }
     }
 
@@ -656,6 +699,8 @@ struct DJBrowserView: View {
         case .all: return String(localized: "Library")
         case .favorites: return String(localized: "Favorites")
         case .discover: return "Discover"
+        case .organize: return String(localized: "Organize")
+        case .insight(let id): return session.organizer.insights.first { $0.id == id }?.title ?? String(localized: "Organize")
         case .disk(let path): return session.disks.disks.first { $0.root == path }?.name ?? (path as NSString).lastPathComponent
         case .opened: return String(localized: "Open tracks")
         case .pending: return String(localized: "Metadata queue")
@@ -696,7 +741,8 @@ struct DJBrowserView: View {
         switch session.source {
         case .all: return session.allTracks
         case .favorites: return session.favorites
-        case .discover: return []
+        case .discover, .organize: return []
+        case .insight(let id): return session.tracks(insight: id)
         case .disk(let path): return session.disks.index(holding: path)?.songs(in: path).map(\.url) ?? []
         case .opened: urls = Set(openTracks)
         case .pending: return session.queue.pending
@@ -735,7 +781,7 @@ struct DJBrowserView: View {
                             .onChange(of: renamingSet) { focused in if !focused { renameSet() } }
                             .help("Click to rename this set")
                     } else {
-                        Text(session.source == .favorites ? title(.all) : libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                        Text(session.source == .favorites || genreShown != nil ? title(.all) : libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     }
                     if !session.sidebarVisible {
                         if session.importsInProgress > 0 {
@@ -784,6 +830,11 @@ struct DJBrowserView: View {
                         .id(id)
                 } else if session.source == .discover, found == nil {
                     DJDiscoverView(session: session, discover: session.discover, player: store.selected.viewModel)
+                } else if session.source == .organize, found == nil {
+                    DJOrganizeView(session: session, organizer: session.organizer, signals: session.signals, player: store.selected.viewModel) { url in
+                        searchFocused = false
+                        playTrack(url)
+                    }
                 } else if case .disk(let path) = session.source, found == nil {
                     diskPage(path)
                 } else {
@@ -866,6 +917,7 @@ struct DJBrowserView: View {
             get: { playlistToDelete != nil }, set: { if !$0 { playlistToDelete = nil } }), presenting: playlistToDelete) { list in
             Button("Delete Playlist", role: .destructive) { session.discardPlaylist(list) }
         } message: { _ in Text("Only the playlist goes away, here and in the cloud. Your music files stay where they are.") }
+        .background(sourceDialog)
         .onChange(of: openTracks) { urls in
             session.updateOpenTracks(urls)
         }
@@ -880,6 +932,22 @@ struct DJBrowserView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// Apart from the page, which is long enough for the compiler.
+    private var sourceDialog: some View {
+        Color.clear
+            .confirmationDialog("Remove “\(sourceToRemove?.lastPathComponent ?? "")” from Mocawave?", isPresented: Binding(
+                get: { sourceToRemove != nil }, set: { if !$0 { sourceToRemove = nil } }), presenting: sourceToRemove) { folder in
+                Button("Remove Source", role: .destructive) { session.removeSource(folder) }
+            } message: { _ in Text("The files stay on your Mac. Songs in your playlists and sets stay in Mocawave.") }
+            // The proposal follows the library while it is on screen.
+            .task(id: organizing ? session.organizeStamp : []) { if organizing { session.lookAtLibrary() } }
+            // Analysis and listening come in one by one: the catalog waits for a quiet moment.
+            .task(id: session.organizer.placed.isEmpty ? [] : session.organizeStamp) {
+                guard (try? await Task.sleep(nanoseconds: 4_000_000_000)) != nil else { return }
+                session.followLibrary()
+            }
     }
 
     private func diskPage(_ path: String) -> some View {
@@ -905,12 +973,14 @@ struct DJBrowserView: View {
             DJSidebarSection(title: "Library", open: $showsLibrary)
             if showsLibrary {
                 sourceRow(String(localized: "All tracks"), icon: "music.note", count: session.allTracks.count, source: .all)
+                DJSidebarRow(title: title(.organize), icon: "square.stack.3d.up", selected: organizing) { session.open(.organize) }
                 sourceRow("Discover", icon: "binoculars", count: nil, source: .discover, tint: MocaTheme.suggested)
                 if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
                 // Only while there is something in it.
                 if !session.queue.pending.isEmpty || session.source == .pending {
                     sourceRow(String(localized: "Analysis queue"), icon: "waveform", count: session.queue.pending.count, source: .pending)
                 }
+                DJListening(session: session, signals: session.signals)
             }
             if !session.queue.failed.isEmpty {
                 Text("\(session.queue.failed.count) tracks could not be read")
@@ -937,49 +1007,25 @@ struct DJBrowserView: View {
                 Menu {
                     Button("New Playlist…") { session.making = .init(kind: .playlist) }
                     Button("New Playlist Folder…") { session.making = .init(kind: .group) }
-                    Divider()
-                    DJDiskMenu(session: session, disks: session.disks)
                 } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 20, height: 18)
-                    .help("New playlist or folder, or look through a disk").accessibilityLabel("New playlist or folder, or look through a disk")
+                    .help("New playlist or folder").accessibilityLabel("New playlist or folder")
             }
             // Dropped on the title, a playlist leaves its folder.
             .takesTrack($draggedList) { session.put([$0], in: nil) }
             if showsFolders {
-            if session.folderStore.unavailableCount > 0 {
-                Text("Some saved folders are unavailable. Reconnect them or add them again.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 10)
-            }
-            if session.fileStore.unavailableCount > 0 {
-                Text("Some saved tracks are unavailable. Reconnect them or add them again.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 10)
-            }
-            if session.playlistStore.unavailableCount > 0 {
-                Text("Some saved playlists are unavailable.")
-                    .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
-            }
-            if session.bookmarkError {
-                Text("Some items could not be saved for the next session.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 10)
-            }
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(session.playlistGroups) { group in
                         groupRow(group)
                         if !isClosed(group.name) { ForEach(group.lists, id: \.self) { folderRow($0, depth: 1) } }
                     }
                     ForEach(session.loosePlaylists, id: \.self) { folderRow($0) }
-                    ForEach(session.diskFolders, id: \.self) { folderRow($0) }
+                    if session.playlistURLs.isEmpty, session.playlistGroups.isEmpty, !session.allTracks.isEmpty {
+                        Button("Organize my music…") { session.open(.organize) }.controlSize(.small).padding(.horizontal, 10).padding(.vertical, 4)
+                    }
                 }
             }
-            DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
-                sourceRow(title, icon: icon, count: count, source: source, tint: .secondary)
-            }
+            sources
             DJRekordboxSection(library: session.rekordbox, selected: rekordboxID, select: session.openRekordbox,
                                makeSet: { makeSet(rekordbox: $0) })
             }
@@ -1025,6 +1071,54 @@ struct DJBrowserView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    /// Where the music comes from: folders of the Mac, as they are. What the artist makes of it is over them.
+    @ViewBuilder private var sources: some View {
+        DJSidebarSection(title: "Sources", open: $showsSources) {
+            Menu {
+                Button("Add Music…", action: pickFilesAndFolders)
+                DJDiskMenu(session: session, disks: session.disks)
+            } label: { Image(systemName: "plus") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 20, height: 18)
+                .help("Add music, or look through a disk").accessibilityLabel("Add music, or look through a disk")
+        }
+        if showsSources {
+            VStack(alignment: .leading, spacing: 1) {
+                sourceNotes
+                ForEach(session.diskFolders, id: \.self) { folderRow($0) }
+            }
+        }
+    }
+
+    @ViewBuilder private var sourceNotes: some View {
+            if session.folderStore.unavailableCount > 0 {
+                Text("Some saved folders are unavailable. Reconnect them or add them again.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
+            if session.fileStore.unavailableCount > 0 {
+                Text("Some saved tracks are unavailable. Reconnect them or add them again.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
+            if session.playlistStore.unavailableCount > 0 {
+                Text("Some saved playlists are unavailable.")
+                    .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
+            }
+            if session.bookmarkError {
+                Text("Some items could not be saved for the next session.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+            }
+    }
+
+    private var organizing: Bool {
+        if case .insight = session.source { return true }
+        return session.source == .organize
+    }
+
     private func isClosed(_ group: String) -> Bool { closedGroups.components(separatedBy: "\n").contains(group) }
 
     private func fold(_ group: String) {
@@ -1067,11 +1161,15 @@ struct DJBrowserView: View {
                     if current != nil { Button("Take Out of the Folder") { session.put([folder], in: nil) } }
                     if session.shelf.owns(folder) {
                         Divider()
+                        Button("Rename Playlist…") { session.making = .init(kind: .playlist, list: folder, old: session.listName(folder)) }
                         Button("Delete Playlist…") { playlistToDelete = folder }
                     }
                 } else {
-                    Button("Rescan Folder") { addFolders([folder], remember: false) }
-                        .disabled(session.scanning.contains(folder))
+                    let out = session.hiddenCount(in: folder), scanning = session.scanning.contains(folder)
+                    Button("Rescan Folder") { addFolders([folder], remember: false) }.disabled(scanning)
+                    if out > 0 { Button("Bring Back \(out) Songs Taken Out") { session.showHidden(in: folder) } }
+                    Divider()
+                    Button("Remove Source…") { sourceToRemove = folder }.disabled(scanning)
                 }
             }
         if session.scanFailures.contains(folder) { note(Text("Could not scan folder. Rescan to retry."), depth) }
@@ -1186,7 +1284,7 @@ struct DJBrowserView: View {
         var working = false
         if case .folder(let url) = target { working = session.scanning.contains(url) }
         return DJSidebarRow(title: title, icon: icon, tint: tint, count: count.map(String.init),
-                            selected: session.source == target || target == .all && session.source == .favorites, depth: depth, working: working, carry: carry) { session.open(target) }
+                            selected: session.source == target || target == .all && (session.source == .favorites || genreShown != nil), depth: depth, working: working, carry: carry) { session.open(target) }
     }
 
     /// At the right end of the header, on every page.
@@ -1393,6 +1491,8 @@ struct DJBrowserView: View {
                 DJAddMenu(session: session, sets: liveSets, url: url)
                 if let list = session.playlist(holding: url) {
                     Button("Remove from Playlist") { remove(url, from: list) }
+                } else if session.inLibrary(url) {
+                    Button("Remove from Library") { session.hide([url]) }
                 }
                 DJLinkMenu(session: session, url: url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL) { playTrack($0) }
                 Button("Find New Music Like This") { session.discoverFrom(.track(session.shown(url))) }
@@ -1604,13 +1704,15 @@ struct DJBrowserView: View {
         session.finishFileBatch()
         session.refreshPlaylists()
         // What was just added must not land in a folded section.
-        if addedFolders + addedPlaylists > 0 { showsFolders = true }
+        if addedPlaylists > 0 { showsFolders = true }
+        // A folder dropped in is a source. What the artist wants next is its music in order.
+        if addedFolders > 0 { session.source = .organize }
         var feedback: [String] = []
-        if addedFiles > 0 { feedback.append("\(addedFiles) tracks added") }
-        if addedFolders > 0 { feedback.append("\(addedFolders) folders added") }
-        if addedPlaylists > 0 { feedback.append("\(addedPlaylists) playlists added") }
-        if duplicates > 0 { feedback.append("\(duplicates) already added") }
-        if failed > 0 { feedback.append("\(failed) could not be imported") }
+        if addedFiles > 0 { feedback.append(String(localized: "Tracks added: \(addedFiles)")) }
+        if addedFolders > 0 { feedback.append(String(localized: "Sources added: \(addedFolders)")) }
+        if addedPlaylists > 0 { feedback.append(String(localized: "Playlists added: \(addedPlaylists)")) }
+        if duplicates > 0 { feedback.append(String(localized: "Already here: \(duplicates)")) }
+        if failed > 0 { feedback.append(String(localized: "Could not be added: \(failed)")) }
         session.importFeedback = feedback.isEmpty ? nil : feedback.joined(separator: " · ")
     }
 
