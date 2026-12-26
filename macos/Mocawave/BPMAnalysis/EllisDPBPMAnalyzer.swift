@@ -364,7 +364,33 @@ enum BPMAnalyzer4 {
             logger?("  Triple meter detected")
         }
 
+        // --- 2.5  Three against four ---
+        let straight = straightened(primary, env)
+        guard straight == primary else {
+            logger?("  A pattern of three sixteenths, not the beat")
+            return (straight, nil, max(max2, max3))
+        }
+
         return (primary, secondary, max(max2, max3))
+    }
+
+    /// Afro and deep house often accent every third sixteenth, louder than the beat itself, and 122 BPM reads as 163. The bar
+    /// tells them apart: the music comes back after four true beats, and not after four of the pattern.
+    nonisolated private static func straightened(_ period: Float, _ env: [Float]) -> Float {
+        func strength(_ lag: Float) -> Float {
+            let at = Int(lag.rounded())
+            guard at > 3, at + 3 < env.count / 2 else { return -.infinity }
+            return env.withUnsafeBufferPointer { p in
+                (at - 3...at + 3).map { shift in
+                    var sum: Float = 0
+                    vDSP_dotpr(p.baseAddress!, 1, p.baseAddress! + shift, 1, &sum, vDSP_Length(env.count - shift))
+                    return sum / Float(env.count - shift)
+                }.max() ?? -.infinity
+            }
+        }
+        let beat = period * 4 / 3, bpm = 60 * frameRate / beat
+        guard (100...140).contains(bpm), strength(beat * 4) > strength(period * 4) else { return period }
+        return beat
     }
 
     // MARK: - Stage 3: Beat Tracking via Dynamic Programming

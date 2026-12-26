@@ -225,8 +225,24 @@ final class DJToolDesk {
         let found = try source(input), left = session.outOfReach([found]), limit = min(500, max(1, (input["limit"] as? NSNumber)?.intValue ?? 100))
         session.queue.enqueue(found.tracks.prefix(limit).filter { session.queue.results[$0] == nil })
         let tools = tools(UUID())
-        return (["\(found.name): \(found.tracks.count) tracks" + (left > 0 ? ", and \(left) that cannot be played now" : "")]
-                + found.tracks.prefix(limit).map(tools.line)).joined(separator: "\n")
+        var lines = ["\(found.name): \(found.tracks.count) tracks" + (left > 0 ? ", and \(left) that cannot be played now" : "")] + found.tracks.prefix(limit).map(tools.line)
+        if case .rekordbox(let id) = found.id { lines += Self.unplayable(session.rekordbox.missing(id), limit: limit - min(limit, found.tracks.count)) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// What rekordbox knows of the tracks that are not here. They say what the person likes even when they cannot be played.
+    static func unplayable(_ missing: [(track: DJRekordboxBook.Track, reach: DJRekordboxReach)], limit: Int) -> [String] {
+        guard !missing.isEmpty, limit > 0 else { return [] }
+        return ["", "Cannot be played now. The person has or had them, but they have no id, so they cannot go in a set:"] + missing.prefix(limit).map { track, reach in
+            let name = track.title ?? URL(fileURLWithPath: track.path).deletingPathExtension().lastPathComponent
+            let why: String
+            switch reach {
+            case .disk(let disk): why = "on the disk \(disk), which is not connected"
+            case .closed: why = "in a folder Mocawave was not given"
+            case .gone, .ready: why = "the file was not found"
+            }
+            return [[track.artist, name].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " - "), track.bpm.map { "\($0) BPM" }, track.key, why].compactMap { $0 }.joined(separator: " | ")
+        }
     }
 
     // MARK: One track
@@ -235,7 +251,7 @@ final class DJToolDesk {
         guard let id = input["track"] as? String else { throw Refusal(text: "Give a track id.") }
         if let url = session.names.track(id) { return url }
         // Nobody asked for it since the app opened.
-        for url in session.allTracks + library.sets.flatMap({ $0.order + ($0.bench ?? []) }) { _ = session.names.id(of: url) }
+        for url in session.allTracks + session.copies.keys + library.sets.flatMap({ $0.order + ($0.bench ?? []) }) { _ = session.names.id(of: url) }
         guard let url = session.names.track(id) else { throw Refusal(text: "There is no track with the id \(id). Look it up with search_tracks or get_playlist.") }
         return url
     }

@@ -56,6 +56,39 @@ final class DJToolDeskTests: XCTestCase {
         XCTAssertEqual(session.sets.sets.first { DJToolDesk.id($0.id) == copy }?.name, "Desk two")
     }
 
+    func testCopiesWithOtherTagsAreOneSong() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        func write(_ name: String, _ sound: Data, tag: Int?, ending: Data = Data()) throws -> URL {
+            let head = tag.map { Data("ID3".utf8) + [4, 0, 0, 0, 0, UInt8($0 >> 7), UInt8($0 & 0x7F)] + Data(repeating: 65, count: $0) } ?? Data()
+            let url = folder.appendingPathComponent(name)
+            try (head + sound + ending).write(to: url)
+            return url
+        }
+        let sound = Data([0xFF, 0xFB]) + Data((0..<9000).map { UInt8($0 % 251) }), other = Data([0xFF, 0xFB]) + Data((0..<9000).map { UInt8($0 % 241) })
+        let a = try write("a.mp3", sound, tag: 300), b = try write("b.mp3", sound, tag: 900, ending: Data("TAG".utf8) + Data(repeating: 0, count: 125))
+        let c = try write("c.mp3", other, tag: 300), d = try write("d.wav", sound, tag: 300), e = try write("e.mp3", sound, tag: nil)
+        XCTAssertEqual(DJCopies.find(in: [a, b, c, d, e]), [b: a, e: a])
+    }
+
+    func testTempoOfATag() {
+        XCTAssertEqual(DJAnalysisQueue.tempo(" 122.4 "), 122)
+        XCTAssertEqual(DJAnalysisQueue.tempo("60"), 120)
+        XCTAssertEqual(DJAnalysisQueue.tempo("174"), 174)
+        XCTAssertNil(DJAnalysisQueue.tempo("1993"))
+    }
+
+    func testTracksThatCannotBePlayedHaveNames() {
+        func track(_ title: String?) -> DJRekordboxBook.Track { .init(path: "/Volumes/USB/Some Song.mp3", title: title, artist: "Band", seconds: 300, bpm: 122, key: "8A", exists: false) }
+        let missing: [(track: DJRekordboxBook.Track, reach: DJRekordboxReach)] = [(track("Night"), .disk("USB")), (track(nil), .gone), (track("Third"), .closed)]
+        let lines = DJToolDesk.unplayable(missing, limit: 2)
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertEqual(lines[2], "Band - Night | 122 BPM | 8A | on the disk USB, which is not connected")
+        XCTAssertTrue(lines[3].hasPrefix("Band - Some Song"))
+        XCTAssertTrue(DJToolDesk.unplayable(missing, limit: 0).isEmpty && DJToolDesk.unplayable([], limit: 9).isEmpty)
+    }
+
     func testStarsAndCommentsAreKeptOnceForEverySong() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), copy = URL(fileURLWithPath: "/tmp/desk/copy.wav")
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }

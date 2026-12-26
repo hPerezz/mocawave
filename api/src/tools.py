@@ -111,7 +111,7 @@ OUTSIDE = [
     outside(tool("undo_set", "Undo the last change made to a set.", ["set"], set=SET)),
     *[outside(with_set(t), reads=t["name"] in READS, destroys=t["name"] == "build_set") for t in TOOLS if t["name"] not in ONE_CHAT],
     outside(tool("list_playlists", "The folders of Mocawave and the playlists of the rekordbox on this Mac. rekordbox is only read, never changed."), reads=True),
-    outside(tool("get_playlist", "The tracks of a playlist or folder, in order, with the ids the other tools take.", ["playlist"],
+    outside(tool("get_playlist", "The tracks of a playlist or folder, in order, with the ids the other tools take. Those of rekordbox that cannot be played now come last, by name.", ["playlist"],
                  playlist=TEXT, limit={"type": "integer", "description": "Default 100, at most 500"}), reads=True),
     outside(tool("add_to_playlist", "Add tracks to a playlist of Mocawave, or make a new one with them, kept in the person's cloud account. The person's own playlist files, folders and rekordbox are never changed.", ["tracks"],
                  tracks=IDS, playlist={"type": "string", "description": "Playlist id from list_playlists"}, new_name={"type": "string", "description": "Instead of playlist, to make one"})),

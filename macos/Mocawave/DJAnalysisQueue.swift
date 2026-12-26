@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import Combine
 import CryptoKit
@@ -279,9 +280,14 @@ final class DJAnalysisQueue: ObservableObject {
                                               expectedStamp: FileStamp) -> DJTrackMetadata? {
         guard let data = try? Data(contentsOf: file),
               let entry = try? JSONDecoder().decode(CacheEntry.self, from: data),
-              entry.version == 5, entry.path == url.path,
+              entry.version == 6 || entry.version == 5 && !doubtful(entry.metadata), entry.path == url.path,
               entry.stamp == expectedStamp else { return nil }
         return entry.metadata
+    }
+
+    /// What was read before the tags macOS leaves out, and before a pattern of three sixteenths was told from the beat.
+    nonisolated private static func doubtful(_ metadata: DJTrackMetadata) -> Bool {
+        metadata.title == nil || metadata.artist == nil || metadata.fileGenre == nil || metadata.bpm.map { $0 < 70 || (133...187).contains($0) } ?? false
     }
 
     nonisolated static func cachedDuration(for url: URL, directory: URL) -> Double? {
@@ -309,7 +315,7 @@ final class DJAnalysisQueue: ObservableObject {
         }
 
         guard let metadata = await reader(url), stamp(url) == before else { return nil }
-        let entry = CacheEntry(version: 5, path: url.path, stamp: before, metadata: metadata)
+        let entry = CacheEntry(version: 6, path: url.path, stamp: before, metadata: metadata)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try JSONEncoder().encode(entry).write(to: cacheFile, options: .atomic)
@@ -443,12 +449,14 @@ final class DJAnalysisQueue: ObservableObject {
               !tracks.isEmpty else { return nil }
 
         let common = (try? await asset.load(.commonMetadata)) ?? []
-        let title = await stringValue(common, identifier: .commonIdentifierTitle)
-        let artist = await stringValue(common, identifier: .commonIdentifierArtist)
+        // For some MP3s AVFoundation leaves out the tempo, the key and the genre, though they are there.
+        let spare = fileInfo(url)
+        let title = await stringValue(common, identifier: .commonIdentifierTitle) ?? spare[kAFInfoDictionary_Title]
+        let artist = await stringValue(common, identifier: .commonIdentifierArtist) ?? spare[kAFInfoDictionary_Artist]
         let metadata = (try? await asset.load(.metadata)) ?? []
-        let genre = await embeddedGenre(metadata)
-        var bpm = await embeddedBPM(metadata)
-        var key = await embeddedKey(metadata)
+        let genre = await embeddedGenre(metadata) ?? spare[kAFInfoDictionary_Genre].flatMap(genreName)
+        var bpm = await embeddedBPM(metadata) ?? spare[kAFInfoDictionary_Tempo].flatMap(tempo)
+        var key = await embeddedKey(metadata) ?? spare[kAFInfoDictionary_KeySignature].flatMap(keyCode)
         #if MOCA_LIVE_DEV
         if bpm == nil {
             bpm = try? BPMAnalyzer4.analyze(url: url)
@@ -564,29 +572,49 @@ final class DJAnalysisQueue: ObservableObject {
         for item in metadata where item.identifier == .id3MetadataBeatsPerMinute ||
             item.identifier == .iTunesMetadataBeatsPerMin || item.commonKey?.rawValue == "tempo" {
             guard let value = try? await item.load(.stringValue),
-                  let bpm = Double(value.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  bpm.isFinite, (30...300).contains(bpm) else { continue }
-            return Int(bpm.rounded())
+                  let bpm = tempo(value) else { continue }
+            return bpm
         }
         return nil
     }
 
+    /// The tempo of a tag. Some programs write house at 60: below 70 it is half the beat, as in BPMAnalyzer4.
+    nonisolated static func tempo(_ text: String) -> Int? {
+        guard let bpm = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)), bpm.isFinite, (30...300).contains(bpm) else { return nil }
+        return Int((bpm < 70 ? bpm * 2 : bpm).rounded())
+    }
+
+    /// The tags as Audio Toolbox reads them.
+    nonisolated static func fileInfo(_ url: URL) -> [String: String] {
+        var file: AudioFileID?
+        guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &file) == noErr, let file else { return [:] }
+        defer { AudioFileClose(file) }
+        var found: Unmanaged<CFDictionary>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
+        guard AudioFileGetProperty(file, kAudioFilePropertyInfoDictionary, &size, &found) == noErr,
+              let info = found?.takeRetainedValue() as? [String: Any] else { return [:] }
+        return info.compactMapValues { value in
+            let text = ((value as? String) ?? (value as? NSNumber)?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        }
+    }
+
     nonisolated private static func embeddedKey(_ metadata: [AVMetadataItem]) async -> String? {
         for item in AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .id3MetadataInitialKey) {
-            guard let value = try? await item.load(.stringValue) else { continue }
-            let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            let code = key.uppercased()
-            if let ring = code.last, ring == "A" || ring == "B",
-               let number = Int(code.dropLast()), (1...12).contains(number) {
-                return "\(number)\(ring)"
-            }
-            // ID3 musical notation uses A–G, optional accidental, and optional minor suffix.
-            if key.range(of: #"^[A-Ga-g][#b♯♭]?(?:m|M|\s*(?i:maj(?:or)?|min(?:or)?))?$"#,
-                         options: .regularExpression) != nil {
-                return key
-            }
+            if let value = try? await item.load(.stringValue), let key = keyCode(value) { return key }
         }
         return nil
+    }
+
+    nonisolated private static func keyCode(_ text: String) -> String? {
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = key.uppercased()
+        if let ring = code.last, ring == "A" || ring == "B",
+           let number = Int(code.dropLast()), (1...12).contains(number) {
+            return "\(number)\(ring)"
+        }
+        // ID3 musical notation uses A–G, optional accidental, and optional minor suffix.
+        return key.range(of: #"^[A-Ga-g][#b♯♭]?(?:m|M|\s*(?i:maj(?:or)?|min(?:or)?))?$"#, options: .regularExpression) == nil ? nil : key
     }
 
     nonisolated private static func embeddedGenre(_ metadata: [AVMetadataItem]) async -> String? {
@@ -595,17 +623,17 @@ final class DJAnalysisQueue: ObservableObject {
         ]
         for identifier in identifiers {
             for item in AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: identifier) {
-                guard let value = try? await item.load(.stringValue) else { continue }
-                let genre = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                let numericGenre = genre.trimmingCharacters(in: CharacterSet(charactersIn: "()"))
-                if !genre.isEmpty,
-                   genre.caseInsensitiveCompare("unknown") != .orderedSame,
-                   Int(numericGenre) == nil {
-                    return genre
-                }
+                if let value = try? await item.load(.stringValue), let genre = genreName(value) { return genre }
             }
         }
         return nil
+    }
+
+    /// A genre in words. "Unknown" and the numbers of old tags say nothing.
+    nonisolated private static func genreName(_ text: String) -> String? {
+        let genre = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = genre.trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+        return genre.isEmpty || genre.caseInsensitiveCompare("unknown") == .orderedSame || Int(number) != nil ? nil : genre
     }
 
     nonisolated private static func stringValue(_ metadata: [AVMetadataItem],
