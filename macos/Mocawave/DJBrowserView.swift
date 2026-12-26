@@ -994,7 +994,6 @@ struct DJBrowserView: View {
                 if !session.queue.pending.isEmpty || session.source == .pending {
                     sourceRow(String(localized: "Analysis queue"), icon: "waveform", count: session.queue.pending.count, source: .pending)
                 }
-                DJListening(session: session, signals: session.signals)
             }
             if !session.queue.failed.isEmpty {
                 Text("\(session.queue.failed.count) tracks could not be read")
@@ -1046,6 +1045,7 @@ struct DJBrowserView: View {
             .background(DJScrollKeeper(places: session.places, key: "sidebar"))
             }
             Spacer(minLength: 8)
+            DJListening(session: session, signals: session.signals)
             if session.importsInProgress > 0 {
                 ProgressView("Importing…").controlSize(.small)
             }
@@ -1079,6 +1079,7 @@ struct DJBrowserView: View {
                 // Files can be dropped anywhere in the window, so this is one more line.
                 DJSidebarRow(title: String(localized: "Add music"), icon: "plus.circle", tint: .secondary, selected: false, open: pickFilesAndFolders)
                     .help("Drop or add music")
+                    .overlay(alignment: .trailing) { DJListeningMark(signals: session.signals) }
             }
         }
         .padding(12)

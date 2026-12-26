@@ -46,22 +46,7 @@ struct DJListening: View {
                         signals.retryHearing(session.allTracks, metadata: session.queue.results)
                     }
             } else if signals.waiting > 0 {
-                HStack(spacing: 6) {
-                    Group {
-                        switch signals.rest.reason {
-                        case .paused: Text("Paused · \(signals.waiting) left")
-                        case .battery: Text("On battery · \(signals.waiting) left")
-                        case nil: Text("Listening to \(signals.waiting) more…")
-                        }
-                    }
-                    .foregroundColor(.secondary)
-                    Spacer(minLength: 0)
-                    let rests = signals.rest.reason != nil, label: LocalizedStringKey = rests ? "Go on listening" : "Pause listening"
-                    Button { rests ? signals.rest.goOn() : signals.rest.pause() } label: {
-                        Image(systemName: rests ? "play.fill" : "pause.fill").font(.system(size: 9)).frame(width: 20, height: 20).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundColor(.secondary).help(label).accessibilityLabel(label)
-                }
+                EmptyView()   // DJListeningMark
             } else if signals.parting != nil {
                 DJPartsButton(session: session, signals: signals, tracks: [])
             } else if signals.astra, !quick.isEmpty {
@@ -72,6 +57,38 @@ struct DJListening: View {
             }
         }
         .font(.caption).padding(.horizontal, 10)
+    }
+}
+
+/// How many tracks are still to be heard, in the space the last line of the menu leaves. The words are in the tooltip.
+struct DJListeningMark: View {
+    @ObservedObject var signals: DJSignalQueue
+
+    private var words: Text {
+        switch signals.rest.reason {
+        case .paused: return Text("Paused · \(signals.waiting) left")
+        case .battery: return Text("On battery · \(signals.waiting) left")
+        case nil: return Text("Listening to \(signals.waiting) more…")
+        }
+    }
+
+    var body: some View {
+        if signals.waiting > 0, signals.hearProblem == nil {
+            let rests = signals.rest.reason != nil, label: LocalizedStringKey = rests ? "Go on listening" : "Pause listening"
+            HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Image(systemName: "ear")
+                    Text(verbatim: "\(signals.waiting)").monospacedDigit()
+                }
+                .font(.system(size: 11)).opacity(rests ? 0.6 : 1).frame(height: DJSidebarRow.height).contentShape(Rectangle())
+                .help(words).accessibilityElement(children: .ignore).accessibilityLabel(words)
+                Button { rests ? signals.rest.goOn() : signals.rest.pause() } label: {
+                    Image(systemName: rests ? "play.fill" : "pause.fill").font(.system(size: 9)).frame(width: 26, height: DJSidebarRow.height).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(label).accessibilityLabel(label)
+            }
+            .foregroundColor(.secondary)
+        }
     }
 }
 
