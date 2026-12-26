@@ -22,6 +22,7 @@ api/
 | `chat.py` | The conversation the app had until build 89. The app no longer calls it |
 | `listening.py`, `listen.py`, `parts.py` | Tags, descriptions, voices and solos |
 | `cloud.py`, `cloud_bundle.py`, `audio_id.py` | The Supabase copy and recognising a track by its audio |
+| `discover.py` | New music, from what DJs play around the person's own. Answers from the cloud with the app closed |
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
 | `worker/` | The offline DJ analysis |
 
@@ -37,10 +38,14 @@ Claude Code, Codex, ChatGPT for Mac, Claude for Mac
 
 The app does the work because the audio, the sets and rekordbox are on the Mac.
 
+Discover is the exception: `server.py` hands its five tools to `discover.py`, which asks the database and Apple's public
+catalogue. The database part is in `supabase/migrations`, the text that teaches a chat to search the web is
+`skills/mocawave-track-search/SKILL.md`, and `scripts/refresh-discover.py` brings the newest DJ sets.
+
 ## Adding a tool
 
 1. Describe it in `src/tools.py`. Say what it does, what it needs and what it never does: a model reads this text.
-2. Do it in `macos/Mocawave/DJToolDesk.swift`, or in `DJSetTools.swift` if Moca should have it too.
+2. Do it in `macos/Mocawave/DJToolDesk.swift`, or in `DJSetTools.swift` if Moca should have it too. If it needs only the cloud, do it as `discover.py` does.
 3. Cover it in `tests/connector-smoke.zsh` or `macos/MocawaveTests/DJToolDeskTests.swift`.
 
 What no tool does, on purpose: write to rekordbox, delete a set, change an audio file, show a key. A tool that costs money says the price first and waits for a yes.

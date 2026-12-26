@@ -1,0 +1,104 @@
+#!/bin/zsh
+# Discover end to end with the app closed: a chat, the connector, Moca, a pretend project and a pretend shop. What is sent
+# to the shop is only the artist and the title of a suggestion.
+set -euo pipefail
+repo=${0:A:h:h:h}; box=$(mktemp -d); trap 'kill $moca 2>/dev/null || true; rm -rf $box' EXIT
+port=$((48000 + RANDOM % 900)); base=$((port + 1000))
+export MOCA_SET_AGENT_PORT=$port MOCA_ENV_FILE=$box/.env MOCA_APP=wave.mocawave.nothing.here MOCA_STARTER= MOCA_CLOUD=$box/cloud HOME=$box PYTHONDONTWRITEBYTECODE=1
+export MOCA_APPLE_URL=http://127.0.0.1:$base/search BASE_PORT=$base BOX=$box CONNECTOR=$repo/api/src/connector.py REPO=$repo
+print "MOCAWAVE_CLOUD_URL=http://127.0.0.1:$base\nMOCAWAVE_CLOUD_KEY=public-key\nMOCA_PRIVATE=demo house" > $box/.env
+mkdir -p $box/cloud
+python3 $repo/api/src/server.py > $box/log 2>&1 & moca=$!
+python3 - <<'PY'
+import hashlib, json, os, subprocess, sys, threading, time, urllib.parse, urllib.request, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+box, repo = os.environ["BOX"], os.environ["REPO"]
+sys.path[:0] = [repo + "/api/src", repo + "/api"]
+from cloud import track_id
+import discover
+calls, shop = [], []
+FOUND = {"start": {"tracks": 2, "in_sets": 1, "sets": 9, "examples": [{"artist": "Band", "title": "Song", "stars": 5, "own": True}]},
+         "taste": {"loved": [{"artist": "Band", "title": "Song", "stars": 5, "comment": "secret words"}, {"artist": "Me", "title": "Not out yet", "stars": 5, "track": str(track_id("flac:mine"))}, {"artist": "Demo House", "title": "Sketch", "stars": 4}], "disliked": None, "genres": ["New Wave"], "kept": None, "passed": ["Old - Thing (too slow)"]},
+         "found": [{"id": "d7", "artist": "Other", "title": "Tune (X Remix)", "label": "L", "beside": 2, "same_set": 3, "around": 4, "shows": 1, "last": "2025-01-02", "known_artist": True, "have_version": "Other - Tune",
+                    "seen": [{"set": "A night", "on": "2025-01-02", "next_to": "Band - Song", "url": "https://sets.example/1", "credit": "Tracklist from Somewhere (CC BY-SA)"}]}]}
+def row(artist, title, base, version="", **more): return {"artist": artist, "title": title, "names": [artist.lower()], "base": base, "version": version, **more}
+CHECK = {"Tune (X Remix)": row("Other", "Tune (X Remix)", "tune", "x", id="d7", shows=1, have_version="Other - Tune"), "Mine": row("Band", "Mine", "mine", have="Band - Mine"),
+         "Nope": row("Old", "Nope", "nope", answer="pass"), "Real": row("New", "Real (Original Mix)", "real"), "Madeup": row("Ghost", "Madeup", "madeup"), "Cover": row("New", "Cover", "cover"), "Clash": {**row("One vs Two", "Clash", "clash"), "names": ["one", "two"]}}
+SHOP = [("New", "Real (2009 Remaster)", "2009"), ("New", "Real", "1981"), ("New", "Real (Someone Remix)", "1980"), ("Tribute Band", "Real", "1970"), ("Other", "Tune", "2020"), ("Other", "Tune (X Extended Remix)", "2024"), ("New", "Cover (Live)", "1985"), ("New", "Real Life", "1979"), ("New", "Real (feat. Somebody) [2017 Revision]", "1978"), ("One", "Clash", "1990")]
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def say(self, body, status=200):
+        data = json.dumps(body).encode(); self.send_response(status); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path); q = dict(urllib.parse.parse_qsl(url.query))
+        if url.path == "/search":
+            assert not self.headers.get("Authorization") and not self.headers.get("apikey") and set(q) == {"term", "entity", "limit"}
+            shop.append(q["term"])
+            return self.say({"results": [{"kind": "song", "artistName": a, "trackName": t, "releaseDate": y + "-01-01", "trackTimeMillis": 200000, "trackViewUrl": "https://music.example/" + urllib.parse.quote(t) + "?i=1&uo=4", "previewUrl": "https://p.example/1"} for a, t, y in SHOP]})
+        assert self.headers["Authorization"] == "Bearer tok" and self.headers["Accept-Profile"] == "mocawave" and q["answer"] == "eq.keep"
+        self.say([{"artist": "New", "title": "Real", "link": "https://music.example/Real", "origin": "web", "reason": "for warm-up", "answered_at": "2026-12-25T10:00:00Z"}])
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); name = self.path.rsplit("/", 1)[1]
+        assert self.headers["Authorization"] == "Bearer tok" and self.headers["Content-Profile"] == "mocawave"
+        calls.append((name, body))
+        if name == "discover_like":
+            return self.say({"message": "canceling statement due to statement timeout"}, 500) if body["genres"] == ["Everything"] else self.say(FOUND)
+        if name == "discover_check":
+            return self.say([CHECK["Tune (X Remix)"] if s.get("id") == "d7" else CHECK[s["title"]] for s in body["songs"]])
+        self.say([{"artist": a.get("artist", "Other"), "title": a.get("title", "Tune (X Remix)"), "answer": a["answer"]} for a in body["answers"]])
+threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", int(os.environ["BASE_PORT"])), Fake).serve_forever, daemon=True).start()
+for _ in range(100):
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{os.environ['MOCA_SET_AGENT_PORT']}/", headers={"X-Mocawave": "1"})); break
+    except OSError: time.sleep(0.05)
+chat = subprocess.Popen([sys.executable, os.environ["CONNECTOR"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def use(tool, **given):
+    chat.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": given}}) + "\n"); chat.stdin.flush()
+    got = json.loads(chat.stdout.readline())["result"]
+    return got["content"][0]["text"], bool(got.get("isError"))
+
+# Nobody signed in: said in words, nothing sent. The guide needs no one.
+text, bad = use("discover_like", genres=["New Wave"]); assert bad and "Sign in" in text and not calls
+text, bad = use("search_guide"); assert not bad and "propose_tracks" in text and "name: mocawave" not in text
+json.dump({"email": "dj@example.com", "user": "me", "token": "tok", "refresh": "r", "until": time.time() + 3600}, open(box + "/cloud/session.json", "w"))
+path = "/Users/x/Music/Canção.flac"; id = "t" + hashlib.sha256(path.encode()).hexdigest()[:7]
+json.dump({path: [1, 2, "flac:abc", "k"], "/Users/x/Music/Demo House/a.wav": [1, 2, "flac:mine", "k"]}, open(box + "/cloud/ids.json", "w"))
+
+# The id of the chat becomes the track of the cloud, with the app closed.
+text, bad = use("discover_like", tracks=[id, "t0000000"], artists=["Band"], genres=["New Wave"], look="after", new_artists=True, since=2020, limit=500)
+assert not bad, text
+assert calls[-1] == ("discover_like", {"ids": [str(track_id("flac:abc"))], "songs": [], "artists": ["Band"], "genres": ["New Wave"], "look": "after", "new_artists": True, "since": 2020, "many": 60}), calls[-1]
+for part in ("d7 | Other - Tune (X Remix) [L]", "beside 2, together 3", "played in 1 show,", "next to Band - Song", "https://sets.example/1", "CC BY-SA", "secret words", "too slow", "t0000000", "The sets say little"): assert part in text, (part, text)
+assert "Not out yet" not in text and "Sketch" not in text   # private music stays out of the chat
+n = len(calls)
+for given in ({}, {"tracks": ["t0000000"]}, {"songs": [{"artist": "Band"}]}, {"genres": ["a"], "look": "up"}, {"genres": ["a"], "since": 20}, {"songs": "x"}): assert use("discover_like", **given)[1], given
+assert len(calls) == n
+text, bad = use("discover_like", genres=["Everything"]); assert bad and "too wide" in text
+
+# Suggestions: theirs, turned down, real, another version and made up.
+sent = [{"id": "d7"}] + [{"artist": "a", "title": t} for t in ("Mine", "Nope", "Real", "Madeup", "Cover")]
+text, bad = use("propose_tracks", tracks=sent); lines = text.splitlines()
+assert not bad and "EXISTS: Other - Tune (X Extended Remix), 2024" in lines[0] and "another version: Other - Tune" in lines[0], text
+assert "ALREADY THEIRS" in lines[1] and "PASSED" in lines[2] and "EXISTS: New - Real, 1981, 3:20 | https://music.example/Real?i=1 | preview" in lines[3], text
+assert "NOT FOUND" in lines[4] and "ONLY ANOTHER VERSION FOUND" in lines[5], text
+assert sorted(shop) == ["Ghost Madeup", "New Cover", "New Real", "Other Tune (X Remix)"], shop
+use("propose_tracks", tracks=sent); assert len(shop) == 4   # remembered
+assert use("propose_tracks", tracks=[])[1] and use("propose_tracks", tracks=[{"artist": "a", "title": "b"}] * 21)[1] and use("propose_tracks", tracks=[{"id": "7; drop"}])[1]
+
+assert "ONLY ANOTHER VERSION" in use("propose_tracks", tracks=[{"artist": "One vs Two", "title": "Clash"}])[0]   # a mashup is not one of its songs
+shop.pop()
+
+# Only what the person said is kept. The link comes from the shop, and never one that is not https.
+text, bad = use("answer_suggestion", tracks=[{"artist": "New", "title": "Real", "answer": "keep", "reason": "for warm-up", "origin": "web", "link": "javascript:x"}, {"id": "d7", "answer": "pass"}])
+assert not bad and text == "New - Real: kept\nOther - Tune (X Remix): passed on", text
+assert calls[-1] == ("discover_answer", {"answers": [{"artist": "New", "title": "Real", "answer": "keep", "reason": "for warm-up", "origin": "web"}, {"id": "d7", "answer": "pass", "link": "https://music.example/Tune%20%28X%20Extended%20Remix%29?i=1"}]}), calls[-1]
+n = len(calls); assert use("answer_suggestion", tracks=[{"id": "d7", "answer": "love"}])[1] and calls[-1][0] == "discover_check"
+text, bad = use("list_kept"); assert not bad and "New - Real | 2026-12-25 | for warm-up | https://music.example/Real" in text
+
+# The shop's limit: past it, the answer says what is left instead of waiting forever.
+discover.asked[:] = [time.monotonic()] * discover.A_MINUTE
+assert discover.apple({"names_shown": "a", "title_shown": "b"}, time.monotonic() + 1) == "later" and len(shop) == 4
+chat.stdin.close(); chat.wait(5)
+print("discover: with the app closed, by id and by group, suggestions checked, only the person's words kept")
+PY
+! grep -q "secret words" $box/log

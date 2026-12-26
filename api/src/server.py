@@ -43,6 +43,7 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import chats  # noqa: E402
 import desk  # noqa: E402
+import discover  # noqa: E402
 import protocol  # noqa: E402
 from chat import Turn  # noqa: E402
 from claude import Failure, environment, find_claude  # noqa: E402
@@ -51,7 +52,7 @@ from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, M
                              save)
 from listening import CLOUD, find_ffmpeg, folders, has_ears, listen, measure, parts, tags, waves  # noqa: E402
 from prompts import PROMPT  # noqa: E402
-from tools import INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
+from tools import FROM_CLOUD, INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
 
 
 
@@ -226,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "mcp" and key in Turn.live:
                 self.mcp(TOOLS, Turn.live[key].call, body)
             elif route == "mcp" and not key:
-                self.mcp(OUTSIDE, lambda name, given: desk.run(name, given, state), body, INSTRUCTIONS)
+                self.mcp(OUTSIDE, lambda name, given: discover.run(name, given, CLOUD) if name in FROM_CLOUD else desk.run(name, given, state), body, INSTRUCTIONS)
             else:
                 self.reply(404, {"error": "not_found", "message": "Nothing is waiting for this."})
         except CloudProblem as problem:
