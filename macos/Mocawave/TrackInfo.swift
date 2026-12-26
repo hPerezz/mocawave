@@ -93,7 +93,7 @@ enum LabelValue: Codable, Equatable, Sendable, CustomStringConvertible {
         }
     }
 
-    var description: String {
+    nonisolated var description: String {
         switch self {
         case .number(let d): return d.rounded() == d ? String(Int(d)) : String(format: "%.1f", d)
         case .text(let s): return s
@@ -162,6 +162,15 @@ actor TrackInfoClient {
         }
         if case .queued = state { return .failed("timed out") }
         return state
+    }
+
+    /// What the engine already knows. Never starts an analysis, and never waits long.
+    func known(_ url: URL) async -> TrackInfo? {
+        var components = URLComponents(url: base.appendingPathComponent("track/info"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "path", value: url.path)]
+        var request = URLRequest(url: components.url!)
+        request.timeoutInterval = 2
+        return await send(request).info
     }
 
     private struct Envelope: Decodable {

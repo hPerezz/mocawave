@@ -5,6 +5,8 @@ import Foundation
 /// one request at a time to the local agent, one track at a time through the cue detector.
 @MainActor
 final class DJSignalQueue: ObservableObject {
+    nonisolated deinit {}
+
     struct Labels: Codable, Equatable {
         var energy: Int?
         /// Who says which genre. nil in files from before tags, which are asked again.
@@ -53,6 +55,8 @@ final class DJSignalQueue: ObservableObject {
         var opinions: [String: DJOpinion]?
         /// Whether one track going into another works: from, to. nil in files from before this existed.
         var mixes: DJMixBook.Saved?
+        /// Songs that go well together, in any order. nil in files from before this existed.
+        var links: [DJLink]?
     }
 
     struct Sorting: Equatable {
@@ -62,9 +66,9 @@ final class DJSignalQueue: ObservableObject {
     }
 
     /// Files that are the same as another, and which one. What was heard in one was heard in all.
-    var copies: [URL: URL] = [:] { didSet { if copies != oldValue { heard = shared(heard); sounds = shared(sounds); shareOpinions(); mixes = DJMixBook(book.mixes ?? [:], copies: copies) } } }
+    var copies: [URL: URL] = [:] { didSet { if copies != oldValue { heard = shared(heard); sounds = shared(sounds); shareOpinions(); mixes = DJMixBook(book.mixes ?? [:], links: book.links ?? [], copies: copies) } } }
     /// The mixes the DJ judged, ready to be asked.
-    private(set) lazy var mixes = DJMixBook(book.mixes ?? [:], copies: copies)
+    private(set) lazy var mixes = DJMixBook(book.mixes ?? [:], links: book.links ?? [], copies: copies)
 
     private func shared<Value>(_ notes: [URL: Value]) -> [URL: Value] {
         var notes = notes
@@ -217,8 +221,20 @@ final class DJSignalQueue: ObservableObject {
         }
         if !next.isEmpty { saved[from.path, default: [:]][to.path] = next }
         saved = saved.filter { !$0.value.isEmpty }
-        mixes = DJMixBook(saved, copies: copies)
+        mixes = DJMixBook(saved, links: book.links ?? [], copies: copies)
         book.mixes = saved
+        saveBook()
+    }
+
+    /// Connects two songs, or takes the connection back.
+    func link(_ x: URL, _ y: URL, _ on: Bool = true) {
+        let pair = [copies[x] ?? x, copies[y] ?? y].map(\.path).sorted()
+        guard pair[0] != pair[1], mixes.linked(x, y) != on else { return }
+        func song(_ path: String) -> String { copies[URL(fileURLWithPath: path)]?.path ?? path }
+        var links = (book.links ?? []).filter { [song($0.a), song($0.b)].sorted() != pair }
+        if on { links.append(.init(a: pair[0], b: pair[1], at: Date())) }
+        mixes = DJMixBook(book.mixes ?? [:], links: links, copies: copies)
+        book.links = links
         saveBook()
     }
 

@@ -7,6 +7,8 @@ import Foundation
 /// what changed (api/src/cloud.py).
 @MainActor
 final class DJCloudCopy: ObservableObject {
+    nonisolated deinit {}
+
     static let shared = DJCloudCopy()
     nonisolated static let key = DJSetAgent.cloudKey
 

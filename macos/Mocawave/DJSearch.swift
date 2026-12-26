@@ -21,12 +21,17 @@ nonisolated enum DJSearch {
         var comments: [String] = []
         /// What the analysis says about it, in a sentence.
         var about: String?
+        /// What was measured in the sound, in the order of `DJSound.measures`. Empty when it was not.
+        var sound: [Double] = []
         fileprivate let plain: [Place: [String]]
+        /// What says how it sounds and feels: genres, tags, and the words the artist used for it.
+        fileprivate let marks: Set<String>
 
         init(url: URL, title: String, artist: String?, genres: [String] = [], tags: [String] = [], bpm: Int? = nil, key: String? = nil,
-             energy: Int? = nil, seconds: Double? = nil, stars: Int? = nil, comments: [String] = [], about: String? = nil) {
+             energy: Int? = nil, seconds: Double? = nil, stars: Int? = nil, comments: [String] = [], about: String? = nil, sound: [Double] = []) {
             (self.url, self.title, self.artist, self.genres, self.tags, self.bpm, self.key) = (url, title, artist, genres, tags, bpm, key)
-            (self.energy, self.seconds, self.stars, self.comments, self.about) = (energy, seconds, stars, comments, about)
+            (self.energy, self.seconds, self.stars, self.comments, self.about, self.sound) = (energy, seconds, stars, comments, about, sound)
+            marks = Set(genres + tags + tags.compactMap(DJSearch.core) + comments.flatMap(DJSearch.notes))
             plain = [.title: [fold(title)], .artist: artist.map { [fold($0)] } ?? [], .tag: (genres + tags).map(fold),
                      .comment: comments.map(fold), .about: about.map { [fold($0)] } ?? [], .file: [fold(url.deletingPathExtension().lastPathComponent)]]
         }
@@ -49,6 +54,21 @@ nonisolated enum DJSearch {
     static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).replacingOccurrences(of: "’", with: "'")
     }
+
+    /// “Rolling Tribal Percussion” and “Tribal Percussion” are the same thing told twice: what a long tag comes down to.
+    static func core(_ tag: String) -> String? {
+        let words = tag.split(separator: " ")
+        return words.count > 2 ? words.suffix(2).joined(separator: " ") : nil
+    }
+
+    /// The telling words of a comment, quoted so they are never taken for tags.
+    static func notes(_ comment: String) -> [String] {
+        fold(comment).split { !$0.isLetter }.map(String.init).filter { $0.count >= 4 && !empty.contains($0) }.map { "“\($0)”" }
+    }
+
+    private static let empty: Set<String> = [
+        "bass", "beat", "drop", "drums", "groove", "house", "vocal", "vocals", "about", "after", "before", "from", "good", "great", "have", "into", "like", "more", "some", "that", "them", "then", "this", "track", "very", "what", "when", "with", "work", "works",
+        "acho", "ainda", "antes", "assim", "bastante", "bem", "bom", "como", "depois", "essa", "esse", "esta", "este", "isso", "mais", "massa", "meio", "mesmo", "muito", "musica", "para", "pode", "porque", "quando", "quase", "tambem", "tempo", "toca", "tocar", "todo", "uma", "umas"]
 
     // MARK: Asking
 
@@ -162,7 +182,7 @@ nonisolated enum DJSearch {
     /// A tag every track has says nothing, a rare one says a lot.
     private static func weights(_ library: [Track]) -> [String: Double] {
         var seen: [String: Int] = [:]
-        for track in library { for tag in Set(track.tags + track.genres) { seen[tag, default: 0] += 1 } }
+        for track in library { for tag in track.marks { seen[tag, default: 0] += 1 } }
         return seen.mapValues { log(Double(library.count + 1) / Double($0)) }
     }
 
@@ -173,26 +193,42 @@ nonisolated enum DJSearch {
     }
 
     /// Other tracks that sound like the ones found: the same genres and tags, near in tempo and energy.
-    static func alike(_ found: [Track], in library: [Track], limit: Int = 8) -> [Alike] {
+    /// `least` is how much must be shared, from 0 to 1.
+    static func alike(_ found: [Track], in library: [Track], limit: Int = 8, least: Double = 0.2) -> [Alike] {
         guard !found.isEmpty, found.count <= 40 else { return [] }
         let taken = Set(found.map(\.url)), rare = weights(library), size = Double(found.count)
         var share: [String: Double] = [:]
-        for track in found { for tag in Set(track.genres + track.tags) { share[tag, default: 0] += 1 / size } }
+        for track in found { for tag in track.marks { share[tag, default: 0] += 1 / size } }
+        // A word only they have connects them to nothing.
+        let others = library.filter { !taken.contains($0.url) }.reduce(into: Set<String>()) { $0.formUnion($1.marks) }
+        share = share.filter { !$0.key.hasPrefix("“") || others.contains($0.key) }
         func middle(_ values: [Int]) -> Double? { values.isEmpty ? nil : Double(values.sorted()[values.count / 2]) }
         let tempo = middle(found.compactMap(\.bpm)), energy = middle(found.compactMap(\.energy))
+        // How far apart two tracks are in what was measured, against how much the library varies in it.
+        let heard = found.map(\.sound).filter { !$0.isEmpty }, all = library.map(\.sound).filter { !$0.isEmpty }
+        let spread = (heard.first ?? []).indices.map { i -> (at: Double, by: Double) in
+            let mean = all.reduce(0) { $0 + $1[i] } / Double(all.count)
+            return (heard.reduce(0) { $0 + $1[i] } / Double(heard.count), max(0.01, (all.reduce(0) { $0 + pow($1[i] - mean, 2) } / Double(all.count)).squareRoot()))
+        }
         // What a track like the average of these would add up to.
         let whole = share.reduce(0) { $0 + $1.value * rare[$1.key, default: 0] }
         guard whole > 0 else { return [] }
         return library.compactMap { track -> (Alike, Double)? in
             guard !taken.contains(track.url) else { return nil }
-            let mine = Set(track.genres + track.tags).filter { share[$0] != nil }
+            let mine = track.marks.filter { share[$0] != nil }
             var score = mine.reduce(0) { $0 + share[$1]! * rare[$1, default: 0] } / whole
-            // Tempo and energy only order tracks that already share something.
-            guard score >= 0.2 else { return nil }
+            // Tempo, energy and what was measured only order tracks that already share something.
+            guard score > 0, score >= least else { return nil }
             if let tempo, let bpm = track.bpm { score += 0.25 * max(0, 1 - abs(Double(bpm) - tempo) / 6) }
             if let energy, let level = track.energy { score += 0.15 * max(0, 1 - abs(Double(level) - energy) / 3) }
+            if !track.sound.isEmpty, !spread.isEmpty {
+                let far = zip(track.sound, spread).reduce(0) { $0 + pow(($1.0 - $1.1.at) / $1.1.by, 2) } / Double(spread.count)
+                score += 0.3 * max(0, 1 - far.squareRoot() / 1.5)
+            }
             let shares = mine.sorted { (share[$0]! * rare[$0, default: 0], $1) > (share[$1]! * rare[$1, default: 0], $0) }
-            return (Alike(url: track.url, shares: Array(shares.prefix(3))), score)
+            // The short form says nothing new beside the long one.
+            let told = shares.filter { tag in !shares.contains { $0 != tag && core($0) == tag } }
+            return (Alike(url: track.url, shares: Array(told.prefix(3))), score)
         }
         .sorted { ($0.1, $1.0.url.path) > ($1.1, $0.0.url.path) }.prefix(limit).map(\.0)
     }

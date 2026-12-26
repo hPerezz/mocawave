@@ -57,9 +57,9 @@ nonisolated struct DJMatch: Identifiable, Equatable, Sendable {
         [place.previous.map { ($0, track) }, place.next.map { (track, $0) }].compactMap { $0 }
     }
 
-    /// A mix the DJ approved goes up the list, one they turned down goes to the end.
+    /// A mix the DJ approved goes up the list, and so does a song they connected. One they turned down goes to the end.
     private static func heard(_ track: Track, _ place: Place) -> Double {
-        sides(track, place).reduce(1) { $0 * (place.mixes[$1.0.url, $1.1.url]?.works.map { $0 ? 1.2 : 0.4 } ?? 1) }
+        sides(track, place).reduce(1) { $0 * (place.mixes[$1.0.url, $1.1.url]?.works.map { $0 ? 1.2 : 0.4 } ?? (place.mixes.linked($1.0.url, $1.1.url) ? 1.15 : 1)) }
     }
 
     let url: URL

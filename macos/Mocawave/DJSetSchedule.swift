@@ -389,6 +389,7 @@ nonisolated struct DJDropFit: Equatable, Sendable {
             let light: Light = mine.said == true ? .yes : .no
             return .init(light: light, reason: "\(light.word) · \(mine.text)")
         }
+        let rubs = rubs.filter { !$0.liked }
         guard let worst = rubs.first(where: \.hard) ?? rubs.first else { return self }
         let level: Light = worst.hard ? .no : .maybe
         guard light == .yes || light == .unknown || light == .maybe && worst.hard else { return self }
@@ -402,7 +403,9 @@ nonisolated struct DJRub: Equatable, Sendable {
     let text: String
     /// The DJ heard this mix and said whether it works.
     var said: Bool? = nil
-    var cost: Double { said.map { $0 ? -1.2 : 2 } ?? (hard ? 1 : 0.45) }
+    /// The DJ connected the two songs. It draws them closer and never lowers a light.
+    var liked = false
+    var cost: Double { liked ? -0.8 : said.map { $0 ? -1.2 : 2 } ?? (hard ? 1 : 0.45) }
 
     typealias Between = @Sendable (URL, URL) -> [DJRub]
 }

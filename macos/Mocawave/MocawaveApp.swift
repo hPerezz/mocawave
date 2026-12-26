@@ -6,6 +6,11 @@ import SwiftUI
 /// doing so also kept it from creating the first window when the app was launched by opening a file.
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
+    /// Unit tests run inside the app itself, several copies at a time. Those stay out of the Dock and show nothing.
+    nonisolated static let hosting: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["XCTestConfigurationFilePath"] != nil || environment["XCTestBundlePath"] != nil
+    }()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Our own tabs: no system window tabs ("Show Tab Bar", merge windows).
@@ -13,6 +18,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !Self.hosting else { return }
         MainActor.assumeIsolated {
             #if MOCA_LIVE_DEV
             DevPreview.start()
@@ -25,7 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return true
+        return !Self.hosting
     }
 
     /// Dock click with no window on screen: bring the window back.
@@ -76,7 +82,7 @@ struct MocawaveApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     init() {
-        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.setActivationPolicy(AppDelegate.hosting ? .prohibited : .regular)
     }
 
     var body: some Scene {

@@ -76,14 +76,29 @@ nonisolated struct DJMixOpinion: Codable, Equatable, Sendable {
     }
 }
 
+/// Two songs the DJ feels belong together, in any order. A hunch, not a judged mix: `DJMixOpinion` is for those.
+nonisolated struct DJLink: Codable, Equatable, Sendable {
+    let a: String
+    let b: String
+    var at: Date?
+}
+
 /// Every mix the DJ judged, by song, so it holds for any file of it and in any set. An ear beats a measurement.
 nonisolated struct DJMixBook: Equatable, Sendable {
     typealias Saved = [String: [String: DJMixOpinion]]
     private var said: Saved = [:]
     private var shown: [String: String] = [:]
+    /// The songs that go well with each one, the first connected first.
+    private var near: [String: [String]] = [:]
 
-    init(_ saved: Saved = [:], copies: [URL: URL] = [:]) {
+    init(_ saved: Saved = [:], links: [DJLink] = [], copies: [URL: URL] = [:]) {
         for (copy, song) in copies { shown[copy.path] = song.path }
+        for link in links {
+            let (a, b) = (shown[link.a] ?? link.a, shown[link.b] ?? link.b)
+            guard a != b, near[a]?.contains(b) != true else { continue }
+            near[a, default: []].append(b)
+            near[b, default: []].append(a)
+        }
         for (a, others) in saved {
             for (b, opinion) in others {
                 let (from, to) = (shown[a] ?? a, shown[b] ?? b)
@@ -95,6 +110,13 @@ nonisolated struct DJMixBook: Equatable, Sendable {
 
     subscript(a: URL, b: URL) -> DJMixOpinion? { said[shown[a.path] ?? a.path]?[shown[b.path] ?? b.path] }
 
+    func partners(_ url: URL) -> [String] { near[shown[url.path] ?? url.path] ?? [] }
+
+    func linked(_ a: URL, _ b: URL) -> Bool { partners(a).contains(shown[b.path] ?? b.path) }
+
+    /// Every connection once.
+    var links: [(a: String, b: String)] { near.flatMap { a, others in others.filter { a < $0 }.map { (a, $0) } }.sorted { ($0.0, $0.1) < ($1.0, $1.1) } }
+
     var all: [(from: String, to: String, opinion: DJMixOpinion)] {
         said.flatMap { a, others in others.map { (a, $0.key, $0.value) } }.sorted { ($0.from, $0.to) < ($1.from, $1.to) }
     }
@@ -104,7 +126,7 @@ nonisolated struct DJMixBook: Equatable, Sendable {
         switch self[a, b]?.works {
         case true?: return [.init(hard: false, text: String(localized: "you said this mix works"), said: true)]
         case false?: return [.init(hard: true, text: String(localized: "you said this mix does not work"), said: false)] + measured()
-        case nil: return measured()
+        case nil: return measured() + (linked(a, b) ? [.init(hard: false, text: String(localized: "you connected these two"), liked: true)] : [])
         }
     }
 }

@@ -211,6 +211,8 @@ nonisolated struct DJLiveSet: Codable, Identifiable, Equatable, Sendable {
 
 @MainActor
 final class DJLiveSetStore: ObservableObject {
+    nonisolated deinit {}
+
     enum SaveError: LocalizedError {
         case invalidDraft
 

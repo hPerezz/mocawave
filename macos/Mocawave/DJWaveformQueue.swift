@@ -5,6 +5,8 @@ import Darwin
 
 @MainActor
 final class DJWaveformQueue: ObservableObject {
+    nonisolated deinit {}
+
     @Published private(set) var results: [URL: DJWaveformBars] = [:]
 
     /// Changes with what the numbers mean. The same number names them in the cloud (api/src/cloud_bundle.py).

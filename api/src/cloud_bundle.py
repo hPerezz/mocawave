@@ -116,6 +116,11 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
     paths |= {p for f in store["DJTags"].get("folders", []) for p in f["paths"]} | set(store["DJTags"].get("copinho", {})) | set(store["DJTags"].get("opinions") or {})
     judged = store["DJTags"].get("mixes") or {}
     paths |= {p for a, others in judged.items() for p in (a, *others)}
+    linked = collections.defaultdict(list)
+    for link in store["DJTags"].get("links") or []:
+        linked[link["a"]].append(link["b"])
+        linked[link["b"]].append(link["a"])
+    paths |= set(linked)
     paths = {plain(p) for p in paths}
     here = sorted(p for p in paths if os.path.isfile(p))
     with ThreadPoolExecutor(4) as pool:
@@ -164,6 +169,9 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
         into = {to: v for p in files for b, v in (judged.get(p) or {}).items() if (to := row(b))}
         if into:
             edits = {**(edits or {}), "into": into}
+        near = sorted({to for p in files for b in linked.get(p, []) if (to := row(b)) and to != track})
+        if near:
+            edits = {**(edits or {}), "goes_with": near}
         if tags or edits or mine:
             out["track_tags"].append({"track_id": track, "suggested": tags, "edited": edits, "cues": mine})
 

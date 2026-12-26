@@ -112,6 +112,8 @@ nonisolated struct DJGroove: Codable, Equatable, Sendable {
 /// Measures grooves in the background, only when something asks to compare them, and remembers them.
 @MainActor
 final class DJGrooveQueue: ObservableObject {
+    nonisolated deinit {}
+
     @Published private(set) var results: [URL: DJGroove] = [:]
     private var known = Set<URL>()
     private var work: [(URL, Int)] = []

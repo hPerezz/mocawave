@@ -3,6 +3,8 @@ import SwiftUI
 
 /// How far each list was scrolled. The library is built anew every time the artist comes back from Analyze, so it is kept outside it.
 final class DJScrollPlaces {
+    nonisolated deinit {}
+
     fileprivate var offsets: [AnyHashable: CGFloat] = [:]
 }
 

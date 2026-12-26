@@ -32,6 +32,12 @@ import XCTest
         let star = NSPoint(x: view.frame.midX, y: view.frame.midY)
         DJPointerSpot.pointer = { window.convertPoint(toScreen: star) }
         let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        // Nobody working on this Mac should see any of it.
+        window.alphaValue = 0
+        let hider = Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in
+            MainActor.assumeIsolated { NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) }.forEach { $0.alphaValue = 0 } }
+        }
+        defer { hider.invalidate() }
         func menu() -> NSWindow? { NSApp.windows.first { $0.isVisible && !before.contains(ObjectIdentifier($0)) } }
         func pause(_ seconds: Double) async throws { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
         func press() throws {

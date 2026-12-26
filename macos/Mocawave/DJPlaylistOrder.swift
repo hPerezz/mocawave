@@ -3,6 +3,8 @@ import Foundation
 /// Persists the browser's ordering independently of the audio files.
 @MainActor
 final class DJPlaylistOrder {
+    nonisolated deinit {}
+
     private let defaults: UserDefaults
     private let folderKey = "DJPlaylistOrder.folders.v1"
     private let playlistKey = "DJPlaylistOrder.playlists.v1"

@@ -145,6 +145,9 @@ struct DJPointerSpot: NSViewRepresentable {
     /// Tests say where the pointer is.
     static var pointer: () -> NSPoint = { NSEvent.mouseLocation }
 
+    /// Where it is in its window.
+    var frame: CGRect? { place.view.flatMap { view in view.window.map { _ in view.convert(view.bounds, to: nil) } } }
+
     var holdsPointer: Bool {
         guard let view = place.view, let window = view.window, window.isVisible else { return false }
         return window.convertToScreen(view.convert(view.bounds, to: nil)).insetBy(dx: -6, dy: -6).contains(Self.pointer())

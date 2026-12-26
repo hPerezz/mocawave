@@ -127,6 +127,18 @@ final class DJSetTools {
                 if !comment.isEmpty, $0.comment?.contains(comment) != true { $0.comment = [$0.comment, comment].compactMap { $0 }.joined(separator: "\n") }
             }
             return Outcome(text: "Done.", note: String(localized: "Rated the mix \(title(a)) → \(title(b))"), icon: answer == "does_not_work" ? "hand.thumbsdown" : "hand.thumbsup")
+        case "link_tracks":
+            guard let one = try tracks([input["track"] as? String ?? ""]).first else { throw Refusal(text: "Say which track.") }
+            let others = try tracks(input["with"]).filter { $0 != one }, on = input["linked"] as? Bool ?? true
+            guard !others.isEmpty else { throw Refusal(text: "Say which other track goes well with it.") }
+            for other in others { session.signals.link(one, other, on) }
+            return Outcome(text: "Done.", note: on ? String(localized: "Connected \(title(one)) with \(names(others))") : String(localized: "Disconnected \(title(one)) from \(names(others))"), icon: "link")
+        case "find_similar":
+            guard let one = try tracks([input["track"] as? String ?? ""]).first else { throw Refusal(text: "Say which track.") }
+            let near = session.partners(one), found = session.similar(to: one, limit: min(30, max(1, number(input["limit"]) ?? 12))).filter { !near.contains($0.url) }
+            let lines = near.map { "connected by the artist | " + line($0) } + found.map { "shares \($0.shares.joined(separator: ", ")) | " + line($0.url) }
+            return Outcome(text: lines.isEmpty ? "Nothing close was found. The track may not have been listened to yet." : lines.joined(separator: "\n"),
+                           note: String(localized: "Looked for tracks like \(title(one))"), icon: "waveform")
         case "avoid_tracks":
             let urls = try tracks(input["tracks"]), on = input["avoid"] as? Bool ?? true
             session.signals.avoid(urls, on)
@@ -210,6 +222,8 @@ final class DJSetTools {
             if let comment = opinion.comment { parts.append("the artist's comment: “\(comment.replacingOccurrences(of: "\n", with: " "))”") }
         }
         if signals.avoids(url) { parts.append("the artist does not want this in sets") }
+        let near = session.partners(url)
+        if !near.isEmpty { parts.append("the artist says it goes well with " + near.map { "\(names.id(of: $0)) \(title($0))" }.joined(separator: ", ")) }
         let levels = DJSound.levels(signals.sounds[url], low: signals.loudness[url]?.low)
         if !levels.isEmpty { parts.append(levels.map { "\($0.name.lowercased()) \($0.value)/5" }.joined(separator: ", ")) }
         if let heard = signals.heard[url] { parts.append("notes: " + heard.traits.joined(separator: ", ") + ". " + heard.about) }
@@ -224,7 +238,7 @@ final class DJSetTools {
         let rough = zip(schedule.slots, schedule.slots.dropFirst()).compactMap { a, b -> String? in
             let mix = DJSetTransition(session.queue.results[a.url], session.queue.results[b.url])
             let results = session.queue.results, signals = session.signals
-            let rubs = signals.rubs(a.url, b.url, results, mix: b.mix)
+            let rubs = signals.rubs(a.url, b.url, results, mix: b.mix).filter { !$0.liked }
             // Heard and approved: numbers have nothing to add.
             if signals.mixes[a.url, b.url]?.works == true { return nil }
             let steep = mix.fit == .jump || mix.keySteps.map { $0 > 2 } == true || mix.fit == .stretch

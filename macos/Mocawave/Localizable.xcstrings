@@ -6018,6 +6018,372 @@
           }
         }
       }
+    },
+    "Goes Well With": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combina com"
+          }
+        }
+      }
+    },
+    "Connect with “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar com “%@”"
+          }
+        }
+      }
+    },
+    "Find a Track…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurar uma faixa…"
+          }
+        }
+      }
+    },
+    "Goes well with %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combina com %@"
+          }
+        }
+      }
+    },
+    "In the player": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No player"
+          }
+        }
+      }
+    },
+    "Suggested by how they sound": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sugeridas pelo som"
+          }
+        }
+      }
+    },
+    "Search for the track that goes well with this one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procure a faixa que combina com esta."
+          }
+        }
+      }
+    },
+    "Connected tracks come first in searches and suggestions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As conectadas vêm primeiro nas buscas e sugestões"
+          }
+        }
+      }
+    },
+    "Click to disconnect": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para desconectar"
+          }
+        }
+      }
+    },
+    "These two go well together": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas duas combinam"
+          }
+        }
+      }
+    },
+    "New Set…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo set…"
+          }
+        }
+      }
+    },
+    "Playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlists"
+          }
+        }
+      }
+    },
+    "New Playlist…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova playlist…"
+          }
+        }
+      }
+    },
+    "Also Add to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir também em"
+          }
+        }
+      }
+    },
+    "On the bench of “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No banco de “%@”"
+          }
+        }
+      }
+    },
+    "Added to “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluída em “%@”"
+          }
+        }
+      }
+    },
+    "Give it a name.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê um nome."
+          }
+        }
+      }
+    },
+    "New playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova playlist"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "Create": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar"
+          }
+        }
+      }
+    },
+    "Give the playlist a name.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê um nome à playlist."
+          }
+        }
+      }
+    },
+    "There is already a playlist called “%@”.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe uma playlist chamada “%@”."
+          }
+        }
+      }
+    },
+    "Move Playlist to Trash": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover playlist para o Lixo"
+          }
+        }
+      }
+    },
+    "Remove from Playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar da playlist"
+          }
+        }
+      }
+    },
+    "Track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixa"
+          }
+        }
+      }
+    },
+    "Goes well with what you found": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combina com o que você achou"
+          }
+        }
+      }
+    },
+    "you connected these two": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "você conectou estas duas"
+          }
+        }
+      }
+    },
+    "Connected %@ with %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectei %1$@ com %2$@"
+          }
+        }
+      }
+    },
+    "Disconnected %@ from %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectei %1$@ de %2$@"
+          }
+        }
+      }
+    },
+    "Looked for tracks like %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurei faixas parecidas com %@"
+          }
+        }
+      }
+    },
+    "Label": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selo"
+          }
+        }
+      }
+    },
+    "Release": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lançamento"
+          }
+        }
+      }
+    },
+    "Goes with": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Combina com"
+          }
+        }
+      }
+    },
+    "In sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nos sets"
+          }
+        }
+      }
+    },
+    "Connected tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas conectadas"
+          }
+        }
+      }
+    },
+    "link.connected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectada"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

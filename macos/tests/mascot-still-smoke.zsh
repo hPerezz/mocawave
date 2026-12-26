@@ -33,17 +33,18 @@ struct Stage: View {
             Spacer(minLength: 0)
         }
         .background(Color.black)
-        .onChange(of: model.working) { _ in window.setFrame(NSRect(x: 60, y: 100, width: 900, height: 420), display: true) }
+        .onChange(of: model.working) { _ in window.setFrame(NSRect(x: -9000, y: 100, width: 900, height: 420), display: true) }
     }
 }
 NSApplication.shared.setActivationPolicy(.accessory)
 let model = Model()
-let window = NSWindow(contentRect: NSRect(x: 60, y: 200, width: 600, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+// Outside every screen: nobody working on this Mac should see it.
+let window = NSWindow(contentRect: NSRect(x: -9000, y: 200, width: 600, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
 window.contentView = NSHostingView(rootView: Stage(model: model)); window.orderFrontRegardless()
 func place() -> String? {
     guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .nominalResolution]) else { return nil }
     let map = NSBitmapImageRep(cgImage: image); var top = Int.max, left = Int.max
-    for y in stride(from: 34, to: map.pixelsHigh, by: 2) { for x in stride(from: map.pixelsWide / 2, to: map.pixelsWide - 2, by: 2) {
+    for y in stride(from: 0, to: map.pixelsHigh, by: 2) { for x in stride(from: map.pixelsWide / 2, to: map.pixelsWide - 2, by: 2) {
         if let c = map.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.redComponent > 0.55, c.greenComponent > 0.55 { top = min(top, y); left = min(left, x) } } }
     return top == .max ? nil : "\(left),\(top)"
 }

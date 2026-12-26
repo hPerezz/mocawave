@@ -57,6 +57,8 @@ nonisolated struct DJTrackMetadata: Codable, Equatable, Sendable {
 
 @MainActor
 final class DJAnalysisQueue: ObservableObject {
+    nonisolated deinit {}
+
     @Published private(set) var pending: [URL] = []
     @Published private(set) var results: [URL: DJTrackMetadata] = [:]
     @Published private(set) var failed: Set<URL> = []

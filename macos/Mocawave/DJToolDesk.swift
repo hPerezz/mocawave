@@ -66,6 +66,7 @@ final class DJToolDesk {
         case "export_set": return try await export(set(input))
         case "list_playlists": return playlists
         case "get_playlist": return try playlist(input)
+        case "add_to_playlist": return try addToPlaylist(input)
         case "track_details": return try await details(track(input))
         case "analyze_tracks": return try await analyze(input)
         case "split_stems": return try await split(track(input))
@@ -75,7 +76,7 @@ final class DJToolDesk {
         case "offer_choices": throw Refusal(text: "Ask the person in your own chat.")
         default:
             // Tools about the library work without a set.
-            let free = ["search_tracks", "tag_tracks", "rate_tracks", "rate_mix", "avoid_tracks", "play"].contains(name)
+            let free = ["search_tracks", "tag_tracks", "rate_tracks", "rate_mix", "avoid_tracks", "link_tracks", "find_similar", "play"].contains(name)
             if input["not_in_set"] as? Bool == true, input["set"] == nil { throw Refusal(text: "Say which set.") }
             let id = free && input["set"] == nil ? UUID() : try set(input).id
             return try await tools(id).run(name, input.filter { $0.key != "set" }).text
@@ -134,7 +135,7 @@ final class DJToolDesk {
     // MARK: Playlists
 
     private var playlists: String {
-        var lines = session.folders.keys.sorted { $0.path < $1.path }.map { "\(Self.id(folder: $0)) | Mocawave | \($0.lastPathComponent) | \(session.folders[$0]?.count ?? 0) tracks" }
+        var lines = session.folders.keys.sorted { $0.path < $1.path }.map { "\(Self.id(folder: $0)) | Mocawave \(session.playlistURLs.contains($0) ? "playlist" : "folder") | \($0.lastPathComponent) | \(session.folders[$0]?.count ?? 0) tracks" }
         if let book = session.rekordbox.book {
             let names = Dictionary(book.playlists.map { ($0.id, $0.name) }) { first, _ in first }
             lines += book.rows(open: Set(book.playlists.map(\.id))).map(\.playlist).filter { !$0.folder }.map { item in
@@ -144,6 +145,21 @@ final class DJToolDesk {
             lines.append("rekordbox was not read yet. The person does it once, in the sidebar of Mocawave.")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private func addToPlaylist(_ input: [String: Any]) throws -> String {
+        guard let ids = input["tracks"] as? [Any], !ids.isEmpty else { throw Refusal(text: "Give at least one track id.") }
+        let tracks = try ids.map { try track(["track": $0]) }
+        if input["playlist"] == nil {
+            let list = try session.makePlaylist(word(input, "new_name"), tracks)
+            return "Made \(Self.id(folder: list)), called \(list.deletingPathExtension().lastPathComponent), with \(tracks.count) tracks."
+        }
+        let id = input["playlist"] as? String ?? ""
+        guard let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else {
+            throw Refusal(text: "Only playlists of Mocawave take tracks, not folders and not rekordbox. See list_playlists, or give new_name to make one.")
+        }
+        try session.addToPlaylist(tracks, list)
+        return "Done. \(list.deletingPathExtension().lastPathComponent) has \(session.folders[list]?.count ?? 0) tracks."
     }
 
     static func id(folder: URL) -> String { "f" + DJTrackNames.short(folder) }

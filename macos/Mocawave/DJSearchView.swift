@@ -13,6 +13,8 @@ struct DJSearchFound: Equatable {
     let hits: [DJSearch.Hit]
     let summary: DJSearch.Summary
     let alike: [DJSearch.Alike]
+    /// Connected by the artist to a track found, and to which one.
+    var linked: [DJSearch.Alike] = []
     let places: [Place]
     /// What was heard in the only track found.
     var about: String?
@@ -24,6 +26,7 @@ struct DJSearchInput: Equatable {
     let tracks, read, heard, labels: Int
     let opinions: [String: DJOpinion]
     let sets: [DJLiveSet]
+    var links: [DJLink] = []
 }
 
 extension DJBrowserSession {
@@ -34,10 +37,11 @@ extension DJBrowserSession {
         return urls.map { url in
             let info = queue.results[url], opinion = signals.opinion(url), tags = signals.tags(url, info), heard = signals.heard[url]
             let name = DJTrackName(url, title: info?.title, artist: info?.artist)
-            return .init(url: url, title: name.title, artist: name.artist, genres: tags.genres,
-                         tags: (heard?.traits ?? []) + tags.moods + tags.sounds + tags.moments, bpm: info?.bpm, key: info?.key,
+            let told: [String] = (heard?.traits ?? []) + tags.moods + tags.sounds + tags.moments
+            let comments: [String] = [opinion?.comment].compactMap { $0 } + (notes[url.path] ?? [])
+            return .init(url: url, title: name.title, artist: name.artist, genres: tags.genres, tags: told, bpm: info?.bpm, key: info?.key,
                          energy: signals.energy(url, info)?.tenths, seconds: info?.duration, stars: opinion?.stars,
-                         comments: [opinion?.comment].compactMap { $0 } + (notes[url.path] ?? []), about: heard?.about)
+                         comments: comments, about: heard?.about, sound: signals.sounds[url]?.measures ?? [])
         }
     }
 
@@ -46,8 +50,15 @@ extension DJBrowserSession {
         var seen = Set<URL>()
         let library = searchable((allTracks + extra.map(shown)).filter { seen.insert($0).inserted })
         let hits = DJSearch.find(query, in: library), urls = Set(hits.map(\.url)), found = library.filter { urls.contains($0.url) }
-        return DJSearchFound(query: query, hits: hits, summary: DJSearch.summary(found, library: library), alike: DJSearch.alike(found, in: library),
-                             places: places(query, holding: urls), about: found.count == 1 ? found[0].about : nil)
+        var near: [URL: [String]] = [:], order: [URL] = []
+        for hit in hits.prefix(40) {
+            for other in partners(hit.url).map(shown) where !urls.contains(other) {
+                if near[other] == nil { order.append(other) }
+                near[other, default: []].append(title(hit.url))
+            }
+        }
+        return DJSearchFound(query: query, hits: hits, summary: DJSearch.summary(found, library: library), alike: DJSearch.alike(found, in: library).filter { near[$0.url] == nil },
+                             linked: order.map { .init(url: $0, shares: near[$0]!) }, places: places(query, holding: urls), about: found.count == 1 ? found[0].about : nil)
     }
 
     private func places(_ query: String, holding urls: Set<URL>) -> [DJSearchFound.Place] {

@@ -75,6 +75,8 @@ nonisolated enum DJRekordboxReach: Equatable, Sendable {
 
 @MainActor
 final class DJRekordboxLibrary: ObservableObject {
+    nonisolated deinit {}
+
     @Published private(set) var book: DJRekordboxBook?
     @Published private(set) var reach: [String: DJRekordboxReach] = [:]
     @Published private(set) var reading = false

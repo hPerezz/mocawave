@@ -211,6 +211,7 @@ struct DJReplaceView: View {
                 HStack(spacing: 5) {
                     Text(name.title).fontWeight(match == nil ? .semibold : .regular).lineLimit(1)
                     DJOpinionMark(url: url)
+                    DJLinkMark(names: match == nil ? [] : [neighbours.previous, neighbours.next].compactMap { $0 }.filter { signals.mixes.linked($0, url) }.map(session.title))
                     DJQualityMark(url: url)
                 }
                 HStack(spacing: 4) {
@@ -286,7 +287,7 @@ struct DJReplaceView: View {
 }
 
 /// Play or pause for one row. On its own, so playback redraws only this.
-private struct DJReplacePlay: View {
+struct DJReplacePlay: View {
     @ObservedObject var player: AudioPlayerViewModel
     let url: URL
     let title: String

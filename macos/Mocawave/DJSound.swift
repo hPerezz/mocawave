@@ -8,6 +8,8 @@ nonisolated struct DJSound: Codable, Equatable, Sendable {
     var recipe: String? = nil
     var at: String? = nil
 
+    var measures: [Double] { [voice, drums, bass, percussion, aggressive, dark] }
+
     /// 1 to 5. The steps split 126 dance tracks into fairly even groups, except vocals, where 1 is a track with next to none.
     /// `low` is measured in the file itself (`DJLoudness.low`), so bass shows even without the listening models.
     static func levels(_ sound: DJSound?, low: Double?) -> [DJLevel] {

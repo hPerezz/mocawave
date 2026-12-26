@@ -43,6 +43,11 @@ Aceita MP3, WAV, AAC, M4A, FLAC e AIFF. A análise começa sozinha e aparece em 
 
 Os seus arquivos não são alterados. Notas e sets ficam no app.
 
+### Incluir em um set ou playlist
+Clique com o botão direito numa faixa e escolha **Incluir em**. Dá para usar um set, uma playlist, ou criar na hora em **Novo set…**
+e **Nova playlist…**. No set, a faixa vai para o banco. As playlists criadas aqui ficam em `Música/Mocawave/Playlists`. Numa playlist
+que veio de fora, a faixa aparece só no Mocawave: o arquivo dela não muda. As do rekordbox não recebem faixas.
+
 ### Playlists do rekordbox
 
 Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para o rekordbox 6 e 7, que pode ficar aberto.
@@ -107,6 +112,10 @@ funcionar; o resto do app continua.
   funciona** e escrever por quê. **Ouvir** toca a partir de um pouco antes da passagem, com o Auto Mix ligado. Tocando com
   Auto Mix, a pergunta aparece sozinha embaixo do set assim que a passagem começa. Depois do voto, escreva o motivo na mesma linha. A resposta vale só naquela ordem (A para B),
   em qualquer set, e passa por cima dos números: aprovada fica verde e ganha preferência, reprovada fica vermelha e é evitada.
+- **Combina com:** no botão direito, conecte faixas que caem bem juntas, em qualquer ordem. **Procurar uma faixa…** mostra as
+  conectadas, a que está no player e sugestões pelo gênero, som, tempo, energia e comentários. As conectadas têm um elo na lista,
+  vêm primeiro na busca e sobem em **Trocar**. Quando o set é montado, tendem a ficar perto. Um voto na passagem vale mais que o elo.
+- **Detalhes da faixa:** pare o mouse numa linha da lista. Abre um cartão com selo, ano, gênero, som, comentário, sets e níveis.
 - **Gênero:** a lista tem uma coluna **Gênero** quando a janela tem espaço. No player, clique no gênero ao lado do artista para
   ver a visão geral da faixa: o que se ouve nela, os níveis e as tags.
 - **Ondas das listas:** com a cópia na nuvem ligada, o app busca primeiro as ondas que alguém já leu da mesma gravação e só
