@@ -188,6 +188,15 @@ def plain(text):
     return " ".join(re.sub(r"[^\w]+|_", " ", re.sub(r"['’`´]", "", text)).split())
 
 
+OTHER_CUT = r"dub|dubstrumental|instrumental|acapella|acappella|capella|beats|reprise|bonus|tool"   # the same people, and still not the version asked for
+
+
+def signed(artist):
+    """The artists of a shop's credit, one by one: JUNO is JUNO (DE), and not Juno Mars."""
+    names = people(re.sub(r"\s*\([A-Za-z]{2,3}\)", "", artist or ""))
+    return names | {re.sub(r"^(the|dj) ", "", n) for n in names}
+
+
 def within(part, whole):
     return f" {part} " in f" {whole} "
 
@@ -196,15 +205,16 @@ def best(row, results):
     """The one of Apple's answers that is this song, and whether it is this version."""
     fits = []
     for r in results:
-        artist = plain(r.get("artistName"))
+        artist = signed(r.get("artistName"))
         name = re.sub(r"\s*[(\[](feat|ft|featuring|with)\b[^)\]]*[)\]]|\s(feat|ft|featuring)\b[^()\[\]]*(?=[(\[]|$)", " ", r.get("trackName") or "", flags=re.I)
         title, head = plain(name), plain(re.split(r"\s*[(\[]|\s[-–—]\s", name.strip())[0])
-        there = [n for n in row["names"] if within(n, artist)]
+        there = [n for n in row["names"] if n in artist or re.sub(r"^(the|dj) ", "", n) in artist]
         if r.get("kind") != "song" or row["base"] not in (title, head) or not there:
             continue
         rest = title[len(row["base"]):]
         extra = [w for w in rest.split() if not re.fullmatch(NOISE, w)]
-        same = all(within(w, rest) for w in row["version"].split()) if row["version"] else not extra
+        cut = set(re.findall(rf"\b(?:{OTHER_CUT})\b", rest)) - set(plain(row["version"] + " " + (row.get("title_shown") or "")).split())
+        same = all(within(w, rest) for w in row["version"].split()) and not cut if row["version"] else not extra
         if re.search(OTHERS, rest + " " + plain(r.get("collectionName"))) and not re.search(OTHERS, row["version"]) or " vs" in row["names_shown"].lower() and len(there) < len(row["names"]):
             same = False
         fits.append((not same, r.get("releaseDate") or "9999", len(title), r))
@@ -260,13 +270,21 @@ def remember(found, cloud):
             write(file, {**now, **{k: {"at": time.time(), "is": v} for k, v in found.items()}})
 
 
+def holds(row, there):
+    """Whether an answer kept from before is still the answer: what counts as the same version gets stricter."""
+    if not there:
+        return True
+    now = best(row, [{"kind": "song", "artistName": there.get("artist"), "trackName": there.get("title"), "collectionName": there.get("album")}])
+    return bool(now) and now["same"] == there.get("same")
+
+
 def shop(rows, cloud):
     """One answer for each row, from what was asked before when it is recent."""
     file = cloud.folder / "apple.json"
     kept, until = read(file, {}), time.monotonic() + PATIENCE
     keys = [key(r) for r in rows]
     # Answers from before the genre was kept are asked again, and serve until the new one comes.
-    new = {k: r for k, r in zip(keys, rows) if not (k in kept and time.time() - kept[k]["at"] < FRESH and "genre" in (kept[k]["is"] or {"genre": ""}))}
+    new = {k: r for k, r in zip(keys, rows) if not (k in kept and time.time() - kept[k]["at"] < FRESH and "genre" in (kept[k]["is"] or {"genre": ""}) and holds(r, kept[k]["is"]))}
     with ThreadPoolExecutor(4) as several:
         found = dict(zip(new, several.map(lambda r: apple(r, until), new.values())))
     remember({k: v for k, v in found.items() if v != "later"}, cloud)
@@ -287,6 +305,8 @@ def checked(sent, cloud):
         r["names_shown"], r["title_shown"] = artist, re.sub(r"\s*[\[(](?:original|extended)(?: mix| version)?[\])]", "", r.get("title") or "", flags=re.I)
         if not r["version"] and re.search(REMIX, plain(r.get("title"))):
             r["version"] = "remix"      # a remix with no name of who made it. The original is not it
+            if r.get("have") and not re.search(REMIX, plain(r["have"])):
+                r["have_version"] = r.pop("have")
         if r.get("base") and r.get("names") and not r.get("have") and r.get("answer") != "pass":
             look.append(r)
     for r, there in zip(look, shop(look, cloud)):

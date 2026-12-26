@@ -113,6 +113,19 @@ CHECK["Cover (Remix)"] = row("New", "Cover (Remix)", "cover"); text = use("propo
 assert "ONLY ANOTHER VERSION FOUND, the one you named is not confirmed" in text and " | EXISTS" not in text, text
 del shop[-2:]
 assert "ONLY ANOTHER VERSION" in use("propose_tracks", tracks=[{"artist": "One vs Two", "title": "Clash"}])[0]   # a mashup is not one of its songs
+# Who has the original does not have a remix of it.
+CHECK["Mine (Remix)"] = row("Band", "Mine (Remix)", "mine", have="Band - Mine"); text = use("propose_tracks", tracks=[{"artist": "Band", "title": "Mine (Remix)"}])[0]
+assert "ALREADY THEIRS" not in text and "they have another version: Band - Mine" in text, text
+shop.pop()
+# An artist is a whole name of the credit, and a dub is not the remix.
+def found(names, base, version, artist, title, shown=""):
+    got = discover.best({"names": names, "base": base, "version": version, "names_shown": names[0], "title_shown": shown}, [{"kind": "song", "artistName": artist, "trackName": title}])
+    return got and got["same"]
+assert found(["juno"], "heat", "", "King Casitone, Donkey Korg & Juno Mars", "Heat") is None and found(["juno"], "heat", "", "JUNO (DE) & Someone", "Heat")
+assert found(["rapture"], "gone", "", "The Rapture", "Gone") and found(["kerri chandler"], "rain", "", "Frankie Feliciano & Kerri Chandler Presents The Mood EP", "Rain")
+assert found(["ame"], "blind", "frankie knuckles", "Âme", "Blind (Frankie Knuckles Dub)", "Blind (Frankie Knuckles Remix)") is False
+assert found(["ame"], "blind", "frankie knuckles", "Âme", "Blind (Frankie Knuckles Extended Remix)") and found(["ame"], "blind", "frankie knuckles dub", "Âme", "Blind (Frankie Knuckles Dub)")
+assert not discover.holds({"names": ["juno"], "base": "heat", "version": "", "names_shown": "JUNO"}, {"artist": "Juno Mars", "title": "Heat", "same": True}), "a wrong answer kept from before is asked again"
 shop.pop()
 
 # Only what the person said is kept. The link comes from the shop, and never one that is not https.
