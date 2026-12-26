@@ -76,6 +76,7 @@ final class DJToolDesk {
         case "get_playlist": return try playlist(input)
         case "add_to_playlist": return try addToPlaylist(input)
         case "remove_from_playlist": return try removeFromPlaylist(input)
+        case "delete_playlist": return try deletePlaylist(input)
         case "organize_playlists": return try organize(input)
         case "edit_playlist_folder": return try editFolder(input)
         case "rename_playlist":
@@ -305,6 +306,17 @@ final class DJToolDesk {
         guard tracks.allSatisfy(inside.contains) else { throw Refusal(text: "Not every one of these tracks is in \(session.listName(list)). Nothing changed. See get_playlist.") }
         session.removeFromPlaylist(tracks, list)
         return "Done. \(session.listName(list)) has \(session.folders[list]?.count ?? 0) tracks. The songs stay in the library."
+    }
+
+    private func deletePlaylist(_ input: [String: Any]) throws -> String {
+        let id = input["playlist"] as? String ?? ""
+        guard let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }), session.shelf.owns(list) else {
+            throw Refusal(text: "Only a playlist made in Mocawave can go, not a folder, a file of the person's or rekordbox. See list_playlists.")
+        }
+        let name = session.listName(list), songs = session.folders[list] ?? []
+        session.discardPlaylist(list)
+        let library = Set(session.allTracks), kept = songs.filter { library.contains(session.shown($0)) }.count
+        return "Done. The playlist \(name) is gone. \(kept) of its \(songs.count) tracks are in the library, and no file was deleted."
     }
 
     /// A folder of playlists, by its id or its name.

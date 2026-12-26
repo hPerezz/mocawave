@@ -185,6 +185,20 @@ final class DJSetFromListsTests: XCTestCase {
         XCTAssertEqual(session.folders[b], before)
     }
 
+    func testAChatTakesAWholePlaylistAwayAndNoOther() async throws {
+        let desk = DJToolDesk(session: session, store: TabStore()), lists = try sources()
+        guard case .folder(let a) = lists[0].id, case .folder(let b) = lists[1].id else { return XCTFail("not playlists") }
+        let gone = await desk.answer("delete_playlist", ["playlist": DJToolDesk.id(folder: a)])
+        XCTAssertFalse(gone.failed, gone.text)
+        XCTAssertFalse(session.playlistURLs.contains(a))
+        XCTAssertEqual(session.folders[b], [songs[0], songs[1], songs[3]])
+        XCTAssertTrue(songs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        for wrong in [DJToolDesk.id(folder: a), DJToolDesk.id(folder: root), ""] {
+            let answer = await desk.answer("delete_playlist", ["playlist": wrong])
+            XCTAssertTrue(answer.failed, wrong)
+        }
+    }
+
     func testAChatGathersAndThenMakesTheSet() async throws {
         let desk = DJToolDesk(session: session, store: TabStore()), ids = try sources().compactMap { source -> String? in
             if case .folder(let list) = source.id { return DJToolDesk.id(folder: list) } else { return nil }

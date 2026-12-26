@@ -63,25 +63,30 @@ struct DJListening: View {
 /// How many tracks are still to be heard, in the space the last line of the menu leaves. The words are in the tooltip.
 struct DJListeningMark: View {
     @ObservedObject var signals: DJSignalQueue
+    /// Files whose key and tempo are still being read.
+    let reading: Int
+    let show: () -> Void
+
+    private var left: Int { max(signals.waiting, reading) }
 
     private var words: Text {
         switch signals.rest.reason {
-        case .paused: return Text("Paused · \(signals.waiting) left")
-        case .battery: return Text("On battery · \(signals.waiting) left")
-        case nil: return Text("Listening to \(signals.waiting) more…")
+        case .paused: return Text("Paused · \(left) left")
+        case .battery: return Text("On battery · \(left) left")
+        case nil: return Text("Listening to \(left) more…")
         }
     }
 
     var body: some View {
-        if signals.waiting > 0, signals.hearProblem == nil {
+        if left > 0, signals.hearProblem == nil {
             let rests = signals.rest.reason != nil, label: LocalizedStringKey = rests ? "Go on listening" : "Pause listening"
             HStack(spacing: 0) {
-                HStack(spacing: 4) {
+                Button(action: show) { HStack(spacing: 4) {
                     Image(systemName: "ear")
-                    Text(verbatim: "\(signals.waiting)").monospacedDigit()
+                    Text(verbatim: "\(left)").monospacedDigit()
                 }
-                .font(.system(size: 11)).opacity(rests ? 0.6 : 1).frame(height: DJSidebarRow.height).contentShape(Rectangle())
-                .help(words).accessibilityElement(children: .ignore).accessibilityLabel(words)
+                .font(.system(size: 11)).opacity(rests ? 0.6 : 1).frame(height: DJSidebarRow.height).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help(words).accessibilityLabel(words)
                 Button { rests ? signals.rest.goOn() : signals.rest.pause() } label: {
                     Image(systemName: rests ? "play.fill" : "pause.fill").font(.system(size: 9)).frame(width: 26, height: DJSidebarRow.height).contentShape(Rectangle())
                 }

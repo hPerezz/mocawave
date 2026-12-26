@@ -562,16 +562,6 @@
         }
       }
     },
-    "Analysis queue": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fila de análise"
-          }
-        }
-      }
-    },
     "Analyze": {
       "localizations": {
         "pt-BR": {
@@ -2374,16 +2364,6 @@
         }
       }
     },
-    "Metadata queue": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fila de análise"
-          }
-        }
-      }
-    },
     "Mix and sections": {
       "localizations": {
         "pt-BR": {
@@ -2780,16 +2760,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nenhuma faixa"
-          }
-        }
-      }
-    },
-    "No tracks waiting for metadata.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma faixa na fila."
           }
         }
       }
@@ -6255,36 +6225,6 @@
         }
       }
     },
-    "Show all tracks": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar todas as faixas"
-          }
-        }
-      }
-    },
-    "Show only tracks with 4 and 5 stars": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar só as faixas com 4 e 5 estrelas"
-          }
-        }
-      }
-    },
-    "Tracks with 4 and 5 stars show up here.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As faixas com 4 e 5 estrelas aparecem aqui."
-          }
-        }
-      }
-    },
     "Already have it": {
       "localizations": {
         "pt-BR": {
@@ -8665,16 +8605,6 @@
         }
       }
     },
-    "All Genres": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Todos os gêneros"
-          }
-        }
-      }
-    },
     "On": {
       "localizations": {
         "pt-BR": {
@@ -8981,6 +8911,96 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pausar a escuta"
+          }
+        }
+      }
+    },
+    "Filter": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar"
+          }
+        }
+      }
+    },
+    "Analysis": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Análise"
+          }
+        }
+      }
+    },
+    "Analyzed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisadas"
+          }
+        }
+      }
+    },
+    "Not analyzed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não analisadas"
+          }
+        }
+      }
+    },
+    "%lld genres": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld gêneros"
+          }
+        }
+      }
+    },
+    "Take this filter off": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar este filtro"
+          }
+        }
+      }
+    },
+    "None of your tracks fit this filter.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma faixa sua combina com este filtro."
+          }
+        }
+      }
+    },
+    "Clear": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar"
+          }
+        }
+      }
+    },
+    "Tracks with 4 and 5 stars": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas com 4 e 5 estrelas"
           }
         }
       }

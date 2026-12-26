@@ -9,9 +9,7 @@ final class DJBrowserSession: ObservableObject {
 
     enum Source: Hashable {
         case all
-        case favorites
         case opened
-        case pending
         case folder(URL)
         /// A folder of playlists, by name.
         case group(String)
@@ -245,9 +243,7 @@ final class DJBrowserSession: ObservableObject {
                 if !(folders[selected] ?? []).contains(selection) { self.selection = nil }
             case .all:
                 if !allTracks.contains(selection) { self.selection = nil }
-            case .favorites:
-                if !favorites.contains(selection) { self.selection = nil }
-            case .opened, .pending, .liveSet, .group, .smart, .tag, .rekordbox, .discover, .disk, .organize, .insight: break
+            case .opened, .liveSet, .group, .smart, .tag, .rekordbox, .discover, .disk, .organize, .insight: break
             }
         }
     }
@@ -474,8 +470,16 @@ final class DJBrowserSession: ObservableObject {
     }
     @Published var scanning: Set<URL> = []
     @Published private(set) var scanFailures: Set<URL> = []
-    @Published var source: Source = .all { didSet { if source != oldValue { hushSuggestions(); leave(Page(source: oldValue, query: query, selection: selection)) } } }
-    @Published var query = "" { didSet { if query.isEmpty, !oldValue.isEmpty { leave(Page(source: source, query: oldValue, selection: selection)) } } }
+    @Published var source: Source = .all { didSet { if source != oldValue { hushSuggestions(); leave(Page(source: oldValue, query: query, selection: selection, filter: filter)) }; filter = .init() } }
+    /// What the library shows of itself. Going anywhere leaves it.
+    @Published var filter = Filter()
+    struct Filter: Hashable {
+        var analyzed: Bool?
+        var favorites = false
+        /// Any of them.
+        var genres = Set<String>()
+    }
+    @Published var query = "" { didSet { if query.isEmpty, !oldValue.isEmpty { leave(Page(source: source, query: oldValue, selection: selection, filter: filter)) } } }
     @Published var selection: URL?
     /// The order picked in each list, while the app is open.
     @Published var sorts: [Source: DJTrackSort] = [:]
@@ -486,6 +490,7 @@ final class DJBrowserSession: ObservableObject {
         var source: Source
         var query = ""
         var selection: URL?
+        var filter = Filter()
     }
     @Published private var behind: [Page] = []
     @Published private var ahead: [Page] = []
@@ -522,11 +527,12 @@ final class DJBrowserSession: ObservableObject {
 
     private func travel(from: ReferenceWritableKeyPath<DJBrowserSession, [Page]>, to: ReferenceWritableKeyPath<DJBrowserSession, [Page]>) {
         guard let index = self[keyPath: from].lastIndex(where: exists) else { return }
-        let page = self[keyPath: from][index], here = Page(source: source, query: query, selection: selection)
+        let page = self[keyPath: from][index], here = Page(source: source, query: query, selection: selection, filter: filter)
         self[keyPath: from].removeSubrange(index...)
         self[keyPath: to].append(here)
         leaving = here          // the changes below are the journey itself, not a new step
         (source, query, selection) = (page.source, page.query, page.selection)
+        filter = page.filter
         leaving = nil
         if case .rekordbox(let id) = source { readRekordbox(id) }
     }
@@ -647,20 +653,11 @@ struct DJBrowserView: View {
 
     private var libraryTitle: String { title(session.source) }
 
-    private var genreShown: String? { if case .tag(let tag) = session.source, DJTag.genres.contains(tag) { return tag } else { return nil } }
+    private var filtered: Bool { session.source == .all && session.filter.isOn }
 
-    /// Favorites, the tracks with four and five stars, is a filter of the library.
     @ViewBuilder private var tableFilters: some View {
-        let on = session.source == .favorites, count = session.favorites.count
-        if session.query.isEmpty, on || genreShown != nil || session.source == .all && !session.allTracks.isEmpty {
-            DJTableFilters {
-                DJGenreFilter(session: session, shown: genreShown)
-                DJFilterChip(title: "Favorites", icon: "star", count: count, on: on) {
-                    searchFocused = false
-                    session.source = on ? .all : .favorites
-                }
-                .help(on ? "Show all tracks" : "Show only tracks with 4 and 5 stars")
-            }
+        if session.query.isEmpty, session.source == .all, !session.allTracks.isEmpty {
+            DJLibraryFilterBar(session: session, signals: session.signals)
             Divider()
         }
     }
@@ -675,7 +672,7 @@ struct DJBrowserView: View {
                     DJExportButton(session: session, store: store, item: .group(group)).id(group)
                 }
                 if let start = setStart {
-                    DJMakeSetButton(session: session, start: start) { set, left in open(set: set, left: left) }.id(session.source)
+                    DJMakeSetButton(session: session, start: start) { set, left in open(set: set, left: left) }.id([AnyHashable(session.source), AnyHashable(session.filter)])
                 }
             }
         }
@@ -683,7 +680,7 @@ struct DJBrowserView: View {
 
     /// How much music the page holds, under its table.
     private var summary: String? {
-        guard liveSetID == nil, session.query.isEmpty, session.source != .pending else { return nil }
+        guard liveSetID == nil, session.query.isEmpty else { return nil }
         let tracks = plainTracks, known = session.queue.results, lengths = tracks.compactMap { known[$0]?.duration }.filter { $0.isFinite && $0 > 0 }
         guard !tracks.isEmpty else { return nil }
         return String(localized: "\(tracks.count) tracks") + (lengths.count == tracks.count ? " · " + DJSetClock.length(lengths.reduce(0, +)) : "")
@@ -692,10 +689,10 @@ struct DJBrowserView: View {
     /// The page as the start of a set, when it is a list somebody chose.
     private var setStart: DJSetSource? {
         switch session.source {
-        case .all, .folder, .group, .rekordbox, .smart, .favorites, .tag, .insight:
+        case .all, .folder, .group, .rekordbox, .smart, .tag, .insight:
             let tracks = plainTracks
-            return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
-        case .opened, .pending, .liveSet, .discover, .disk, .organize: return nil
+            return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: session.filter.isOn ? session.filter.name : libraryTitle, tracks: tracks)
+        case .opened, .liveSet, .discover, .disk, .organize: return nil
         }
     }
 
@@ -711,13 +708,11 @@ struct DJBrowserView: View {
         switch source {
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.name ?? "Set"
         case .all: return String(localized: "Library")
-        case .favorites: return String(localized: "Favorites")
         case .discover: return "Discover"
         case .organize: return String(localized: "Organize")
         case .insight(let id): return session.organizer.insights.first { $0.id == id }?.title ?? String(localized: "Organize")
         case .disk(let path): return session.disks.disks.first { $0.root == path }?.name ?? (path as NSString).lastPathComponent
         case .opened: return String(localized: "Open tracks")
-        case .pending: return String(localized: "Metadata queue")
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): return tag
         case .group(let name): return name
@@ -732,9 +727,7 @@ struct DJBrowserView: View {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
     }
 
-    /// Favorites is a filter of the library, so it keeps the library's order.
-    private var sortKey: DJBrowserSession.Source { session.source == .favorites ? .all : session.source }
-    private var sort: DJTrackSort { session.sorts[sortKey] ?? DJTrackSort() }
+    private var sort: DJTrackSort { session.sorts[session.source] ?? DJTrackSort() }
 
     /// In the order picked in the columns. Back, forward and the space bar follow it.
     private var tracks: [URL] { ordered(plainTracks, for: "list") }
@@ -753,13 +746,11 @@ struct DJBrowserView: View {
     private var plainTracks: [URL] {
         let urls: Set<URL>
         switch session.source {
-        case .all: return session.allTracks
-        case .favorites: return session.favorites
+        case .all: return session.library(session.filter)
         case .discover, .organize: return []
         case .insight(let id): return session.tracks(insight: id)
         case .disk(let path): return session.disks.index(holding: path)?.songs(in: path).map(\.url) ?? []
         case .opened: urls = Set(openTracks)
-        case .pending: return session.queue.pending
         case .folder(let url): return session.folders[url] ?? []
         case .group(let name): return session.tracks(in: name)
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.order ?? []
@@ -795,7 +786,7 @@ struct DJBrowserView: View {
                             .onChange(of: renamingSet) { focused in if !focused { renameSet() } }
                             .help("Click to rename this set")
                     } else {
-                        Text(session.source == .favorites || genreShown != nil ? title(.all) : libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                        Text(libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     }
                     if !session.sidebarVisible {
                         if session.importsInProgress > 0 {
@@ -832,7 +823,7 @@ struct DJBrowserView: View {
                 if let found {
                     DJSearchBand(found: found) { place in
                         searchFocused = false
-                        session.open(place)
+                        session.open(found: place)
                     }
                     Divider()
                 }
@@ -990,10 +981,6 @@ struct DJBrowserView: View {
                 DJSidebarRow(title: title(.organize), icon: "square.stack.3d.up", selected: organizing) { session.open(.organize) }
                 sourceRow("Discover", icon: "binoculars", count: nil, source: .discover, tint: MocaTheme.suggested)
                 if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
-                // Only while there is something in it.
-                if !session.queue.pending.isEmpty || session.source == .pending {
-                    sourceRow(String(localized: "Analysis queue"), icon: "waveform", count: session.queue.pending.count, source: .pending)
-                }
             }
             if !session.queue.failed.isEmpty {
                 Text("\(session.queue.failed.count) tracks could not be read")
@@ -1079,7 +1066,7 @@ struct DJBrowserView: View {
                 // Files can be dropped anywhere in the window, so this is one more line.
                 DJSidebarRow(title: String(localized: "Add music"), icon: "plus.circle", tint: .secondary, selected: false, open: pickFilesAndFolders)
                     .help("Drop or add music")
-                    .overlay(alignment: .trailing) { DJListeningMark(signals: session.signals) }
+                    .overlay(alignment: .trailing) { DJListeningMark(signals: session.signals, reading: session.queue.pending.count) { session.openNotAnalyzed() } }
             }
         }
         .padding(12)
@@ -1299,7 +1286,7 @@ struct DJBrowserView: View {
         var working = false
         if case .folder(let url) = target { working = session.scanning.contains(url) }
         return DJSidebarRow(title: title, icon: icon, tint: tint, count: count.map(String.init),
-                            selected: session.source == target || target == .all && (session.source == .favorites || genreShown != nil), depth: depth, working: working, carry: carry) { session.open(target) }
+                            selected: session.source == target, depth: depth, working: working, carry: carry) { session.open(target) }
     }
 
     /// At the right end of the header, on every page.
@@ -1325,7 +1312,7 @@ struct DJBrowserView: View {
     }
 
     private func header(_ title: LocalizedStringKey, _ column: DJTrackSort.Column, trailing: Bool = false) -> some View {
-        DJSortHeader(title: title, column: column, sort: Binding(get: { sort }, set: { session.sorts[sortKey] = $0 }), trailing: trailing)
+        DJSortHeader(title: title, column: column, sort: Binding(get: { sort }, set: { session.sorts[session.source] = $0 }), trailing: trailing)
     }
 
     private func trackList(columns: DJColumns) -> some View {
@@ -1362,8 +1349,9 @@ struct DJBrowserView: View {
                         .foregroundColor(.secondary)
                     Text("No tracks")
                         .font(.headline)
-                    Text(session.source == .pending ? "No tracks waiting for metadata." : session.source == .favorites ? "Tracks with 4 and 5 stars show up here." : session.isGroup ? "Drag playlists onto this folder in the left menu." : "Drop the folder containing your audio files to load tracks.")
+                    Text(filtered ? "None of your tracks fit this filter." : session.isGroup ? "Drag playlists onto this folder in the left menu." : "Drop the folder containing your audio files to load tracks.")
                         .foregroundColor(.secondary)
+                    if filtered { Button("Clear") { session.filter = .init() } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

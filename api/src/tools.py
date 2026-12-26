@@ -131,6 +131,8 @@ OUTSIDE = [
                  tracks=IDS, playlist={"type": "string", "description": "Playlist id from list_playlists"}, new_name={"type": "string", "description": "Instead of playlist, to make one"})),
     outside(tool("remove_from_playlist", "Take tracks out of a playlist of Mocawave. The songs stay in the library and no file is deleted.", ["playlist", "tracks"],
                  playlist={"type": "string", "description": "Playlist id from list_playlists"}, tracks=IDS), destroys=True),
+    outside(tool("delete_playlist", "Take a whole playlist of Mocawave away, here and in the cloud. Its songs stay in the library and in the other playlists, and no file is deleted. Only when the person asked for this playlist to go.", ["playlist"],
+                 playlist={"type": "string", "description": "Playlist id from list_playlists"}), destroys=True),
     outside(tool("organize_playlists", "Keep playlists of Mocawave in folders. With playlists and folder, puts them in it, making the folder when there is none with this name. With only folder, makes an empty one. With only playlists, takes them out of the folder they are in. A folder can be exported whole. Only the list in Mocawave changes, no file moves.", [],
                  playlists={"type": "array", "items": TEXT, "description": "Playlist ids from list_playlists"}, folder={"type": "string", "description": "Name or id of the folder of playlists"}), repeats=True),
     outside(tool("edit_playlist_folder", "Rename a folder of playlists, or take the folder away. Its playlists always stay.", ["folder"],

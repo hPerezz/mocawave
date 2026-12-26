@@ -260,34 +260,3 @@ private struct DJOrganizeSong: View {
         .onHover { hovering = $0 }
     }
 }
-
-/// Shows one genre of the library, picked from the shelves they stand on.
-struct DJGenreFilter: View {
-    @ObservedObject var session: DJBrowserSession
-    let shown: String?
-
-    private var shelves: [(name: String, genres: [DJSearch.Summary.Count])] {
-        let counts = DJSearch.counts(session.allTracks.flatMap { session.signals.tags($0, session.queue.results[$0]).genres })
-        var order: [String] = []
-        for genre in counts where !order.contains(DJOrganizer.shelf(genre.name)) { order.append(DJOrganizer.shelf(genre.name)) }
-        return order.map { shelf in (shelf, counts.filter { DJOrganizer.shelf($0.name) == shelf }) }
-    }
-
-    var body: some View {
-        Menu {
-            Button("All Genres") { session.source = .all }.disabled(shown == nil)
-            ForEach(shelves, id: \.name) { shelf in
-                Section(shelf.name) {
-                    ForEach(shelf.genres, id: \.name) { genre in
-                        Button((genre.name == shown ? "✓ " : "") + "\(genre.name)  \(genre.count)") { session.source = .tag(genre.name) }
-                    }
-                }
-            }
-        } label: { Text(verbatim: shown ?? String(localized: "Genre")) }
-            .menuStyle(.borderlessButton).font(.system(size: 12)).fixedSize()
-            .padding(.horizontal, 10).frame(height: 24)
-            .background(Color.ink.opacity(shown == nil ? 0.07 : 0.18), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.ink.opacity(shown == nil ? 0.08 : 0.25)))
-            .accessibilityLabel("Genre").accessibilityValue(Text(verbatim: shown ?? ""))
-    }
-}
