@@ -29,6 +29,8 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
     POST /discover/find     {"tracks": [{"path", "artist", "title", "genres", "stars"}], "look", "new_artists", "wishlist", "alike", "page", "skip"} -> {"known", "found": [...], "next"}, new music, see discover.py
+    POST /discover/direct   the same and "name", "one", "again", "language" -> one JSON event per line: {"type": "step", "step", "words"} |
+                            {"type": "done", "idea", "found"} | {"type": "error", "error", "message", "until"}. Astra searches, see direct.py
     POST /discover/shop     {"tracks": [{"id"} or {"artist", "title"}]} -> {"tracks": [{"state", "link", "preview", "art", "genre", "genres", ...}]}, asked of Apple, with our own genres
     POST /discover/answer   {"tracks": [{"id" or "artist" and "title", "answer", "reason", "link", "lists", "out_of"}]} -> {"saved": [bool]}
     POST /discover/kept     {} -> {"kept": [{"artist", "title", "link", "lists", "have"}]}, the wishlist and the lists the person made
@@ -44,7 +46,8 @@ length, what listen.py measured in the sound and the name of the folder they are
 Two ears for /listen, and either is enough. Without a key, listen.py measures the sound on this Mac and Claude writes the notes. With
 OPENAI_API_KEY in the .env file at the top of this repo (never committed, never printed), GPT-6.3 Astra hears the whole
 track: the audio goes to OpenAI inside the request, with the same measurements when there are any, and is not stored there as a file.
-On the artist's ChatGPT plan the same goes through the Codex of this Mac, see plan.py.
+On the artist's ChatGPT plan the same goes through the Codex of this Mac, see plan.py. There Astra also looks for new music when it is
+asked to: it gets the names of published tracks with their notes, stars and comments, and searches the web with its own words.
 """
 import json, queue, re, select, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,13 +56,14 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import chats  # noqa: E402
 import desk  # noqa: E402
+import direct  # noqa: E402
 import discover  # noqa: E402
 import plan  # noqa: E402
 import protocol  # noqa: E402
 from chat import Turn  # noqa: E402
 from claude import Failure, environment, find_claude  # noqa: E402
 from cloud import Problem as CloudProblem  # noqa: E402
-from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, MODEL, PORT, READER, TIMEOUT, astra_key, listener,  # noqa: E402
+from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, MODEL, PORT, READER, TIMEOUT, astra_key, director, listener,  # noqa: E402
                              save, spare_key)
 from listening import CLOUD, astra_way, find_ffmpeg, folders, has_ears, listen, measure, parts, tags, waves  # noqa: E402
 from prompts import PROMPT  # noqa: E402
@@ -69,7 +73,7 @@ from tools import FROM_CLOUD, INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
 
 def state():
     return {"ok": True, "claude": find_claude() is not None, "ears": has_ears(), "ffmpeg": find_ffmpeg() is not None,
-            "key": astra_key() is not None, "listener": listener(), "astra": astra_way() is not None, "spare": spare_key() is not None,
+            "key": astra_key() is not None, "listener": listener(), "astra": astra_way() is not None, "spare": spare_key() is not None, "director": director(),
             "cloud": CLOUD.state(), "chats": chats.state()}
 
 
@@ -99,6 +103,8 @@ def settings(body):
         save("MOCA_LISTENER", chosen)
     if isinstance(body.get("spare"), bool):
         save("MOCA_PLAN_SPARE", "key" if body["spare"] else "")
+    if isinstance(body.get("director"), bool):
+        save("MOCA_DIRECTOR", "" if body["director"] else "off")
     return state()
 
 
@@ -235,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave, "invite": CLOUD.invite,
                                  "join": lambda: CLOUD.join(body.get("email", ""), body.get("name", ""), body.get("password", ""), body.get("invite", "")),
                                  "look": lambda: CLOUD.look(body["root"], body["files"]), "playlists": CLOUD.playlists, "send": CLOUD.send}[key]())
+            elif route == "discover" and key == "direct":
+                self.direct(body)
             elif route == "discover" and key in discover.APP:
                 self.reply(200, discover.screen(key, body, CLOUD))
             elif route == "result" and key in Turn.waiting:
@@ -259,6 +267,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def mcp(self, tools, call, body, instructions=None):
         self.reply(*protocol.answer(body, tools, call, self.headers, instructions))
+
+    def direct(self, body):
+        """Astra looks for new music and says what it is doing. It stops when the app goes away."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        started = time.monotonic()
+
+        def send(event):
+            self.wfile.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+            self.wfile.flush()
+
+        try:
+            send({"type": "done", **direct.direct(body, CLOUD, lambda step, words="": send({"type": "step", "step": step, "words": words}), self.gone)})
+        except (Failure, CloudProblem) as problem:
+            send({"type": "error", "error": problem.code, "message": str(problem), "until": getattr(problem, "until", None)})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as error:
+            print(f"direct: {type(error).__name__}", file=sys.stderr, flush=True)
+            send({"type": "error", "error": "failed", "message": "Moca hit a problem. Try again."})
+        print(f"direct: {time.monotonic() - started:.1f}s", flush=True)
 
     def chat(self, body):
         message = str(body.get("message") or "").strip()

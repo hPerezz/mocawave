@@ -512,6 +512,16 @@ struct DJSettings: View {
             .foregroundStyle(.secondary)
         } else if let chosen { note(chosen.how) }
         if let state, state.onPlan { planLeft(state) }
+        if let state, state.onPlan, let directs = state.director {
+            row("New Music in Discover") {
+                chooser(directs ? Text("Astra, the sets and the web") : Text("Only the sets"), label: "Who looks for new music") {
+                    pick(Text("Astra, the sets and the web"), on: directs) { change(director: true) }
+                    pick(Text("Only the sets"), on: !directs) { change(director: false) }
+                }
+                .disabled(working)
+            }
+            if directs { note("Astra gets the name of the list and of its published tracks, with their notes, stars and comments, and searches the web. Titles nobody has published stay here.") }
+        }
         if let state, state.astra, !state.ffmpeg { warning("Astra needs ffmpeg to receive your tracks. In Terminal: brew install ffmpeg") }
         if let state, !state.astra, !state.ears {
             warning("\(MocaFolder.here(String(localized: "The listening models are not on this Mac. In Terminal: zsh scripts/setup-ears.zsh")))")
@@ -729,13 +739,13 @@ struct DJSettings: View {
         if !words.isEmpty { change(listener: state?.onPlan == true ? nil : "astra", key: words) }
     }
 
-    private func change(listener: String? = nil, key new: String? = nil, spare: Bool? = nil) {
+    private func change(listener: String? = nil, key new: String? = nil, spare: Bool? = nil, director: Bool? = nil) {
         guard !working else { return }
         working = true
         problem = nil
         Task {
             do {
-                let now = try await DJSetAgent.change(listener: listener, key: new, spare: spare)
+                let now = try await DJSetAgent.change(listener: listener, key: new, spare: spare, director: director)
                 state = now
                 key = ""
                 signals.changed(to: now)

@@ -70,6 +70,18 @@ final class DJDiscover: ObservableObject {
     @Published private(set) var growing = false
     /// Goes up when tracks come in among the others.
     @Published private(set) var arrived = 0
+
+    /// What Astra needs to know of a start: the name of the group, and its tracks with what was heard in them.
+    var brief: (Start) -> (name: String, tracks: [[String: String]]) = { _ in ("", []) }
+    /// Astra may look for music, on the artist's ChatGPT plan.
+    @Published private(set) var directs = false
+    /// What Astra is doing now. nil when it is not looking.
+    @Published private(set) var step: DJSetAgent.Step?
+    /// What Astra understood of this music, and what kept it from answering.
+    @Published private(set) var idea: String?
+    @Published private(set) var stopped: DJSetAgent.Problem?
+    private var directing: Task<Void, Never>?
+
     private var next: Int?
     private var loved: [Row] = []
     private var following: Task<Void, Never>?
@@ -211,8 +223,52 @@ final class DJDiscover: ObservableObject {
         }
     }
 
+    // MARK: Astra
+
+    /// Whether Astra may be asked. The Settings can have changed.
+    private func meet() async {
+        directs = await DJSetAgent.state()?.director == true
+    }
+
+    /// Astra looks further than the sets. Its tracks come first in the list, and the rest stays.
+    func ask() {
+        guard directs, step == nil, !busy else { return }
+        step = .init(step: "read"); stopped = nil
+        let (name, tracks) = brief(start), one: Bool
+        if case .track = start, follows { one = true } else { one = false }
+        let body: [String: Any] = ["name": name, "tracks": tracks, "one": one, "look": Look.vibe.rawValue, "new_artists": newArtists, "genres": genres(start), "alike": !follows || start != .library,
+                                   "again": rows.filter { $0.found?.why != nil }.map { "\($0.artist) - \($0.title)" }, "language": Bundle.main.preferredLocalizations.first ?? "en"]
+        directing = Task {
+            defer { if !Task.isCancelled { step = nil } }
+            do {
+                let answer = try await DJSetAgent.direct(body) { if !Task.isCancelled { step = $0 } }
+                guard !Task.isCancelled else { return }
+                let chosen = Set(answer.found.map { Self.key($0.artist, $0.title) }), ids = Set(answer.found.map(\.id))
+                // The sets may have brought it too: with the reason of Astra it goes up.
+                rows.removeAll { $0.said == nil && $0.id != opened && $0.id != playing && (ids.contains($0.id) || chosen.contains(Self.key($0.artist, $0.title))) }
+                let new = unseen(answer.found)
+                idea = new.isEmpty || answer.idea.isEmpty ? nil : answer.idea
+                if new.isEmpty { stopped = .init(code: "nothing", message: String(localized: "Astra found nothing sure this time.")) }
+                rows.insert(contentsOf: new, at: 0)
+                shown += new.count
+                arrived += 1
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                stopped = error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "Moca could not answer. Try again."))
+            }
+        }
+    }
+
+    /// Stops Astra, and what it spends.
+    func stop() {
+        directing?.cancel()
+        step = nil
+    }
+
     private func forget() {
         search?.cancel(); following?.cancel()
+        stop(); idea = nil; stopped = nil
         loved = []; next = nil; growing = false
     }
 
@@ -238,6 +294,7 @@ final class DJDiscover: ObservableObject {
 
     /// The screen came up: ask only when there is nothing recent.
     func appear() {
+        Task { await meet() }
         if !busy, !rows.contains(where: { $0.said == nil }) || problem != nil || Date().timeIntervalSince(loaded) > Self.fresh { load() } else if !busy {
             refresh()
         }
@@ -276,6 +333,11 @@ final class DJDiscover: ObservableObject {
                 rows = answer.found.map { Row(id: $0.id, artist: $0.artist, title: $0.title, found: $0) }
                 loaded = Date()
                 busy = false
+                // Generate, in a set or playlist, asks for the best there is. In the Discover screen Astra waits for its button.
+                if !follows {
+                    await meet()
+                    if !Task.isCancelled { ask() }
+                }
                 try await readKept()
             } catch is CancellationError {
             } catch {
@@ -441,6 +503,7 @@ final class DJDiscover: ObservableObject {
         var told = row.name
         told["answer"] = answer.rawValue
         told["reason"] = why
+        told["origin"] = row.found?.from
         told["link"] = shop[row.id]?.link ?? row.link
         let inKept = showsKept, sent = told
         after {

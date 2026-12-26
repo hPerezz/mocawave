@@ -77,6 +77,7 @@ final class DJBrowserSession: ObservableObject {
     init() {
         discover.files = { [weak self] in self?.discoverFiles($0) ?? [] }
         discover.genres = { [weak self] in self?.discoverGenres($0) ?? [] }
+        discover.brief = { [weak self] in self?.discoverBrief($0) ?? ("", []) }
         queueObservation = queue.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }

@@ -1,7 +1,8 @@
-"""The artist's ChatGPT plan as ears: the same Astra, asked through the Codex that comes with ChatGPT for Mac.
+"""The artist's ChatGPT plan: the same Astra, asked through the Codex that comes with ChatGPT for Mac. It hears tracks, and it
+looks for new music with the tools of Discover.
 
-Codex keeps the sign-in and Moca never sees it. Only the question goes through: no commands, connectors, plugins or web, and
-nothing is written to the artist's Codex settings or history. When the plan has no usage left Moca stops before asking, so it
+Codex keeps the sign-in and Moca never sees it. Only the question goes through: no commands, connectors or plugins, the web only
+to look for music, and nothing is written to the artist's Codex settings or history. When the plan has no usage left Moca stops before asking, so it
 never spends credits. OpenAI accepts this in apps that run on the person's own Mac, not in one that is sold.
 """
 import json, os, queue, re, signal, subprocess, sys, tempfile, threading, time
@@ -25,7 +26,7 @@ def find():
     return next((str(path) for path in inside if os.access(path, os.X_OK)), None) or find_codex()
 
 
-def quiet():
+def quiet(web=False):
     """What keeps everything else in Codex off, for this one run."""
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     try:
@@ -33,16 +34,16 @@ def quiet():
     except (OSError, ValueError):
         connectors = []
     said = [f"mcp_servers.{name}.enabled=false" for name in connectors] + [f"features.{name}=false" for name in OFF]
-    return [word for one in (*said, 'web_search="disabled"', "project_doc_max_bytes=0") for word in ("-c", one)]
+    return [word for one in (*said, f'web_search="{"live" if web else "disabled"}"', "project_doc_max_bytes=0") for word in ("-c", one)]
 
 
 class Line:
     """One conversation with Codex: questions go out numbered, and answers and news come back one per line."""
 
-    def __init__(self, program, folder):
+    def __init__(self, program, folder, web=False):
         clean = {name: value for name, value in environment().items() if name not in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN")}
         try:
-            self.child = subprocess.Popen([program, "app-server", *quiet()], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            self.child = subprocess.Popen([program, "app-server", *quiet(web)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                           text=True, cwd=folder, env=clean, start_new_session=True)
         except OSError:
             raise missing()
@@ -122,7 +123,7 @@ def limit(limits):
     return Failure("plan_limit", "Your ChatGPT plan reached its limit. Nothing was charged.", until=max(back, default=None))
 
 
-def explain(error):
+def explain(error, did="listen"):
     """What went wrong with an answer, in words that say what to do."""
     kind, words = error.get("codexErrorInfo"), str(error.get("message") or "")
     kind = kind if isinstance(kind, str) else next(iter(kind or {}), "")
@@ -138,7 +139,7 @@ def explain(error):
         return Failure("busy", "ChatGPT is busy right now. Try again in a few minutes.")
     if kind in ("httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected"):
         return Failure("offline", "OpenAI did not answer. Check the internet and try again.")
-    return Failure("failed", "Astra could not listen right now. Try again.")
+    return Failure("failed", f"Astra could not {did} right now. Try again.")
 
 
 def usage(line):
@@ -152,14 +153,14 @@ def usage(line):
     return {"used": fullest.get("usedPercent"), "until": fullest.get("resetsAt")}
 
 
-def opened(folder):
-    """A line to a Codex that is signed in with ChatGPT and may listen, and what is left of the plan."""
+def opened(folder, web=False):
+    """A line to a Codex that is signed in with ChatGPT and may listen, and what is left of the plan. With `web` it can also take tools of ours."""
     program = find()
     if not program:
         raise missing()
-    line = Line(program, folder)
+    line = Line(program, folder, web)
     try:
-        line.ask("initialize", clientInfo={"name": "mocawave", "title": "Mocawave", "version": "1.6"})
+        line.ask("initialize", clientInfo={"name": "mocawave", "title": "Mocawave", "version": "1.6"}, **({"capabilities": {"experimentalApi": True}} if web else {}))
         line.say(method="initialized")
         account = line.ask("account/read").get("account") or {}
         if account.get("type") != "chatgpt":   # with a key Codex would charge by the token, which is not what was chosen
@@ -215,4 +216,55 @@ def hear(sound, instructions, text, schema, effort):
                     problem = explain(turn.get("error") or {})
                     if problem.code == "plan_limit" and not problem.until:
                         usage(line)   # raises the same, with the time it comes back
+                    raise problem
+
+
+def search(instructions, text, schema, effort, tools, use, news, gone, hurry, seconds=300):
+    """What Astra answers after searching the web and using our `tools`, on the plan. `use(name, given)` answers one of them, `news(over, item)`
+    is told of each thing it does, and `gone()` says when nobody waits any more: then it stops, and so does what it spends. `hurry` is after
+    how many seconds it should finish, and the words that ask for it."""
+    with tempfile.TemporaryDirectory(prefix="mocawave-plan-") as folder:
+        line, _ = opened(folder, web=True)
+        with line:
+            thread = line.ask("thread/start", model=ASTRA, ephemeral=True, sandbox="read-only", approvalPolicy="never", cwd=folder,
+                              baseInstructions=instructions, dynamicTools=tools)["thread"]["id"]
+            line.say(id="turn", method="turn/start", params={"threadId": thread, "effort": effort, "outputSchema": schema, "input": [{"type": "text", "text": text}]})
+            now = time.monotonic()
+            until, late, turn, said = now + seconds, now + hurry[0], None, None
+            while True:
+                if turn and time.monotonic() > late:
+                    line.say(id="hurry", method="turn/steer", params={"threadId": thread, "expectedTurnId": turn, "input": [{"type": "text", "text": hurry[1]}]})
+                    late = until
+                if gone():
+                    raise Failure("gone", "Nobody waits for this any more.")
+                if time.monotonic() > until:
+                    raise Failure("timeout", "ChatGPT took too long. Try again.")
+                try:
+                    heard = line.news.get(timeout=1)
+                except queue.Empty:
+                    continue
+                if heard is None:
+                    raise Failure("failed", "ChatGPT stopped answering. Open the ChatGPT app and try again.")
+                method, given = heard.get("method"), heard.get("params") or {}
+                if heard.get("id") == "turn" and "error" in heard:
+                    raise explain({"message": str((heard["error"] or {}).get("message"))}, "search")
+                if method == "turn/started":
+                    turn = (given.get("turn") or {}).get("id")
+                elif method == "item/tool/call":
+                    told, good = use(given.get("tool"), given.get("arguments") or {})
+                    line.say(id=heard["id"], result={"success": good, "contentItems": [{"type": "inputText", "text": told}]})
+                elif method and "id" in heard:     # it asks for something that was never offered
+                    line.say(id=heard["id"], error={"code": -32601, "message": "Not available."})
+                elif method in ("item/started", "item/completed"):
+                    item = given.get("item") or {}
+                    news(method == "item/completed", item)
+                    if method == "item/completed" and item.get("type") == "agentMessage":
+                        said = item.get("text")
+                elif method == "turn/completed":
+                    done = given.get("turn") or {}
+                    if done.get("status") == "completed" and said:
+                        return json.loads(said)
+                    problem = explain(done.get("error") or {}, "search")
+                    if problem.code == "plan_limit" and not problem.until:
+                        usage(line)
                     raise problem

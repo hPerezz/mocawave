@@ -85,3 +85,8 @@ def listener():
 def spare_key():
     """The key that goes on when the ChatGPT plan runs out, only if the artist asked for that."""
     return astra_key() if saved("MOCA_PLAN_SPARE") == "key" else None
+
+
+def director():
+    """Whether Astra may search for new music on the ChatGPT plan: yes for who listens with it, unless they turned it off."""
+    return listener() == "chatgpt" and saved("MOCA_DIRECTOR") != "off"

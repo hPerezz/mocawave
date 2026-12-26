@@ -55,6 +55,41 @@ extension DJBrowserSession {
         return counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(3).map(\.key)
     }
 
+    /// The same for Astra: up to 300 tracks, the ones with the clearest stars first, with what was heard in them and what the DJ wrote.
+    func brief(_ urls: [URL], _ name: String) -> (name: String, tracks: [[String: String]]) {
+        let clear = { (url: URL) in self.signals.opinion(url)?.stars.map { abs($0 - 3) + 1 } ?? 0 }
+        let starred = urls.filter { clear($0) > 0 }.sorted { clear($0) > clear($1) }.prefix(150), chosen = Set(starred)
+        let rest = urls.filter { !chosen.contains($0) }, step = max(1, rest.count / (300 - starred.count))
+        let some = starred + stride(from: 0, to: rest.count, by: step).prefix(300 - starred.count).map { rest[$0] }
+        return (name, zip(some, names(Array(some))).map { url, told in
+            var told = told
+            if let heard = signals.heard[url] { told["sound"] = heard.traits.joined(separator: ", ") + ". " + heard.about }
+            told["comment"] = signals.opinion(url)?.comment
+            told["bpm"] = queue.results[url]?.bpm.map(String.init)
+            return told
+        })
+    }
+
+    func discoverBrief(_ start: DJDiscover.Start) -> (name: String, tracks: [[String: String]]) {
+        switch start {
+        case .library: return brief(allTracks, "")
+        case .set(let id): return brief(sets.sets.first { $0.id == id }?.order ?? [], listName(.liveSet(id)))
+        case .track(let url): return brief([url], "")
+        case .list(let list): return (list ?? "Wishlist", discoverFiles(start))
+        }
+    }
+
+    private func listName(_ place: Source) -> String {
+        switch place {
+        case .folder(let url): return url.lastPathComponent
+        case .liveSet(let id): return sets.sets.first { $0.id == id }?.name ?? ""
+        case .smart(let id): return signals.book.folders.first { $0.id == id }?.name ?? ""
+        case .tag(let tag): return tag
+        case .rekordbox(let id): return rekordbox.playlist(id)?.name ?? ""
+        default: return ""
+        }
+    }
+
     func suggested(_ place: Source) -> DJDiscover {
         if let there = suggestions[place] { return there }
         let new = DJDiscover(shown: 10, follows: false)
@@ -63,6 +98,8 @@ extension DJBrowserSession {
     }
 
     func suggest(_ discover: DJDiscover, for urls: [URL]) {
+        let name = listName(source)
+        discover.brief = { [weak self] _ in self?.brief(urls, name) ?? ("", []) }
         discover.files = { [weak self] _ in self?.names(urls) ?? [] }
         discover.genres = { [weak self] _ in self?.style(of: urls) ?? [] }
         discover.load()
@@ -97,7 +134,7 @@ struct DJSuggested: View {
             .overlay(alignment: .leading) { MocaTheme.suggested.opacity(0.5).frame(width: 2) }
             if discover.busy, discover.visible.isEmpty { DJRowsSkeleton(rows: 5, height: DJDiscoverRow.height) }
             ForEach(discover.visible) { row in
-                DJDiscoverRow(discover: discover, row: row, roomy: width >= DJDiscoverRow.roomy, open: session.openWishlist) { player.pause(); discover.play(row, from: $0) }
+                DJDiscoverRow(discover: discover, row: row, width: width, open: session.openWishlist) { player.pause(); discover.play(row, from: $0) }
             }
             if discover.rows.count > discover.visible.count {
                 Button("Show More") { discover.more() }.controlSize(.small).padding(.vertical, 10)
@@ -115,6 +152,12 @@ struct DJSuggested: View {
             Text(problem.message).help(problem.message)
         } else if discover.basis == nil {
             Text(isSet ? "Tracks from outside your library that fit this set" : "Tracks from outside your library that fit this playlist")
+        } else if let step = discover.step {
+            DJAstraStep(step: step)
+        } else if let idea = discover.idea {
+            Text(verbatim: idea).help(idea)
+        } else if let stopped = discover.stopped {
+            Text(stopped.message).help(stopped.message)
         } else if discover.rows.isEmpty {
             Text("Nothing new from here")
         } else {
@@ -133,6 +176,8 @@ struct DJSuggested: View {
                 Button(discover.basis == nil ? "Generate" : discover.problem != nil ? "Try Again" : "Generate Again") { session.suggest(discover, for: urls) }
                     .disabled(urls.isEmpty)
             }
+            if discover.step != nil { ProgressView() }
+            else if discover.directs, discover.basis != nil, !changed { DJAstraButton(discover: discover) }
             if discover.basis != nil {
                 Button { discover.clear() } label: { Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundColor(.secondary).help("Close the suggestions").accessibilityLabel("Close the suggestions")
@@ -172,6 +217,11 @@ struct DJDiscoverView: View {
                 Text("No set has this track yet, so this starts from its artist.").font(.system(size: 11)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 6)
             }
+            if !discover.showsKept, let line = astra {
+                line.font(.system(size: 12)).foregroundStyle(MocaTheme.suggested).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 7)
+                    .background(MocaTheme.suggested.opacity(0.07))
+            }
             if !discover.visible.isEmpty { list.transition(.opacity) }
             else if discover.busy || discover.untouched { DJRowsSkeleton(height: DJDiscoverRow.height).transition(.opacity) }
             else { empty }
@@ -185,6 +235,13 @@ struct DJDiscoverView: View {
         // One thing plays at a time.
         .onReceive(player.$isPlaying) { sounding = $0; if $0 { discover.hush() } }
         .task(id: discover.visible.map(\.id)) { await discover.browse() }
+    }
+
+    /// What Astra is doing, understood, or could not do.
+    private var astra: AnyView? {
+        if let step = discover.step { return AnyView(DJAstraStep(step: step)) }
+        if let stopped = discover.stopped { return AnyView(Text(stopped.message)) }
+        return discover.idea.map { AnyView(Text(verbatim: $0)) }
     }
 
     private var controls: some View {
@@ -216,6 +273,7 @@ struct DJDiscoverView: View {
                 }
                 Toggle("Only new artists", isOn: Binding(get: { discover.newArtists }, set: { discover.turn(newArtists: $0) }))
                     .toggleStyle(.checkbox).fixedSize()
+                if discover.directs { DJAstraButton(discover: discover).disabled(discover.busy) }
             }
             Spacer(minLength: 0)
             if discover.busy || discover.growing, !discover.visible.isEmpty { ProgressView().controlSize(.small).help("Looking through the sets…") }
@@ -268,18 +326,18 @@ struct DJDiscoverView: View {
     }
 
     private var list: some View {
-        GeometryReader { room in rows(roomy: room.size.width >= DJDiscoverRow.roomy) }
+        GeometryReader { room in rows(room.size.width) }
     }
 
-    private func rows(roomy: Bool) -> some View {
+    private func rows(_ width: CGFloat) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(discover.visible) { row in
-                    DJDiscoverRow(discover: discover, row: row, roomy: roomy, open: session.openWishlist) { player.pause(); discover.play(row, from: $0) }
+                    DJDiscoverRow(discover: discover, row: row, width: width, open: session.openWishlist) { player.pause(); discover.play(row, from: $0) }
                         .onAppear { discover.reach(row) }
                 }
                 if !discover.showsKept {
-                    Text("From sets published by DJs. The heart only saves the name and the link: nothing is bought or downloaded.")
+                    Text("From sets published by DJs and, with Astra, from the web. The heart only saves the name and the link: nothing is bought or downloaded.")
                         .font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 14)
                 }
             }
@@ -310,13 +368,48 @@ struct DJDiscoverView: View {
     }
 }
 
+/// Asks Astra for music, or stops it.
+private struct DJAstraButton: View {
+    @ObservedObject var discover: DJDiscover
+
+    var body: some View {
+        if discover.step != nil {
+            Button("Stop") { discover.stop() }.controlSize(.small).fixedSize()
+        } else {
+            Button { discover.ask() } label: { Label(discover.idea == nil ? "Search with Astra" : "More with Astra", systemImage: "sparkles") }
+                .controlSize(.small).fixedSize()
+                .help("Astra reads this music, searches the sets and the web, and says why each track fits. About a minute and a half, on your ChatGPT plan.")
+        }
+    }
+}
+
+/// One line on what Astra is doing.
+private struct DJAstraStep: View {
+    let step: DJSetAgent.Step
+
+    var body: some View {
+        switch step.step {
+        case "read": Text("Astra is reading this music…")
+        case "alike": Text("Astra is looking for artists like these…")
+        case "web":
+            if let words = step.words, !words.isEmpty { Text("Astra is searching the web: \(words)") } else { Text("Astra is reading a page…") }
+        case "check": Text("Astra is checking that the tracks exist…")
+        default: Text("Astra is looking through the sets…")
+        }
+    }
+}
+
 struct DJDiscoverRow: View {
     static let height: CGFloat = 34
     /// From this width on, the genre has its column.
     static let roomy: CGFloat = 820
     @ObservedObject var discover: DJDiscover
     let row: DJDiscover.Row
-    let roomy: Bool
+    /// Of the whole row.
+    let width: CGFloat
+    private var roomy: Bool { width >= Self.roomy }
+    /// A reason of Astra is a sentence: with room to spare, it is read without opening the row.
+    private var reason: CGFloat { width >= 1_000 ? 320 : 140 }
     /// Goes to a list.
     let open: (String) -> Void
     /// From a part of the preview, from 0 to 1.
@@ -328,6 +421,7 @@ struct DJDiscoverRow: View {
     /// The strongest reason, in a few words. The rest opens with a click.
     private var why: String {
         guard let found = row.found else { return "" }
+        if let why = found.why { return why }
         if let like = found.like { return String(localized: "Similar to \(like)") }
         // From one track, the neighbour is always that track: the set says more.
         if case .track = discover.start { return found.seen?.first?.name ?? "" }
@@ -346,7 +440,7 @@ struct DJDiscoverRow: View {
                 if waveAt == .artist { wave(126) } else { Text(row.artist).foregroundStyle(.secondary).lineLimit(1).frame(width: 126, alignment: .leading) }
                 if roomy { if waveAt == .genre { wave(96) } else { Text(genres.first ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).help(genres.joined(separator: " · ")) } }
                 if let said = row.said, said != .keep { answered(said) } else {
-                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(140) } else { Text(why).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading).help(why) }
+                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(reason) } else { Text(why).foregroundStyle(row.found?.why == nil ? Color.secondary : MocaTheme.suggested).lineLimit(1).frame(width: reason, alignment: .leading).help(why) }
                     Text(there?.seconds.map { DJSetClock.length(Double($0)) } ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
                     buttons
                 }
@@ -523,6 +617,23 @@ struct DJDiscoverRow: View {
     /// Where it was played. Each line opens the list of that set.
     private func sets(_ found: DJSetAgent.Fresh) -> some View {
         VStack(alignment: .leading, spacing: 5) {
+            if let why = found.why {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "sparkles").font(.system(size: 9)).accessibilityLabel("Chosen by Astra")
+                    Text(verbatim: why).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(MocaTheme.suggested)
+            }
+            if let page = DJStore.web(found.page), let site = page.host {
+                Link(destination: page) {
+                    HStack(spacing: 4) {
+                        Text("Read on \(site.replacingOccurrences(of: "www.", with: ""))").lineLimit(1)
+                        Image(systemName: "arrow.up.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(page.absoluteString)
+            }
             if let like = found.like { Text("Similar to \(like)").fontWeight(.semibold).lineLimit(1) }
             if found.shows > 0 { HStack(spacing: 5) {
                 Text(found.shows == 1 ? "Played in 1 show" : "Played in \(found.shows) shows").fontWeight(.semibold)

@@ -6695,12 +6695,12 @@
         }
       }
     },
-    "From sets published by DJs. The heart only saves the name and the link: nothing is bought or downloaded.": {
+    "From sets published by DJs and, with Astra, from the web. The heart only saves the name and the link: nothing is bought or downloaded.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "De sets publicados por DJs. O coração só salva o nome e o link: nada é comprado nem baixado."
+            "value": "De sets publicados por DJs e, com o Astra, da web. O coração só salva o nome e o link: nada é comprado nem baixado."
           }
         }
       }
@@ -7671,6 +7671,206 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guarde bem a senha: ainda não dá para recuperar por e-mail."
+          }
+        }
+      }
+    },
+    "Astra found nothing sure this time.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra não achou nada certo desta vez."
+          }
+        }
+      }
+    },
+    "Search with Astra": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar com o Astra"
+          }
+        }
+      }
+    },
+    "More with Astra": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais com o Astra"
+          }
+        }
+      }
+    },
+    "Astra reads this music, searches the sets and the web, and says why each track fits. About a minute and a half, on your ChatGPT plan.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra lê estas músicas, procura nos sets e na web e diz por que cada faixa combina. Leva cerca de um minuto e meio, no seu plano do ChatGPT."
+          }
+        }
+      }
+    },
+    "Astra is reading this music…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra está lendo estas músicas…"
+          }
+        }
+      }
+    },
+    "Astra is looking for artists like these…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra está procurando artistas parecidos…"
+          }
+        }
+      }
+    },
+    "Astra is searching the web: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra está buscando na web: %@"
+          }
+        }
+      }
+    },
+    "Astra is reading a page…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra está lendo uma página…"
+          }
+        }
+      }
+    },
+    "Astra is checking that the tracks exist…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra está conferindo se as faixas existem…"
+          }
+        }
+      }
+    },
+    "Astra is looking through the sets…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra está procurando nos sets…"
+          }
+        }
+      }
+    },
+    "Chosen by Astra": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolhida pelo Astra"
+          }
+        }
+      }
+    },
+    "Read on %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler em %@"
+          }
+        }
+      }
+    },
+    "New Music in Discover": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Músicas novas no Discover"
+          }
+        }
+      }
+    },
+    "Astra, the sets and the web": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Astra, os sets e a web"
+          }
+        }
+      }
+    },
+    "Only the sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só os sets"
+          }
+        }
+      }
+    },
+    "Who looks for new music": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quem procura músicas novas"
+          }
+        }
+      }
+    },
+    "Astra gets the name of the list and of its published tracks, with their notes, stars and comments, and searches the web. Titles nobody has published stay here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra recebe o nome da lista e das faixas publicadas, com notas, estrelas e comentários, e busca na web. Títulos que ninguém publicou ficam aqui."
+          }
+        }
+      }
+    },
+    "Astra could not search right now. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Astra não conseguiu buscar agora. Tente de novo."
+          }
+        }
+      }
+    },
+    "No DJ played these tracks and no shop has them, so Astra has no names to start from.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum DJ tocou estas faixas e nenhuma loja as tem, então o Astra não tem nomes para começar."
+          }
+        }
+      }
+    },
+    "To search with Astra, choose it in Settings › AI and turn it on for New Music in Discover.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para buscar com o Astra, escolha-o em Ajustes › IA e ligue em Músicas novas no Discover."
           }
         }
       }

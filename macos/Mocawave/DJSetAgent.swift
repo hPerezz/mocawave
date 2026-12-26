@@ -147,6 +147,8 @@ nonisolated enum DJSetAgent {
         var chats: Chats?
         /// The saved key goes on when the ChatGPT plan runs out. nil with a helper from before the plan.
         var spare: Bool?
+        /// Astra may search for new music on that plan. nil with a helper from before it could.
+        var director: Bool?
         /// Astra listens on the artist's ChatGPT plan, so nothing is charged by the track.
         var onPlan: Bool { listener == "chatgpt" }
     }
@@ -195,6 +197,8 @@ nonisolated enum DJSetAgent {
         /// The genres of who made it, most telling first.
         var genres: [String]?
         var seen: [Seen]?
+        /// Only what Astra chose: its reason, a page about the track, and where it came from: sets, web or memory.
+        var why, page, from: String?
     }
 
     /// What Apple's shop has of a track. `state` is same, other (only another version), none, or later when it could not be asked yet.
@@ -217,6 +221,34 @@ nonisolated enum DJSetAgent {
         struct Answer: Decodable { let known: Int; let found: [Fresh]; let next: Int? }
         let answer: Answer = try await ask("discover/find", ["tracks": tracks, "look": look, "new_artists": newArtists, "genres": genres, "wishlist": wishlist, "alike": alike, "page": page, "skip": skip])
         return (answer.known, answer.found, answer.next)
+    }
+
+    /// What Astra is doing while it looks for music: read, sets, alike, web or check. `words` are those of a search on the web.
+    struct Step: Decodable, Equatable, Sendable { var step: String; var words: String? }
+
+    /// Astra looks for music that goes with these tracks, on the artist's ChatGPT plan. It takes about a minute and a half, and stops when the task does.
+    static func direct(_ body: [String: Any], _ step: (Step) -> Void) async throws -> (idea: String, found: [Fresh]) {
+        struct Event: Decodable { let type: String; let step, words, idea: String?; let found: [Fresh]? }
+        do {
+            let call = try request("discover/direct", body, timeout: 400)
+            let (bytes, response) = try await awake { try await URLSession.shared.bytes(for: call) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(nil) }
+            for try await line in bytes.lines {
+                let data = Data(line.utf8)
+                guard let event = try? JSONDecoder().decode(Event.self, from: data) else { continue }
+                switch event.type {
+                case "step": step(Step(step: event.step ?? "", words: event.words))
+                case "done": return (event.idea ?? "", event.found ?? [])
+                default: throw Problem(try? JSONDecoder().decode(Said.self, from: data))
+                }
+            }
+            try Task.checkCancellation()
+            throw Problem(nil)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch is URLError {
+            throw Problem(code: "offline", message: String(localized: "Moca did not start on this Mac. Settings › AI says what to do."))
+        }
     }
 
     static func shop(_ tracks: [[String: String]]) async throws -> [Shop] {
@@ -320,8 +352,9 @@ nonisolated enum DJSetAgent {
     }
 
     /// An empty key forgets the one saved.
-    static func change(listener: String? = nil, key: String? = nil, spare: Bool? = nil) async throws -> State {
+    static func change(listener: String? = nil, key: String? = nil, spare: Bool? = nil, director: Bool? = nil) async throws -> State {
         var body: [String: Any] = [:]
+        body["director"] = director
         body["spare"] = spare
         body["listener"] = listener
         body["key"] = key

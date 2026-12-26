@@ -9,6 +9,12 @@ description: Find new music for a DJ, starting from a track, an artist or a grou
 3. Name what holds the group together: years, place, tempo, voice, drum machine, synths, mood. Search for those traits, not only for the name of the genre.
 4. When discover_like says the sets know little about the start, lead with what you know and what you find on the web.
 
+# Read the music before you search
+- Say in one sentence what these tracks share that others of the same genre do not: the groove, the voice, the synths, the mood, the years. That sentence leads the search, not the name of the genre.
+- Set what they love against what they turned down in the same style. The difference is the taste.
+- Take three or four different roads from there, and do not stop at the first that gives something. Two tracks from each say more than eight from one.
+- Leave the artists it started from out, unless they ask for them: they know those. Go to who worked with them, who shares the label and who the DJs play beside them.
+
 # Ways to search, best first
 - People: who produced, remixed, engineered or played on it, and what else they made around that year.
 - Label: what the same label put out a year before and a year after.
@@ -19,6 +25,16 @@ description: Find new music for a DJ, starting from a track, an artist or a grou
 - Versions: "12 inch", "extended", "dub", "instrumental", the B-side.
 - Family tree: who they covered or sampled, and who covered or sampled them.
 - From the side: interviews where the artist names their influences.
+
+# Where to look on the web
+- Who made it and what else they made: Discogs and MusicBrainz for credits, labels and other names; Wikipedia and AllMusic for the family of a band; WhoSampled for samples and covers.
+- Small labels and new releases: Bandcamp, by the page of the label or by tag, and the lists of Bandcamp Daily.
+- Shops where somebody heard every record and wrote about it: Boomkat, Hard Wax, Phonica, Juno, Decks. Search for the words they use about a sound, not only for names.
+- DJs and radio: the shows of NTS with their tracklists, MixesDB, Mixcloud, the XLR8R podcast.
+- Charts of the week: Beatport, Traxsource and Resident Advisor. Use what the search shows of them, they do not want their pages opened.
+- People who write about it: Mixmag, DJ Mag, The Quietus, Pitchfork, Electronic Beats, Inverted Audio, The Ransom Note, Test Pressing, The Vinyl Factory. For a local scene, the press of that country in its language.
+- Uploads: the channels of labels and collectors on YouTube and SoundCloud, for records no shop has.
+- Leave out 1001Tracklists, Reddit, Rate Your Music, the BBC and Every Noise: they do not want programs reading them. When any page refuses, go to another source.
 
 # Words that help
 - Put exact names in quotes and add the years.

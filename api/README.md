@@ -24,6 +24,7 @@ api/
 | `cloud.py`, `cloud_bundle.py`, `audio_id.py` | The Supabase copy and recognising a track by its audio |
 | `genres.py` | What each artist plays: people's tags in MusicBrainz (through ListenBrainz) and the sets where they are played. Kept in the cloud for everyone |
 | `discover.py` | New music, from what DJs play around the person's own. Answers from the cloud with the app closed |
+| `direct.py` | Astra directs the search for new music on the ChatGPT plan, with the web and the tools of Discover. Only what is proven gets to the screen |
 | `alike.py` | Artists of the same style as a set or playlist, from ListenBrainz. It gets artists' names and one published song of each |
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
 | `worker/` | The offline DJ analysis |
@@ -46,6 +47,9 @@ catalogue. The database part is in `supabase/migrations`, the text that teaches 
 (`supabase/migrations/20261226040000_mocawave_discover_daily.sql`; `scripts/refresh-discover.py` does it by hand). The app's Discover screen
 asks the same file for rows instead of text, at `/discover/find`, `shop`, `answer`, `kept` and `list`. A kept track is always in the Wishlist; `lists` names the others it is in.
 Genres are kept in `mocawave.discover_artists` (`supabase/migrations/20261226060000_mocawave_genres.sql`): without it, Discover still works, with the genre of Apple.
+`/discover/direct` asks GPT-6.3 Astra through `plan.py`. It reads the group, uses `discover_like`, `artists_like` and `propose_tracks`, and searches the web by the
+guide in `skills/mocawave-track-search/SKILL.md`, which lists the sources that are good and the ones left out. A track that is not in the sets or in Apple's shop needs
+a page that the search returned. OpenAI gets the name of the list and of the published tracks in it, with their notes, stars and comments. `MOCA_DIRECTOR=off` turns it off.
 The tags are from [MusicBrainz](https://musicbrainz.org), CC BY-NC-SA 3.0: with credit, not for sale.
 
 ## Accounts
