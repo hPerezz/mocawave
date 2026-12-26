@@ -43,6 +43,8 @@ trap 'rm -rf -- "$scratch"' EXIT
     struct Item { let id: UUID }
     var sets: [Item] = []
 }
+@MainActor final class DJDiscover { var files: (Int) -> [[String: String]] = { _ in [] } }
+extension DJBrowserSession { func discoverFiles(_ start: Int) -> [[String: String]] { [] } }
 @MainActor final class DJScrollPlaces {}
 struct DJPlacePreview {}
 enum DJSetAgent {

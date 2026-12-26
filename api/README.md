@@ -40,7 +40,9 @@ The app does the work because the audio, the sets and rekordbox are on the Mac.
 
 Discover is the exception: `server.py` hands its five tools to `discover.py`, which asks the database and Apple's public
 catalogue. The database part is in `supabase/migrations`, the text that teaches a chat to search the web is
-`skills/mocawave-track-search/SKILL.md`, and `scripts/refresh-discover.py` brings the newest DJ sets.
+`skills/mocawave-track-search/SKILL.md`, and the newest DJ sets come in every morning
+(`supabase/migrations/20261226040000_mocawave_discover_daily.sql`; `scripts/refresh-discover.py` does it by hand). The app's Discover screen
+asks the same file for rows instead of text, at `/discover/find`, `shop`, `answer` and `kept`.
 
 ## Adding a tool
 

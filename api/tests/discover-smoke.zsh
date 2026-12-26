@@ -16,7 +16,7 @@ box, repo = os.environ["BOX"], os.environ["REPO"]
 sys.path[:0] = [repo + "/api/src", repo + "/api"]
 from cloud import track_id
 import discover
-calls, shop = [], []
+calls, shop, slow = [], [], []
 FOUND = {"start": {"tracks": 2, "in_sets": 1, "sets": 9, "examples": [{"artist": "Band", "title": "Song", "stars": 5, "own": True}]},
          "taste": {"loved": [{"artist": "Band", "title": "Song", "stars": 5, "comment": "secret words"}, {"artist": "Me", "title": "Not out yet", "stars": 5, "track": str(track_id("flac:mine"))}, {"artist": "Demo House", "title": "Sketch", "stars": 4}], "disliked": None, "genres": ["New Wave"], "kept": None, "passed": ["Old - Thing (too slow)"]},
          "found": [{"id": "d7", "artist": "Other", "title": "Tune (X Remix)", "label": "L", "beside": 2, "same_set": 3, "around": 4, "shows": 1, "last": "2025-01-02", "known_artist": True, "have_version": "Other - Tune",
@@ -42,7 +42,8 @@ class Fake(BaseHTTPRequestHandler):
         assert self.headers["Authorization"] == "Bearer tok" and self.headers["Content-Profile"] == "mocawave"
         calls.append((name, body))
         if name == "discover_like":
-            return self.say({"message": "canceling statement due to statement timeout"}, 500) if body["genres"] == ["Everything"] else self.say(FOUND)
+            if slow: slow.pop(); return self.say({"message": "canceling statement due to statement timeout"}, 500)
+            return self.say({"message": "canceling statement due to statement timeout"}, 500) if body.get("genres") == ["Everything"] else self.say(FOUND)
         if name == "discover_check":
             return self.say([CHECK["Tune (X Remix)"] if s.get("id") == "d7" else CHECK[s["title"]] for s in body["songs"]])
         self.say([{"artist": a.get("artist", "Other"), "title": a.get("title", "Tune (X Remix)"), "answer": a["answer"]} for a in body["answers"]])
@@ -94,6 +95,26 @@ assert not bad and text == "New - Real: kept\nOther - Tune (X Remix): passed on"
 assert calls[-1] == ("discover_answer", {"answers": [{"artist": "New", "title": "Real", "answer": "keep", "reason": "for warm-up", "origin": "web"}, {"id": "d7", "answer": "pass", "link": "https://music.example/Tune%20%28X%20Extended%20Remix%29?i=1"}]}), calls[-1]
 n = len(calls); assert use("answer_suggestion", tracks=[{"id": "d7", "answer": "love"}])[1] and calls[-1][0] == "discover_check"
 text, bad = use("list_kept"); assert not bad and "New - Real | 2026-12-25 | for warm-up | https://music.example/Real" in text
+
+# The Discover screen of the app: the same answers as rows. A file the cloud does not have yet goes by its name.
+def screen(name, **given):
+    call = urllib.request.Request(f"http://127.0.0.1:{os.environ['MOCA_SET_AGENT_PORT']}/discover/{name}", json.dumps(given).encode(), {"X-Mocawave": "1", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(call) as got: return json.loads(got.read())
+    except urllib.error.HTTPError as error: return json.loads(error.read())
+got = screen("find", tracks=[{"path": path, "artist": "Band", "title": "Song"}, {"path": "/new.wav", "artist": "Else", "title": "Fresh"}, {"path": "/noname.wav", "artist": "", "title": "x"}], look="after", new_artists=True)
+assert got.get("known") == 1 and got["found"][0]["id"] == "d7", got
+assert calls[-1] == ("discover_like", {"ids": [str(track_id("flac:abc"))], "songs": [{"artist": "Else", "title": "Fresh"}], "look": "after", "new_artists": True, "many": 40}), calls[-1]
+n = len(calls); assert screen("find", tracks=[{"path": "/noname.wav"}]) == {"known": 0, "found": []} and len(calls) == n
+got = screen("shop", tracks=[{"id": "d7"}] + [{"artist": "a", "title": t} for t in ("Madeup", "Cover", "Mine")])["tracks"]
+assert [t["state"] for t in got] == ["same", "none", "other", "none"] and got[0]["preview"] and got[0]["link"].startswith("https://"), got
+assert screen("kept") == {"kept": [{"artist": "New", "title": "Real", "link": "https://music.example/Real"}]}
+CHECK["Real"]["have"] = "New - Real"; assert screen("kept") == {"kept": []}   # it reached the library
+assert screen("answer", tracks=[{"id": "d7", "answer": "not_now"}]) == {"saved": [True]} and calls[-1][1]["answers"][0]["answer"] == "not_now"
+assert screen("answer", tracks=[{"id": "d7", "answer": "love"}])["error"] == "bad_request"
+
+# The first search after a quiet while can pass the time limit: it is tried once more.
+slow.append(1); assert screen("find", tracks=[{"path": path}])["known"] == 1 and not slow
 
 # The shop's limit: past it, the answer says what is left instead of waiting forever.
 discover.asked[:] = [time.monotonic()] * discover.A_MINUTE

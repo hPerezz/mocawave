@@ -141,6 +141,60 @@ nonisolated enum DJSetAgent {
 
     static func connect(_ chat: String, _ on: Bool) async throws -> Chats { try await ask("chats", ["chat": chat, "on": on]) }
 
+    // MARK: New music
+
+    /// A track the person does not have, and where DJs played it.
+    struct Fresh: Decodable, Equatable, Sendable {
+        struct Seen: Decodable, Equatable, Sendable {
+            var set, on, next_to, url, credit: String?
+            /// Tracklist sites open the name with the date. The year at the end is enough.
+            var name: String? {
+                guard let set else { return nil }
+                let bare = set.replacingOccurrences(of: #"^\d{4}(-\d{2}){0,2}\s+-\s+"#, with: "", options: .regularExpression)
+                return bare == set ? set : bare + " (\(set.prefix(4)))"
+            }
+        }
+        var id, artist, title: String
+        var beside, same_set, shows: Int
+        var have_version: String?
+        var seen: [Seen]?
+    }
+
+    /// What Apple's shop has of a track. `state` is same, other (only another version), none, or later when it could not be asked yet.
+    struct Shop: Decodable, Equatable, Sendable {
+        var state: String
+        var artist, title, year, link, preview, art: String?
+        var seconds: Int?
+    }
+
+    struct Kept: Decodable, Equatable, Sendable { var artist, title: String; var link: String? }
+
+    /// `known` is how many of the tracks sent were found in the sets.
+    static func discover(_ tracks: [[String: String]], look: String, newArtists: Bool) async throws -> (known: Int, found: [Fresh]) {
+        struct Answer: Decodable { let known: Int; let found: [Fresh] }
+        let answer: Answer = try await ask("discover/find", ["tracks": tracks, "look": look, "new_artists": newArtists])
+        return (answer.known, answer.found)
+    }
+
+    static func shop(_ tracks: [[String: String]]) async throws -> [Shop] {
+        struct Answer: Decodable { let tracks: [Shop] }
+        let answer: Answer = try await ask("discover/shop", ["tracks": tracks])
+        return answer.tracks
+    }
+
+    static func kept() async throws -> [Kept] {
+        struct Answer: Decodable { let kept: [Kept] }
+        let answer: Answer = try await ask("discover/kept", [:])
+        return answer.kept
+    }
+
+    /// False when Discover did not recognise the track, so nothing was saved.
+    static func say(_ track: [String: String]) async throws -> Bool {
+        struct Answer: Decodable { let saved: [Bool] }
+        let answer: Answer = try await ask("discover/answer", ["tracks": [track]])
+        return answer.saved.first == true
+    }
+
     // MARK: The copy in the cloud
 
     struct Cloud: Decodable, Equatable, Sendable {

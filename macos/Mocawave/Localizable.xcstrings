@@ -6444,6 +6444,446 @@
           }
         }
       }
+    },
+    "Already have it": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já tenho"
+          }
+        }
+      }
+    },
+    "Already in your library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já está na sua biblioteca"
+          }
+        }
+      }
+    },
+    "Apple Music has no preview of this track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apple Music não tem prévia desta faixa"
+          }
+        }
+      }
+    },
+    "Artists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artistas"
+          }
+        }
+      }
+    },
+    "Back in a month": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volta em um mês"
+          }
+        }
+      }
+    },
+    "Copy Artist and Title": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar artista e título"
+          }
+        }
+      }
+    },
+    "Discover compares the copy of your library in the cloud with what DJs play.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Discover compara a cópia da sua biblioteca na nuvem com o que os DJs tocam."
+          }
+        }
+      }
+    },
+    "Find New Music for This Set": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achar músicas novas para este set"
+          }
+        }
+      }
+    },
+    "Find New Music Like This": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achar músicas novas como esta"
+          }
+        }
+      }
+    },
+    "From sets published by DJs. Keep only saves the name and the link: nothing is bought or downloaded.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De sets publicados por DJs. Guardar só salva o nome e o link: nada é comprado nem baixado."
+          }
+        }
+      }
+    },
+    "Hide details": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esconder detalhes"
+          }
+        }
+      }
+    },
+    "Keep": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar"
+          }
+        }
+      }
+    },
+    "Kept": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardada"
+          }
+        }
+      }
+    },
+    "Kept %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardadas %lld"
+          }
+        }
+      }
+    },
+    "Like “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como “%@”"
+          }
+        }
+      }
+    },
+    "Listen to 30 seconds": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir 30 segundos"
+          }
+        }
+      }
+    },
+    "Looking through the sets…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procurando nos sets…"
+          }
+        }
+      }
+    },
+    "New": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novas"
+          }
+        }
+      }
+    },
+    "Next to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao lado de %@"
+          }
+        }
+      }
+    },
+    "next to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ao lado de %@"
+          }
+        }
+      }
+    },
+    "No set has this track yet, so this starts from its artist.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum set tem esta faixa ainda, então a busca parte do artista."
+          }
+        }
+      }
+    },
+    "Not found on Apple Music": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não achei no Apple Music"
+          }
+        }
+      }
+    },
+    "Not my style": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é meu estilo"
+          }
+        }
+      }
+    },
+    "Nothing kept yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada guardado ainda"
+          }
+        }
+      }
+    },
+    "Nothing new from here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada novo a partir daqui"
+          }
+        }
+      }
+    },
+    "Only another version there: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lá só tem outra versão: %@"
+          }
+        }
+      }
+    },
+    "Only new artists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só artistas novos"
+          }
+        }
+      }
+    },
+    "Open Cloud Settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir os ajustes da nuvem"
+          }
+        }
+      }
+    },
+    "Pass": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passar"
+          }
+        }
+      }
+    },
+    "Played after": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocadas depois"
+          }
+        }
+      }
+    },
+    "Played in %lld shows": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocada em %lld programas"
+          }
+        }
+      }
+    },
+    "Played in 1 show": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocada em 1 programa"
+          }
+        }
+      }
+    },
+    "Same sets": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmos sets"
+          }
+        }
+      }
+    },
+    "Same sets: played on the same nights. Played after: what DJs mixed right after it. Artists: one track from each artist.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesmos sets: tocadas nas mesmas noites. Tocadas depois: o que os DJs mixaram logo depois dela. Artistas: uma faixa de cada artista."
+          }
+        }
+      }
+    },
+    "Search on Beatport": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar no Beatport"
+          }
+        }
+      }
+    },
+    "Show details": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar detalhes"
+          }
+        }
+      }
+    },
+    "Start from your whole library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir da biblioteca inteira"
+          }
+        }
+      }
+    },
+    "Take out of Kept": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar das guardadas"
+          }
+        }
+      }
+    },
+    "The sets do not have this music yet. Try another track, or your whole library.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os sets ainda não têm esta música. Tente outra faixa ou a biblioteca inteira."
+          }
+        }
+      }
+    },
+    "This answer was not saved. Try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta resposta não foi salva. Tente de novo."
+          }
+        }
+      }
+    },
+    "This start is too wide to answer in time. Try fewer tracks, or one genre.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta busca é grande demais para responder a tempo. Tente de novo ou parta de uma faixa."
+          }
+        }
+      }
+    },
+    "Tracklist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista do set"
+          }
+        }
+      }
+    },
+    "Tracks you keep wait here until they are in your library.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As faixas que você guarda esperam aqui até entrarem na sua biblioteca."
+          }
+        }
+      }
+    },
+    "You have another version: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você tem outra versão: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

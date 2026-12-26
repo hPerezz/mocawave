@@ -760,6 +760,7 @@ struct DJLiveSetView: View {
         DJTagMenu(signals: signals, url: url, metadata: session.queue.results[url])
         DJOpinionMenu(signals: signals, url: url) { session.commenting = url }
         DJLinkMenu(session: session, url: url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL) { play($0, nil) }
+        Button("Find New Music Like This") { session.discoverFrom(.track(session.shown(url))) }
         DJAddMenu(title: "Also Add to", session: session, sets: library, url: url)
         Divider()
         Menu(inSet ? "Move to" : "Add to") {

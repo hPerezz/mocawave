@@ -25,6 +25,10 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/playlists   {} -> {"playlists": [{"id", "name", "tracks": [paths], "changed", "gone"}]}, the ones made in Mocawave
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
+    POST /discover/find     {"tracks": [{"path", "artist", "title"}], "look", "new_artists"} -> {"known", "found": [...]}, new music, see discover.py
+    POST /discover/shop     {"tracks": [{"id"} or {"artist", "title"}]} -> {"tracks": [{"state", "link", "preview", "art", ...}]}, asked of Apple
+    POST /discover/answer   {"tracks": [{"id" or "artist" and "title", "answer", "reason", "link"}]} -> {"saved": [bool]}
+    POST /discover/kept     {} -> {"kept": [{"artist", "title", "link"}]}, without what is already in the library
     GET  /stems?path=       what somebody already made of this audio: {"status": "ready", "key", "manifest"} or "unknown"
     GET  /midi?path=&bpm=   the same for MIDI; without bpm, the older kind
     GET  /stems/file?key=&name=  and  /midi/file?key=&name=   one of its files, straight from the cloud
@@ -222,6 +226,8 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "cloud" and key in ("enter", "leave", "look", "playlists", "send"):
                 self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave,
                                  "look": lambda: CLOUD.look(body["root"], body["files"]), "playlists": CLOUD.playlists, "send": CLOUD.send}[key]())
+            elif route == "discover" and key in discover.APP:
+                self.reply(200, discover.screen(key, body, CLOUD))
             elif route == "result" and key in Turn.waiting:
                 Turn.waiting[key].put({"text": str(body.get("text", "")), "error": bool(body.get("error"))})
                 self.reply(200, {"ok": True})

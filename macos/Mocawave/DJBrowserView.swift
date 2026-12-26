@@ -17,6 +17,7 @@ final class DJBrowserSession: ObservableObject {
         case smart(UUID)
         case tag(String)
         case rekordbox(String)
+        case discover
     }
 
     let folderStore = DJFolderStore()
@@ -37,6 +38,7 @@ final class DJBrowserSession: ObservableObject {
     let names = DJTrackNames()
     let sets = DJLiveSetStore()
     let places = DJScrollPlaces()
+    let discover = DJDiscover()
     private(set) lazy var rekordbox = DJRekordboxLibrary(directory: queue.cacheDirectory.deletingLastPathComponent())
     /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
     @Published var holdsPlayer = false
@@ -68,6 +70,7 @@ final class DJBrowserSession: ObservableObject {
     @Published var bookmarkError = false
 
     init() {
+        discover.files = { [weak self] in self?.discoverFiles($0) ?? [] }
         queueObservation = queue.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
@@ -183,7 +186,7 @@ final class DJBrowserSession: ObservableObject {
                 if !allTracks.contains(selection) { self.selection = nil }
             case .favorites:
                 if !favorites.contains(selection) { self.selection = nil }
-            case .opened, .pending, .liveSet, .smart, .tag, .rekordbox: break
+            case .opened, .pending, .liveSet, .smart, .tag, .rekordbox, .discover: break
             }
         }
     }
@@ -576,7 +579,7 @@ struct DJBrowserView: View {
         case .folder, .rekordbox, .smart, .favorites, .tag:
             let tracks = plainTracks
             return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
-        case .all, .opened, .pending, .liveSet: return nil
+        case .all, .opened, .pending, .liveSet, .discover: return nil
         }
     }
 
@@ -593,6 +596,7 @@ struct DJBrowserView: View {
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.name ?? "Set"
         case .all: return String(localized: "Library")
         case .favorites: return String(localized: "Favorites")
+        case .discover: return "Discover"
         case .opened: return String(localized: "Open tracks")
         case .pending: return String(localized: "Metadata queue")
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
@@ -631,6 +635,7 @@ struct DJBrowserView: View {
         switch session.source {
         case .all: return session.allTracks
         case .favorites: return session.favorites
+        case .discover: return []
         case .opened: urls = Set(openTracks)
         case .pending: return session.queue.pending
         case .folder(let url): return session.folders[url] ?? []
@@ -728,6 +733,8 @@ struct DJBrowserView: View {
                                   seek: { url, seconds in jump(to: url, at: seconds, playing: store.selected.viewModel.isPlaying) },
                                   analyze: open)
                         .id(id)
+                } else if session.source == .discover, found == nil {
+                    DJDiscoverView(session: session, discover: session.discover, player: store.selected.viewModel)
                 } else {
                     trackList
                 }
@@ -824,6 +831,7 @@ struct DJBrowserView: View {
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 10)
             sourceRow(String(localized: "All tracks"), icon: "music.note.list", count: session.allTracks.count, source: .all)
+            sourceRow("Discover", icon: "binoculars", count: nil, source: .discover)
             if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
             sourceRow(String(localized: "Analysis queue"), icon: "list.bullet", count: session.queue.pending.count, source: .pending)
             if !session.queue.failed.isEmpty {
@@ -985,6 +993,8 @@ struct DJBrowserView: View {
         sourceRow(item.name, icon: "moon.stars", count: item.order.count, source: .liveSet(item.id))
             .help("\(item.name) · \(item.minutes) min")
             .contextMenu {
+                Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
+                Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
                 Button("Duplicate") {
                     if let copy = liveSets.duplicate(item.id) { session.source = .liveSet(copy) }
                 }
@@ -1052,7 +1062,7 @@ struct DJBrowserView: View {
         .accessibilityLabel(label)
     }
 
-    private func sourceRow(_ title: String, icon: String, count: Int, source target: DJBrowserSession.Source) -> some View {
+    private func sourceRow(_ title: String, icon: String, count: Int?, source target: DJBrowserSession.Source) -> some View {
         Button {
             session.open(target)
         } label: {
@@ -1063,7 +1073,7 @@ struct DJBrowserView: View {
                 Spacer()
                 if case .folder(let url) = target, session.scanning.contains(url) {
                     ProgressView().controlSize(.small)
-                } else {
+                } else if let count {
                     Text(String(count))
                         .monospacedDigit()
                         .foregroundColor(.secondary)
@@ -1240,6 +1250,7 @@ struct DJBrowserView: View {
                     Button("Remove from Playlist") { session.removeFromPlaylist(url, list) }
                 }
                 DJLinkMenu(session: session, url: url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL) { playTrack($0) }
+                Button("Find New Music Like This") { session.discoverFrom(.track(session.shown(url))) }
                 Divider()
                 DJTagMenu(signals: session.signals, url: url, metadata: session.queue.results[url])
                 if session.signals.astra, session.signals.heard[url]?.by != "astra" {
@@ -1267,6 +1278,7 @@ struct DJBrowserView: View {
                   PlaybackSpaceShortcut.accepts(event, in: windowRef) else { return event }
             if !event.isARepeat {
                 let vm = store.selected.viewModel
+                if session.source == .discover, query.isEmpty, !vm.isPlaying, session.discover.space() { return nil }
                 if vm.duration > 0 {
                     vm.togglePlay()
                 } else if !vm.isPreparingAudio, let url = session.selection, found?.hits.contains(where: { $0.url == url }) ?? tracks.contains(url) {

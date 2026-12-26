@@ -80,6 +80,18 @@ def own(ids, cloud):
 
 # Finding
 
+def search(cloud, body):
+    """The first search after a quiet while reads from disk and can pass the time limit. The second finds it warm."""
+    for last in (False, True):
+        try:
+            return rpc(cloud, "discover_like", body)
+        except Problem as problem:
+            if "statement timeout" not in getattr(problem, "told", ""):
+                raise
+            if last:
+                raise Told("This start is too wide to answer in time. Try fewer tracks, or one genre.") from None
+
+
 def like(given, cloud):
     ids, artists, genres = words(given, "tracks", 500), words(given, "artists", 30), words(given, "genres", 10)
     named = songs(given.get("songs") or [], "songs", 50)
@@ -93,13 +105,8 @@ def like(given, cloud):
     found, missing = own(ids, cloud)
     if ids and not found and not (artists or genres or named):
         raise Told("These tracks are not in the cloud copy yet, so Discover does not know them. Send them in songs, with artist and title.")
-    try:
-        got = rpc(cloud, "discover_like", {"ids": list(found.values()), "songs": named, "artists": artists, "genres": genres, "look": look,
-                                           "new_artists": given.get("new_artists") is True, "since": since, "many": max(1, min(many, 60))})
-    except Problem as problem:
-        if "statement timeout" in getattr(problem, "told", ""):
-            raise Told("This start is too wide to answer in time. Try fewer tracks, or one genre.") from None
-        raise
+    got = search(cloud, {"ids": list(found.values()), "songs": named, "artists": artists, "genres": genres, "look": look,
+                         "new_artists": given.get("new_artists") is True, "since": since, "many": max(1, min(many, 60))})
     return tell(quiet(got, cloud), missing)
 
 
@@ -188,7 +195,7 @@ def best(row, results):
         return None
     wrong, _, _, r = min(fits, key=lambda f: f[:3])
     return {"artist": r.get("artistName"), "title": r.get("trackName"), "year": (r.get("releaseDate") or "")[:4], "album": r.get("collectionName"),
-            "seconds": round((r.get("trackTimeMillis") or 0) / 1000), "link": (r.get("trackViewUrl") or "").replace("&uo=4", ""), "preview": r.get("previewUrl"), "same": not wrong}
+            "seconds": round((r.get("trackTimeMillis") or 0) / 1000), "link": (r.get("trackViewUrl") or "").replace("&uo=4", ""), "preview": r.get("previewUrl"), "art": r.get("artworkUrl100"), "same": not wrong}
 
 
 def turn(until):
@@ -234,10 +241,8 @@ def shop(rows, cloud):
     return [found[k] if k in found else kept[k]["is"] for k in keys]
 
 
-def propose(given, cloud):
-    sent = songs(given.get("tracks"), "tracks", MOST, ids=True)
-    if not sent:
-        raise Told("Send at least one track.")
+def checked(sent, cloud):
+    """Each track as the database knows it for this person, with what the shop has of the ones that are new to them in "there"."""
     rows = rpc(cloud, "discover_check", {"songs": sent})
     look = []
     for r in rows:
@@ -248,8 +253,15 @@ def propose(given, cloud):
             look.append(r)
     for r, there in zip(look, shop(look, cloud)):
         r["there"] = there
+    return rows
+
+
+def propose(given, cloud):
+    sent = songs(given.get("tracks"), "tracks", MOST, ids=True)
+    if not sent:
+        raise Told("Send at least one track.")
     lines, wait = [], False
-    for n, r in enumerate(rows, 1):
+    for n, r in enumerate(checked(sent, cloud), 1):
         name, parts = f"{n}. " + song(r), []
         if not (r.get("base") and r.get("names")):
             lines.append(f"{n}. Unknown: send its artist and title.")
@@ -287,7 +299,7 @@ def propose(given, cloud):
 
 # Remembering
 
-def answer(given, cloud):
+def save(given, cloud):
     sent = songs(given.get("tracks"), "tracks", 50, ids=True)
     if not sent:
         raise Told("Send at least one track.")
@@ -303,13 +315,21 @@ def answer(given, cloud):
         s.pop("link", None)
         if link and re.fullmatch(r"https://\S{3,490}", link):
             s["link"] = link
-    done = rpc(cloud, "discover_answer", {"answers": sent})
+    return rpc(cloud, "discover_answer", {"answers": sent})
+
+
+def answer(given, cloud):
+    done = save(given, cloud)
     said = {"keep": "kept", "pass": "passed on", "have": "marked as already theirs", "not_now": "left for later", "undo": "forgotten", "unknown": "NOT SAVED: not found, send its artist and title"}
     return "\n".join(f"{song(d)}: {said[d['answer']]}" for d in done)
 
 
+def all_kept(cloud):
+    return cloud.ask("/rest/v1/discover_answers?select=artist,title,link,origin,reason,answered_at&answer=eq.keep&order=answered_at.desc&limit=200", headers={"Accept-Profile": "mocawave"}, timeout=20)
+
+
 def listed(given, cloud):
-    rows = cloud.ask("/rest/v1/discover_answers?select=artist,title,link,origin,reason,answered_at&answer=eq.keep&order=answered_at.desc&limit=200", headers={"Accept-Profile": "mocawave"}, timeout=20)
+    rows = all_kept(cloud)
     if not rows:
         return "Nothing kept yet."
     return f"{len(rows)} kept, newest first. Nothing was bought or downloaded.\n" + "\n".join(
@@ -325,3 +345,49 @@ def guide(given, cloud):
 
 
 DOES = {"discover_like": like, "propose_tracks": propose, "search_guide": guide, "answer_suggestion": answer, "list_kept": listed}
+
+
+# The same, for the Discover screen of the app: names in, rows out
+
+def app_find(given, cloud):
+    """Starts from files of the library: {"tracks": [{"path", "artist", "title"}], "look", "new_artists"}."""
+    known, ids, named = read(cloud.folder / "ids.json", {}), set(), []
+    for t in given.get("tracks") or []:
+        audio = (known.get(t["path"]) or [None] * 3)[2]
+        if audio:
+            ids.add(str(track_id(audio)))
+        elif len(named) < 50 and t.get("artist") and t.get("title"):   # not in the cloud copy yet: by name
+            named.append({"artist": t["artist"][:300], "title": t["title"][:300]})
+    look = given.get("look") if given.get("look") in ("vibe", "after", "artists") else "vibe"
+    if not (ids or named):
+        return {"known": 0, "found": []}
+    got = search(cloud, {"ids": sorted(ids), "songs": named, "look": look, "new_artists": given.get("new_artists") is True, "many": 40})
+    return {"known": got["start"]["in_sets"], "found": got["found"]}
+
+
+def app_shop(given, cloud):
+    """Link, cover and preview, in the order asked. A track that could not be looked up yet says "later"."""
+    rows = checked(songs(given.get("tracks"), "tracks", MOST, ids=True), cloud)
+    told = []
+    for r in rows:
+        there = r.get("there")
+        state = "later" if there == "later" else "none" if not there else "same" if there["same"] else "other"
+        told.append({"state": state, **({k: there.get(k) for k in ("artist", "title", "year", "seconds", "link", "preview", "art")} if state in ("same", "other") else {})})
+    return {"tracks": told}
+
+
+def app_kept(given, cloud):
+    """What they kept and still do not have."""
+    rows = all_kept(cloud)
+    there = rpc(cloud, "discover_check", {"songs": [{"artist": r["artist"], "title": r["title"]} for r in rows]}) if rows else []
+    return {"kept": [{"artist": r["artist"], "title": r["title"], "link": r.get("link")} for r, t in zip(rows, there) if not t.get("have")]}
+
+
+APP = {"find": app_find, "shop": app_shop, "kept": app_kept, "answer": lambda given, cloud: {"saved": [d["answer"] != "unknown" for d in save(given, cloud)]}}
+
+
+def screen(name, given, cloud):
+    try:
+        return APP[name](given, cloud)
+    except Told as told:
+        raise Problem("bad_request", str(told)) from None
