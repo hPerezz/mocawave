@@ -16,9 +16,9 @@ struct DJLibraryOutline: View {
             VStack(spacing: 0) {
                 Canvas { context, size in
                     Self.bar(context, x: sidebar ? 74 : 144, middle: size.height / 2, width: 120, height: 13, 0.13)
-                    if !sidebar { Self.bar(context, x: size.width - 282, middle: size.height / 2, width: 264, height: 28, 0.07) }
+                    Self.bar(context, x: size.width - 282, middle: size.height / 2, width: 264, height: 28, 0.07)
                 }
-                .frame(height: 44)
+                .frame(height: 46)
                 Divider()
                 Canvas { context, size in if playing { Self.drawPlayer(context, size) } else { Self.bar(context, x: 18, middle: size.height / 2, width: 230, height: 9, 0.08) } }
                     .frame(height: playing ? Self.playerHeight : 42)
@@ -54,8 +54,7 @@ struct DJLibraryOutline: View {
     private static func width(_ row: Int, _ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * CGFloat((row * 37 + 11) % 50) / 50 }
 
     private static func drawSidebar(_ context: GraphicsContext, _ size: CGSize) {
-        bar(context, x: 12, middle: 52, width: size.width - 24, height: 28, 0.07)
-        var y: CGFloat = 100, row = 0
+        var y: CGFloat = 62, row = 0
         for count in [2, 3, 3, 8] {
             bar(context, x: 22, middle: y, width: 54, height: 8, 0.09)
             y += 26

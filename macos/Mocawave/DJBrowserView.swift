@@ -688,7 +688,7 @@ struct DJBrowserView: View {
                         }
                     }
                     Spacer()
-                    if !session.sidebarVisible { searchField.frame(maxWidth: 264) }
+                    searchField.frame(maxWidth: 264)
                 }
                 .padding(.leading, session.sidebarVisible ? 16 : 86)
                 .padding(.trailing, 18).padding(.vertical, 9)
@@ -822,7 +822,6 @@ struct DJBrowserView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            searchField.padding(.bottom, 2)
             ScrollView {
             VStack(alignment: .leading, spacing: 1) {
             DJSidebarSection(title: "Library", open: $showsLibrary)
@@ -1059,7 +1058,7 @@ struct DJBrowserView: View {
                             selected: session.source == target || target == .all && session.source == .favorites, working: working) { session.open(target) }
     }
 
-    /// On top of the left menu, or by the page's title while the menu is hidden.
+    /// At the right end of the header, on every page.
     private var searchField: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").foregroundColor(.secondary)
