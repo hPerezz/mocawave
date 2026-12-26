@@ -9,6 +9,7 @@ nonisolated struct DJTrackName: Equatable, Sendable {
         func clean(_ text: String?) -> String? {
             let value = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             // Download sites sign the end of a title: "Song (Extended Mix) www.site.com", "Song [site.com]".
+            guard value.contains(".") else { return value.isEmpty ? nil : value }
             let bare = value.replacingOccurrences(of: #"[\s_-]*(?:[\[(]\s*(?:www\.)?[\w-]+\.(?:com|net|org|info|me|ru|club|vip)\s*[\])]|\bwww\.[\w.-]+)\s*$"#,
                                                   with: "", options: [.regularExpression, .caseInsensitive])
             return bare.isEmpty ? (value.isEmpty ? nil : value) : bare

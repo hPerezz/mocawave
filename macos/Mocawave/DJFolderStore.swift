@@ -25,6 +25,16 @@ final class DJFolderStore {
 
     private(set) var unavailableCount = 0
 
+    /// Every item kept, also the ones that cannot be reached now.
+    var paths: [String] { records.map(\.path) }
+
+    func forget(_ path: String) {
+        records.removeAll { $0.path == path }
+        for url in active where canonicalPath(url) == path { url.stopAccessingSecurityScopedResource() }
+        active.removeAll { canonicalPath($0) == path }
+        save()
+    }
+
     init(defaults: UserDefaults = .standard, storageKey: String = "DJFolderStore.bookmarks.v1", directories: Bool = true) {
         self.defaults = defaults
         self.storageKey = storageKey

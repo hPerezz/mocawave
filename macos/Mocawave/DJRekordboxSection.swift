@@ -91,7 +91,7 @@ struct DJRekordboxNotice: View {
                 if gone > 0 { Label("Not found on this Mac: \(gone)", systemImage: "questionmark.folder") }
                 if let first = closed.first {
                     Label("In folders Mocawave cannot open yet: \(closed.count)", systemImage: "lock")
-                    Button("Add Folder…") { addFolder(URL(fileURLWithPath: first.track.path).deletingLastPathComponent()) }.controlSize(.small)
+                    Button(first.track.path.hasPrefix("/Volumes/") ? "Open Disk…" : "Add Folder…") { addFolder(URL(fileURLWithPath: first.track.path).deletingLastPathComponent()) }.controlSize(.small)
                 }
                 Spacer(minLength: 0)
             }

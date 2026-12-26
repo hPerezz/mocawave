@@ -21,12 +21,13 @@ struct DJFilterChip: View {
     let icon: String
     let count: Int
     let on: Bool
+    var filled = true
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 5) {
-                Image(systemName: on ? icon + ".fill" : icon).font(.system(size: 10, weight: .semibold))
+                Image(systemName: on && filled ? icon + ".fill" : icon).font(.system(size: 10, weight: .semibold))
                 Text(title)
                 Text(verbatim: "\(count)").monospacedDigit().foregroundColor(.secondary)
             }

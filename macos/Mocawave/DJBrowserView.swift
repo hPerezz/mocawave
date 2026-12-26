@@ -20,6 +20,8 @@ final class DJBrowserSession: ObservableObject {
         case tag(String)
         case rekordbox(String)
         case discover
+        /// A folder of a disk, by its path.
+        case disk(String)
     }
 
     let folderStore = DJFolderStore()
@@ -47,6 +49,8 @@ final class DJBrowserSession: ObservableObject {
     var suggestions: [Source: DJDiscover] = [:]
     func hushSuggestions() { suggestions.values.forEach { $0.hush() } }
     private(set) lazy var rekordbox = DJRekordboxLibrary(directory: queue.cacheDirectory.deletingLastPathComponent())
+    private(set) lazy var disks = DJDisks(directory: queue.cacheDirectory.deletingLastPathComponent().appendingPathComponent("DJDisks", isDirectory: true))
+    private var disksObservation: AnyCancellable?
     /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
     @Published var holdsPlayer = false
     /// The track the artist came back from the player with, while a set may want it.
@@ -89,6 +93,9 @@ final class DJBrowserSession: ObservableObject {
         rekordboxObservation = rekordbox.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        disksObservation = disks.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // Opening a disk opens what rekordbox has on it too.
+        disks.onChange = { [weak self] in self?.rekordbox.check() }
         shelf.onArrival = { [weak self] in self?.refreshPlaylists() }
     }
 
@@ -118,6 +125,17 @@ final class DJBrowserSession: ObservableObject {
         queue.enqueue(Array(importedURLs))
         objectWillChange.send()
         return urls
+    }
+
+    /// The folders and files that were on a disk just plugged in.
+    func returnedFolders() -> [URL] {
+        guard restored else { return [] }
+        let back = folderStore.restore().map(\.standardizedFileURL).filter { folders[$0] == nil || scanFailures.contains($0) }
+        importedURLs.formUnion(fileStore.restore().map(\.standardizedFileURL))
+        explicitPlaylists.formUnion(playlistStore.restore().map(\.standardizedFileURL))
+        refreshPlaylists()
+        queue.enqueue(importedURLs.filter { queue.results[$0] == nil })
+        return back
     }
 
     private var openURLs = Set<URL>()
@@ -207,7 +225,7 @@ final class DJBrowserSession: ObservableObject {
                 if !allTracks.contains(selection) { self.selection = nil }
             case .favorites:
                 if !favorites.contains(selection) { self.selection = nil }
-            case .opened, .pending, .liveSet, .group, .smart, .tag, .rekordbox, .discover: break
+            case .opened, .pending, .liveSet, .group, .smart, .tag, .rekordbox, .discover, .disk: break
             }
         }
     }
@@ -492,6 +510,8 @@ struct DJBrowserView: View {
     @State private var setName = ""
     @FocusState private var renamingSet: Bool
     @State private var dropTargeted = false
+    /// What the search found on the disks and the library does not have.
+    @State private var onDisks: [DJDiskIndex.Song] = []
     @AppStorage("DJSidebar.folders") private var showsFolders = true
     @AppStorage("DJSidebar.library") private var showsLibrary = true
     @AppStorage("DJSidebar.sets") private var showsSets = true
@@ -534,6 +554,7 @@ struct DJBrowserView: View {
         return nil
     }
 
+    private var diskPath: String? { if case .disk(let path) = session.source { return path } else { return nil } }
     private var rekordboxID: String? {
         if case .rekordbox(let id) = session.source { return id }
         return nil
@@ -617,7 +638,7 @@ struct DJBrowserView: View {
         case .all, .folder, .group, .rekordbox, .smart, .favorites, .tag:
             let tracks = plainTracks
             return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
-        case .opened, .pending, .liveSet, .discover: return nil
+        case .opened, .pending, .liveSet, .discover, .disk: return nil
         }
     }
 
@@ -635,6 +656,7 @@ struct DJBrowserView: View {
         case .all: return String(localized: "Library")
         case .favorites: return String(localized: "Favorites")
         case .discover: return "Discover"
+        case .disk(let path): return session.disks.disks.first { $0.root == path }?.name ?? (path as NSString).lastPathComponent
         case .opened: return String(localized: "Open tracks")
         case .pending: return String(localized: "Metadata queue")
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
@@ -675,6 +697,7 @@ struct DJBrowserView: View {
         case .all: return session.allTracks
         case .favorites: return session.favorites
         case .discover: return []
+        case .disk(let path): return session.disks.index(holding: path)?.songs(in: path).map(\.url) ?? []
         case .opened: urls = Set(openTracks)
         case .pending: return session.queue.pending
         case .folder(let url): return session.folders[url] ?? []
@@ -723,7 +746,7 @@ struct DJBrowserView: View {
                         }
                     }
                     Spacer()
-                    searchField.frame(maxWidth: 264)
+                    searchField.frame(maxWidth: 264).background(diskWatch)
                 }
                 .padding(.leading, session.sidebarVisible ? 16 : 86)
                 .padding(.trailing, 18).padding(.vertical, 9)
@@ -761,6 +784,8 @@ struct DJBrowserView: View {
                         .id(id)
                 } else if session.source == .discover, found == nil {
                     DJDiscoverView(session: session, discover: session.discover, player: store.selected.viewModel)
+                } else if case .disk(let path) = session.source, found == nil {
+                    diskPage(path)
                 } else {
                     tableFilters
                     trackList
@@ -771,7 +796,9 @@ struct DJBrowserView: View {
         }
         .task(id: DJSearchInput(query: query, tracks: session.allTracks.count, read: session.queue.results.count, heard: session.signals.heard.count,
                                 labels: session.signals.labels.count, opinions: session.signals.opinions, sets: query.isEmpty ? [] : liveSets.sets, links: session.signals.book.links ?? [])) {
-            lastFound = query.isEmpty ? nil : session.look(for: query, extra: tracks)
+            lastFound = query.isEmpty ? nil : session.look(for: query, extra: diskPath == nil ? tracks : [])
+            onDisks = query.count < 2 ? [] : session.disks.find(query)
+            if !query.isEmpty { session.compareDisks() }
         }
         .configureWindow { window in windowRef = window }
         // Closing a panel hands the keyboard back to the first field, which is the set's name: nobody asked to rename.
@@ -855,6 +882,22 @@ struct DJBrowserView: View {
         }
     }
 
+    private func diskPage(_ path: String) -> some View {
+        DJDiskView(session: session, disks: session.disks, path: path, playing: store.selected.viewModel.loadedURL?.standardizedFileURL, play: { url in
+            searchFocused = false
+            session.selection = url
+            playTrack(url)
+        }, carry: { carry($0) }) { diskMenu($0) }.id(path)
+    }
+
+    /// Follows the disks from every page.
+    private var diskWatch: some View {
+        Color.clear
+        .onChange(of: session.disks.owned) { _ in if !query.isEmpty { onDisks = session.disks.find(query) } }
+        // What the library had on a disk comes back with it.
+        .onChange(of: session.disks.arrivals) { _ in addFolders(session.returnedFolders(), remember: false) }
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView {
@@ -932,6 +975,10 @@ struct DJBrowserView: View {
                     ForEach(session.diskFolders, id: \.self) { folderRow($0) }
                 }
             }
+            DJDiskSection(disks: session.disks, selected: diskPath, open: { disk in
+                session.open(.disk(disk.root))
+                if disk.connected, !disk.granted { session.openDisk(disk) }
+            }, add: { session.openDisk(nil) })
             DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
                 sourceRow(title, icon: icon, count: count, source: source, tint: .secondary)
             }
@@ -1264,6 +1311,15 @@ struct DJBrowserView: View {
                     DJSearchHeading(title: "Sounds alike in your library")
                     ForEach(found.alike, id: \.url) { row($0.url, columns: columns, said: $0.shares, grip: nil) }
                 }
+                if !onDisks.isEmpty {
+                    DJSearchHeading(title: "On your disks, not in the library")
+                    ForEach(onDisks) { song in
+                        let there = session.disks.disk(holding: song.url.path)
+                        DJDiskSongRow(song: song, inLibrary: false, others: session.disks.others(song), playing: store.selected.viewModel.loadedURL?.standardizedFileURL == song.url,
+                                      connected: there?.connected == true, disk: there?.name, add: { session.keep(song.url) }, play: { playTrack(song.url) })
+                            .contextMenu { if there?.connected == true { diskMenu(song.url) } }
+                    }
+                }
             }
             .background(DJScrollKeeper(places: session.places, key: [AnyHashable(session.source), AnyHashable(found.query)]))
         }
@@ -1304,6 +1360,14 @@ struct DJBrowserView: View {
         return provider
     }
 
+    @ViewBuilder private func diskMenu(_ url: URL) -> some View {
+        Button("Add to Library") { session.keep(url) }
+        DJAddMenu(session: session, sets: liveSets, url: url)
+        Divider()
+        Button("Show Its Folder") { session.open(.disk((url.path as NSString).deletingLastPathComponent)) }
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
+
     /// `said` is why a search shows the track. Everything else known about it is in the card.
     private func row(_ url: URL, columns: DJColumns, said: [String]? = nil, grip: (() -> NSItemProvider)?) -> some View {
         DJBrowserTrackRow(
@@ -1314,6 +1378,7 @@ struct DJBrowserView: View {
             waveformQueue: session.waveformQueue, columns: columns,
             selected: session.selection == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url, peek: peek, grip: grip,
             play: { session.selection = url; playTrack(url, at: $0) })
+            .opacity(session.disks.away(url) == nil ? 1 : 0.45)
             .onTapGesture(count: 2) {
                 searchFocused = false
                 session.selection = url
@@ -1395,6 +1460,10 @@ struct DJBrowserView: View {
     }
 
     private func playTrack(_ url: URL, at seconds: Double? = nil) {
+        if let disk = session.disks.away(url) {
+            session.importFeedback = String(localized: "Connect the disk “\(disk)” to play this track")
+            return
+        }
         if let seconds { return jump(to: url, at: seconds, playing: true) }
         let tab = store.open(url)
         if tab.viewModel.duration > 0 && !tab.viewModel.isPlaying && !tab.viewModel.isPreparingAudio {
@@ -1464,6 +1533,13 @@ struct DJBrowserView: View {
 
     /// Asks for the folder a rekordbox track is in, without leaving the playlist.
     private func pickFolder(at folder: URL) {
+        // On a disk, opening the disk is enough, and it opens every playlist kept there.
+        if let disk = session.disks.disks.first(where: { $0.isVolume && !$0.granted && folder.path.hasPrefix($0.root) }) {
+            let source = session.source
+            session.openDisk(disk)
+            session.source = source
+            return
+        }
         let source = session.source
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

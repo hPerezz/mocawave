@@ -8034,6 +8034,386 @@
           }
         }
       }
+    },
+    "Disks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discos"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir"
+          }
+        }
+      }
+    },
+    "Click Allow to look through “%@”. Mocawave only reads it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique em Permitir para ver o que há em “%@”. O Mocawave só lê."
+          }
+        }
+      }
+    },
+    "Choose a disk or folder to look through. Mocawave only reads it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um disco ou pasta para ver. O Mocawave só lê."
+          }
+        }
+      }
+    },
+    "%lld tracks from “%@” are in the library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld faixas de “%2$@” estão na biblioteca"
+          }
+        }
+      }
+    },
+    "Look through another folder, such as the one of a cloud drive": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver outra pasta, como a de um drive na nuvem"
+          }
+        }
+      }
+    },
+    "Look through another folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver outra pasta"
+          }
+        }
+      }
+    },
+    "Not connected. You still see what is on it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectado. Você ainda vê o que há nele."
+          }
+        }
+      }
+    },
+    "%@ · %@ free": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ livres"
+          }
+        }
+      }
+    },
+    "Read Again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler de novo"
+          }
+        }
+      }
+    },
+    "Stop Looking Through It": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de ver este disco"
+          }
+        }
+      }
+    },
+    "Forget This Disk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquecer este disco"
+          }
+        }
+      }
+    },
+    "Could not read this disk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu para ler este disco"
+          }
+        }
+      }
+    },
+    "This disk is not connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este disco não está conectado"
+          }
+        }
+      }
+    },
+    "Plug it in and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte e tente de novo."
+          }
+        }
+      }
+    },
+    "See what is on “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja o que há em “%@”"
+          }
+        }
+      }
+    },
+    "Mocawave only reads the disk. Nothing enters the library or is analyzed until you choose it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mocawave só lê o disco. Nada entra na biblioteca nem é analisado até você escolher."
+          }
+        }
+      }
+    },
+    "Open Disk…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir disco…"
+          }
+        }
+      }
+    },
+    "Add %lld tracks to the library?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar %lld faixas à biblioteca?"
+          }
+        }
+      }
+    },
+    "Add to Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar à biblioteca"
+          }
+        }
+      }
+    },
+    "Each one goes to the analysis queue. The files stay on the disk.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada uma entra na fila de análise. Os arquivos ficam no disco."
+          }
+        }
+      }
+    },
+    "Not in the library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora da biblioteca"
+          }
+        }
+      }
+    },
+    "Show only songs the library does not have, in any folder or format": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar só músicas que a biblioteca não tem, em qualquer pasta ou formato"
+          }
+        }
+      }
+    },
+    "View": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exibição"
+          }
+        }
+      }
+    },
+    "By folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por pasta"
+          }
+        }
+      }
+    },
+    "All tracks in here, each song once": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as faixas daqui, cada música uma vez"
+          }
+        }
+      }
+    },
+    "No music here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma música aqui"
+          }
+        }
+      }
+    },
+    "Only folders with music show up.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só aparecem pastas com música."
+          }
+        }
+      }
+    },
+    "The library already has every song in here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A biblioteca já tem todas as músicas daqui."
+          }
+        }
+      }
+    },
+    "%@ free": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ livres"
+          }
+        }
+      }
+    },
+    "Not connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectado"
+          }
+        }
+      }
+    },
+    "In the library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na biblioteca"
+          }
+        }
+      }
+    },
+    "Add Folder to Library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar pasta à biblioteca"
+          }
+        }
+      }
+    },
+    "The library has this song": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A biblioteca tem esta música"
+          }
+        }
+      }
+    },
+    "Also on %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Também em %@"
+          }
+        }
+      }
+    },
+    "On your disks, not in the library": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nos seus discos, fora da biblioteca"
+          }
+        }
+      }
+    },
+    "Show Its Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar a pasta dela"
+          }
+        }
+      }
+    },
+    "Connect the disk “%@” to play this track": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte o disco “%@” para tocar esta faixa"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

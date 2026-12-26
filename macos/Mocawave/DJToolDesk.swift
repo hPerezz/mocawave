@@ -69,6 +69,9 @@ final class DJToolDesk {
             return "Done.\n" + (try await tools(set.id).run("get_set", [:]).text)
         case "export_set": return try await export(set(input))
         case "export_playlist": return try await export(playlist: input)
+        case "list_disks": return disks
+        case "browse_disk": return try browse(input)
+        case "add_to_library": return try await addToLibrary(input)
         case "list_playlists": return playlists
         case "get_playlist": return try playlist(input)
         case "add_to_playlist": return try addToPlaylist(input)
@@ -192,6 +195,66 @@ final class DJToolDesk {
         \(Self.importing("set"))
         """
     }
+
+    // MARK: Disks
+
+    private var disks: String {
+        let lines = session.disks.disks.map { disk in
+            let count = session.disks.indexes[disk.root]?.songs.count
+            let state = !disk.granted ? "not open yet: the person clicks it under Disks in the left menu and allows it" : disk.connected ? "connected" : "not connected, from what was there last time"
+            return "\(Self.id(disk: disk)) | \(disk.name) | \(state)" + (count.map { " | \($0) tracks" } ?? "")
+        }
+        return lines.isEmpty ? "No disk is connected. The person can also add a folder with the plus beside Disks in the left menu." : lines.joined(separator: "\n")
+    }
+
+    private func disk(_ input: [String: Any]) throws -> (DJDisk, DJDiskIndex) {
+        let id = input["disk"] as? String ?? ""
+        guard let disk = session.disks.disks.first(where: { Self.id(disk: $0) == id }) else { throw Refusal(text: "There is no disk with this id. See list_disks.") }
+        guard disk.granted else { throw Refusal(text: "The person has not opened \(disk.name) yet. They click it under Disks in the left menu and allow it.") }
+        guard let index = session.disks.indexes[disk.root] else { throw Refusal(text: "\(disk.name) is still being read. Ask again in a moment.") }
+        return (disk, index)
+    }
+
+    private func folder(_ input: [String: Any], in index: DJDiskIndex) throws -> String {
+        let name = (input["folder"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/ ")), path = name.isEmpty ? index.root : index.root + "/" + name
+        guard index.folders[path] != nil else { throw Refusal(text: "There is no folder with music called \(name). Use the folders browse_disk lists, whole.") }
+        return path
+    }
+
+    private func browse(_ input: [String: Any]) throws -> String {
+        let (disk, index) = try disk(input), path = try folder(input, in: index), limit = min(max((input["limit"] as? NSNumber)?.intValue ?? 100, 1), 500)
+        session.compareDisks()
+        let query = input["query"] as? String ?? "", whole = !query.isEmpty || input["all"] as? Bool == true
+        var songs = query.isEmpty ? whole ? index.all(under: path) : index.songs(in: path) : index.find(query).filter { $0.url.path.hasPrefix(path + "/") }
+        if input["only_new"] as? Bool == true { songs = songs.filter { !session.disks.owns($0) } }
+        var lines = ["\(disk.name)\(path.dropFirst(index.root.count)): \(index.folders[path]?.count ?? 0) tracks with the folders inside, \(songs.count) listed here"]
+        if !whole { lines += (index.folders[path]?.folders ?? []).map { "folder | \($0.dropFirst(index.root.count + 1)) | \(index.folders[$0]?.count ?? 0) tracks" } }
+        lines += songs.prefix(limit).map { song in
+            let others = session.disks.others(song)
+            return ([session.names.id(of: song.url), song.title, song.artist ?? "unknown artist", song.url.pathExtension.lowercased(), session.disks.owns(song) ? "in the library" : "not in the library"]
+                + (others.isEmpty ? [] : ["also on " + others.joined(separator: ", ")])).joined(separator: " | ")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Tracks by their ids, or a whole folder of a disk.
+    private func addToLibrary(_ input: [String: Any]) async throws -> String {
+        if let ids = input["tracks"] as? [Any], !ids.isEmpty {
+            guard input["disk"] == nil else { throw Refusal(text: "Give tracks, or a disk with a folder, not both.") }
+            let tracks = try ids.map { try track(["track": $0]) }
+            if let away = tracks.lazy.compactMap(session.disks.away).first { throw Refusal(text: "The disk \(away) is not connected.") }
+            tracks.forEach(session.keep)
+            return "Done. \(tracks.count) tracks are in the library, and are being analyzed."
+        }
+        let (disk, index) = try disk(input)
+        guard disk.connected else { throw Refusal(text: "The disk \(disk.name) is not connected.") }
+        guard input["folder"] is String else { throw Refusal(text: "Say which folder. A whole disk is too much to add at once.") }
+        let path = try folder(input, in: index)
+        guard path != index.root else { throw Refusal(text: "Say which folder. A whole disk is too much to add at once.") }
+        return "Done. \(try await session.takeFolder(path)) tracks of this folder are in the library, and are being analyzed."
+    }
+
+    static func id(disk: DJDisk) -> String { "k" + DJTrackNames.short(URL(fileURLWithPath: disk.root)) }
 
     // MARK: Playlists
 
