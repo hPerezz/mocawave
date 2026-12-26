@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What is still heard of the track before while the next one is already in the player: its wave, sinking as it fades,
-/// over the stretch of the new track it plays under.
+/// What is still heard of the track before while the next one is already in the player: its wave, sinking as it fades
+/// and in inverted colours, over the stretch of the new track it plays under.
 nonisolated struct DJMixTail: Equatable, Sendable {
     /// The track it is drawn over.
     let on: URL
@@ -50,7 +50,7 @@ struct DJMixTailWave: View {
             var place = context
             place.translateBy(x: from, y: 0)
             place.clip(to: Path(CGRect(origin: .zero, size: room)))
-            WavePaint.draw(place, room, levels: tail.levels, columns: tail.columns, look: look, played: played - from)
+            WavePaint.draw(place, room, levels: tail.levels, columns: tail.columns, look: look, played: played - from, inverted: true)
             context.fill(Path(CGRect(x: played - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(MocaTheme.wavePlayed))
         }
         .allowsHitTesting(false).accessibilityHidden(true)

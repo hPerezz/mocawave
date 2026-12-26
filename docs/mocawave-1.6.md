@@ -91,7 +91,7 @@ funcionar; o resto do app continua.
   sozinha, na batida, e os graves passam de uma para a outra no meio da mixagem. A anterior toca até a outra linha
   tracejada, e a contagem embaixo da onda diz quanto falta para cada uma. Se o BPM é diferente,
   a próxima começa no BPM da anterior e só vai para o dela depois que a anterior saiu de vez. Pausar no meio deixa só a
-  faixa nova. Durante a mixagem, o resto da faixa anterior aparece por cima da onda da nova, baixando junto com o volume.
+  faixa nova. Durante a mixagem, o resto da faixa anterior aparece por cima da onda da nova, em cores invertidas, baixando junto com o volume.
 - **Pedir uma mudança:** escreva no chat conectado, com o Mocawave aberto. Por exemplo: "deixa a abertura mais calma".
 - **Banco:** as faixas que você tira esperam ali. **Adicionar** leva a faixa ao ponto do set onde ela
   encaixa melhor, e a cor diz antes se combina. **Sem lugar** mostra o ponto mais próximo, para você decidir.

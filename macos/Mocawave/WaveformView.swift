@@ -322,17 +322,21 @@ struct ColoredWaveformView: View {
     /// How much is left of a track under the end of the one before.
     static let underMix = 0.45
 
-    /// `played` is in points; what is left of it is dimmed.
+    /// `played` is in points; what is left of it is dimmed. `inverted` tells one track from another drawn under it.
     static func draw(_ context: GraphicsContext, _ size: CGSize, levels: [Float], columns: [WaveformAnalyzer.ColoredWaveformData.Column],
-                     look: WaveLook, played: CGFloat) {
+                     look: WaveLook, played: CGFloat, inverted: Bool = false) {
+        let look = columns.isEmpty ? .plain : look
+        var context = context
+        // Grey turned over is still grey: there the two tones change places instead.
+        if inverted, look != .plain { context.addFilter(.colorInvert()) }
         let count = max(1, Int((size.width + step - bar) / step)), played = min(max(played, 0), size.width)
-        switch columns.isEmpty ? .plain : look {
+        switch look {
         case .bands: bands(context, size, columns, count, played)
         case .rgb: rgb(context, size, levels, columns, count, played)
         case .plain:
             for (index, level) in WaveformResampler.resample(levels, to: count).enumerated() {
                 let bar = rect(index, level, size)
-                context.fill(Path(bar), with: .color(bar.midX < played ? MocaTheme.wavePlayed : MocaTheme.waveRemaining))
+                context.fill(Path(bar), with: .color((bar.midX < played) != inverted ? MocaTheme.wavePlayed : MocaTheme.waveRemaining))
             }
         }
     }
