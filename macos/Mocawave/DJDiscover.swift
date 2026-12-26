@@ -79,6 +79,7 @@ final class DJDiscover: ObservableObject {
     private var loaded = Date.distantPast
     /// The waves of the previews heard so far, by their address.
     @Published private(set) var waves: [String: DJWaveformBars] = [:]
+    private var drawing: Set<String> = []
     let clock = DJPreviewClock()
     private var ticking: Any?
     private var player: AVPlayer?
@@ -319,27 +320,29 @@ final class DJDiscover: ObservableObject {
 
     // MARK: Listening
 
-    func play(_ row: Row) {
+    /// Listening opens the row, where its wave is. `part` says where to start, from 0 to 1.
+    func play(_ row: Row, from part: Double = 0) {
         if playing == row.id { return hush() }
         hush()
         last = row.id
-        if let found = shop[row.id] { return begin(found.preview, row.id) }
+        opened = row.id
+        if let found = shop[row.id] { return begin(found.preview, row.id, part) }
         fetching = row.id
         Task {
             _ = await ask([row])
             guard fetching == row.id else { return }
             fetching = nil
-            begin(shop[row.id]?.preview, row.id)
+            begin(shop[row.id]?.preview, row.id, part)
         }
     }
 
-    private func begin(_ preview: String?, _ id: String) {
+    private func begin(_ preview: String?, _ id: String, _ part: Double) {
         guard let preview, let url = URL(string: preview), url.scheme == "https" else { return }
         let item = AVPlayerItem(url: url), player = AVPlayer(playerItem: item)
         ended = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.hush() }
         }
-        clock.progress = 0
+        clock.progress = part
         ticking = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak clock, weak item] time in
             MainActor.assumeIsolated {
                 guard let length = item?.duration.seconds, length.isFinite, length > 0 else { return }
@@ -348,8 +351,14 @@ final class DJDiscover: ObservableObject {
         }
         self.player = player
         playing = id
-        player.play()
-        draw(preview, url)
+        draw(preview)
+        guard part > 0 else { return player.play() }
+        Task {
+            if let length = try? await item.asset.load(.duration).seconds, length.isFinite {
+                await player.seek(to: CMTime(seconds: part * length, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            if self.player === player { player.play() }
+        }
     }
 
     /// To a part of the preview, from 0 to 1.
@@ -362,9 +371,10 @@ final class DJDiscover: ObservableObject {
     func wave(of row: Row) -> DJWaveformBars? { shop[row.id]?.preview.flatMap { waves[$0] } }
 
     /// The preview is read once for its wave, from a copy that is gone right after. Without it the line stays flat.
-    private func draw(_ preview: String, _ url: URL) {
-        guard waves[preview] == nil else { return }
+    func draw(_ preview: String) {
+        guard waves[preview] == nil, let url = URL(string: preview), url.scheme == "https", drawing.insert(preview).inserted else { return }
         Task {
+            defer { drawing.remove(preview) }
             guard let bars = await Self.bars(url) else { return }
             waves[preview] = bars
         }

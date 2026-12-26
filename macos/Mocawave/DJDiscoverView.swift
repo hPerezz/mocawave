@@ -97,7 +97,7 @@ struct DJSuggested: View {
             .overlay(alignment: .leading) { MocaTheme.suggested.opacity(0.5).frame(width: 2) }
             if discover.busy, discover.visible.isEmpty { DJRowsSkeleton(rows: 5, height: DJDiscoverRow.height) }
             ForEach(discover.visible) { row in
-                DJDiscoverRow(discover: discover, row: row, roomy: width >= DJDiscoverRow.roomy, open: session.openWishlist) { player.pause(); discover.play(row) }
+                DJDiscoverRow(discover: discover, row: row, roomy: width >= DJDiscoverRow.roomy, open: session.openWishlist) { player.pause(); discover.play(row, from: $0) }
             }
             if discover.rows.count > discover.visible.count {
                 Button("Show More") { discover.more() }.controlSize(.small).padding(.vertical, 10)
@@ -275,7 +275,7 @@ struct DJDiscoverView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(discover.visible) { row in
-                    DJDiscoverRow(discover: discover, row: row, roomy: roomy, open: session.openWishlist) { player.pause(); discover.play(row) }
+                    DJDiscoverRow(discover: discover, row: row, roomy: roomy, open: session.openWishlist) { player.pause(); discover.play(row, from: $0) }
                         .onAppear { discover.reach(row) }
                 }
                 if !discover.showsKept {
@@ -319,7 +319,8 @@ struct DJDiscoverRow: View {
     let roomy: Bool
     /// Goes to a list.
     let open: (String) -> Void
-    let play: () -> Void
+    /// From a part of the preview, from 0 to 1.
+    let play: (Double) -> Void
 
     private var there: DJSetAgent.Shop? { discover.shop[row.id] }
     private var isOpen: Bool { discover.opened == row.id }
@@ -373,9 +374,9 @@ struct DJDiscoverRow: View {
 
     private enum Place { case artist, genre, why }
 
-    /// The wave of what plays takes the place of what is missed least there. The stores stay.
+    /// The wave of what plays is in the details. With them closed, it takes the place of what is missed least. The stores stay.
     private var waveAt: Place? {
-        guard discover.playing == row.id else { return nil }
+        guard discover.playing == row.id, !isOpen else { return nil }
         return row.found != nil ? .why : roomy ? .genre : .artist
     }
 
@@ -388,7 +389,7 @@ struct DJDiscoverRow: View {
             ProgressView().controlSize(.mini).frame(width: 24, height: 24)
         } else {
             let playing = discover.playing == row.id, silent = there != nil && there?.preview == nil
-            Button(action: play) {
+            Button { withAnimation(MocaMotion.state) { play(0) } } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(silent).opacity(silent ? 0.25 : 1)
@@ -485,13 +486,11 @@ struct DJDiscoverRow: View {
         HStack(alignment: .top, spacing: 12) {
             cover(50)
             VStack(alignment: .leading, spacing: 10) {
-                if let found = row.found { sets(found) }
-                VStack(alignment: .leading, spacing: 5) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 106, maximum: 106), spacing: 6)], alignment: .leading, spacing: 6) {
-                        ForEach(stores, id: \.name) { DJStoreButton(store: $0, named: true) }
-                    }
-                    if there?.state == "other" { Text("Apple Music has only another version: \(there?.title ?? "")").foregroundStyle(.secondary).lineLimit(1) }
+                HStack(alignment: .top, spacing: 16) {
+                    Group { if let found = row.found { sets(found) } else { shops } }.frame(maxWidth: .infinity, alignment: .leading)
+                    if there?.preview != nil || discover.fetching == row.id { bigWave.frame(minWidth: 140, maxWidth: row.found == nil ? 220 : 340).frame(height: 50) }
                 }
+                if row.found != nil { shops }
                 let credits = Set((row.found?.seen ?? []).compactMap(\.credit)).sorted()
                 if !credits.isEmpty { Text(verbatim: credits.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(.tertiary) }
             }
@@ -500,6 +499,25 @@ struct DJDiscoverRow: View {
         .font(.system(size: 11))
         .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 12)
         .background(Color.primary.opacity(0.035))
+        .task(id: there?.preview) { there?.preview.map(discover.draw) }
+    }
+
+    /// The whole preview. A click plays from there.
+    @ViewBuilder private var bigWave: some View {
+        if discover.playing == row.id {
+            DJPreviewWave(clock: discover.clock, bars: discover.wave(of: row)).jumps(discover.jump)
+        } else {
+            DJWaveDrawing(bars: discover.wave(of: row)).jumps(play)
+        }
+    }
+
+    private var shops: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 106, maximum: 106), spacing: 6)], alignment: .leading, spacing: 6) {
+                ForEach(stores, id: \.name) { DJStoreButton(store: $0, named: true) }
+            }
+            if there?.state == "other" { Text("Apple Music has only another version: \(there?.title ?? "")").foregroundStyle(.secondary).lineLimit(1) }
+        }
     }
 
     /// Where it was played. Each line opens the list of that set.
