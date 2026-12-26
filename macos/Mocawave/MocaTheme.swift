@@ -185,6 +185,8 @@ extension ShapeStyle where Self == Color {
 /// A sheet of glass that floats over the window: Liquid Glass on macOS 26, and before it a blur with light on its rim.
 private struct MocaGlass: ViewModifier {
     let radius: CGFloat
+    /// How much the dark one is darkened, for what is read over it.
+    let shade: Double
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -195,7 +197,7 @@ private struct MocaGlass: ViewModifier {
                 .background {
                     ZStack {
                         shape.fill(.ultraThinMaterial)
-                        shape.fill(Color.look(dark: .black.opacity(0.34), light: .white.opacity(0.62)))
+                        shape.fill(Color.look(dark: .black.opacity(shade), light: .white.opacity(0.62)))
                         shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center))
                     }
                 }
@@ -210,7 +212,7 @@ private struct MocaGlass: ViewModifier {
 }
 
 extension View {
-    func mocaGlass(radius: CGFloat) -> some View { modifier(MocaGlass(radius: radius)) }
+    func mocaGlass(radius: CGFloat, shade: Double = 0.34) -> some View { modifier(MocaGlass(radius: radius, shade: shade)) }
 
     /// Dark or light, as chosen in Settings.
     func mocaLook() -> some View { modifier(MocaLooked()) }

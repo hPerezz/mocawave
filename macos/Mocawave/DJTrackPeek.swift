@@ -100,7 +100,7 @@ actor DJReleaseShelf {
 }
 
 extension View {
-    /// Tells the card when the pointer rests on this row.
+    /// Tells the card when the pointer rests here.
     func peeks(_ url: URL, _ peek: DJPeek) -> some View { modifier(DJPeekRow(url: url, peek: peek)) }
 }
 
@@ -229,8 +229,8 @@ struct DJTrackCard: View {
         }
         .font(.system(size: 12))
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(0.3), radius: 14, y: 6))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
+        .mocaGlass(radius: 14, shade: 0.06)
+        .shadow(color: .black.opacity(0.32), radius: 16, y: 7)
         .task(id: url) {
             facts = nil
             facts = await DJReleaseShelf.shared.facts(url)

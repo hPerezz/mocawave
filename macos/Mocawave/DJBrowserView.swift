@@ -1121,8 +1121,7 @@ struct DJBrowserView: View {
             vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
             metadata: session.queue.results[url],
             waveformQueue: session.waveformQueue, columns: columns,
-            selected: session.selection == url, grip: grip)
-            .peeks(url, peek)
+            selected: session.selection == url, peek: peek, grip: grip)
             .onTapGesture(count: 2) {
                 searchFocused = false
                 session.selection = url
@@ -1454,14 +1453,15 @@ struct DJBrowserTrackRow: View {
     let waveformQueue: DJWaveformQueue
     let columns: DJColumns
     let selected: Bool
+    let peek: DJPeek
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, partners: partners, metadata: metadata, waveformQueue: waveformQueue, columns: columns, selected: selected, grip: grip)
+            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, partners: partners, metadata: metadata, waveformQueue: waveformQueue, columns: columns, selected: selected, peek: peek, grip: grip)
         } else {
             DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).title,
-                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, grip: grip)
+                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, peek: peek, grip: grip)
         }
     }
 }
@@ -1478,12 +1478,13 @@ private struct DJBrowserLoadedRow: View {
     let waveformQueue: DJWaveformQueue
     let columns: DJColumns
     let selected: Bool
+    let peek: DJPeek
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
         DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
-                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, grip: grip)
+                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, peek: peek, grip: grip)
     }
 }
 
@@ -1504,6 +1505,7 @@ private struct DJBrowserTrackCells: View {
     let waveformQueue: DJWaveformQueue
     let columns: DJColumns
     let selected: Bool
+    let peek: DJPeek
     let grip: (() -> NSItemProvider)?
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
 
@@ -1528,8 +1530,14 @@ private struct DJBrowserTrackCells: View {
                     .onDrag(grip)
             }
             HStack(spacing: 9) {
-                DJAlbumCover(url: url, size: 20)
-                Text(title).lineLimit(1).layoutPriority(1)
+                HStack(spacing: 9) {
+                    DJAlbumCover(url: url, size: 20)
+                    Text(title).lineLimit(1)
+                }
+                // Only the cover and the title open the card: the rest of the row is for reading.
+                .frame(height: DJBrowserTrackRow.height)
+                .peeks(url, peek)
+                .layoutPriority(1)
                 DJOpinionMark(url: url).layoutPriority(2)
                 DJLinkMark(names: partners).layoutPriority(2)
                 DJQualityMark(url: url).layoutPriority(2)
