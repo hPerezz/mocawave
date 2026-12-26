@@ -102,6 +102,27 @@ final class DJCloudCopy: ObservableObject {
         } catch { problem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Moca could not answer. Try again.") }
     }
 
+    func join(email: String, name: String, password: String, invite: String) async {
+        do {
+            state = try await DJSetAgent.cloudJoin(email: email, name: name, password: password, invite: invite)
+            problem = nil
+        } catch { problem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Moca could not answer. Try again.") }
+    }
+
+    /// A code for a friend, or nil and the reason in `problem`.
+    func invite() async -> String? {
+        do {
+            let code = try await DJSetAgent.cloudInvite()
+            problem = nil
+            return code
+        } catch {
+            problem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Moca could not answer. Try again.")
+            return nil
+        }
+    }
+
+    func forget() { problem = nil }
+
     func leave() async {
         problem = nil
         if let now = try? await DJSetAgent.cloudLeave() { state = now }

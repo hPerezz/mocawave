@@ -115,6 +115,10 @@ struct DJSettings: View {
     @State private var email = ""
     @State private var password = ""
     @State private var entering = false
+    @State var joining = false
+    @State private var username = ""
+    @State private var invitation = ""
+    @State private var invite: String?
     @AppStorage(DJTimedSetExport.Cues.key) private var cues = DJTimedSetExport.Cues.all
     @State private var state: DJSetAgent.State?
     /// What the ChatGPT plan has left. nil while it is being asked.
@@ -282,23 +286,45 @@ struct DJSettings: View {
             else if let now = cloud.state, !now.ready { warning("This copy of Mocawave does not know its cloud yet.") }
             else if let now = cloud.state {
                 section("Account") {
-                    if let name = now.email {
+                    if let email = now.email {
                         row("Signed In") {
                             HStack(spacing: 8) {
-                                Text(verbatim: name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                                flat("Sign Out") { Task { await cloud.leave() } }.disabled(cloud.working)
+                                Text(verbatim: now.name ?? email).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(Text(verbatim: email))
+                                flat("Sign Out") { invite = nil; Task { await cloud.leave() } }.disabled(cloud.working)
                             }
                         }
-                    } else {
-                        row("Email") { field { TextField("you@example.com", text: $email).textContentType(.username) }.accessibilityLabel("Email") }
-                        row("Password") { field { SecureField("Password", text: $password).textContentType(.password).onSubmit(enter) } }
-                        HStack {
-                            Spacer()
-                            flat(entering ? "Signing in…" : "Sign In", press: enter).disabled(entering || email.isEmpty || password.isEmpty)
+                        if now.host == true {
+                            row("Invite Friends") {
+                                HStack(spacing: 8) {
+                                    if let invite { Text(verbatim: invite).font(.system(size: 13, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled) }
+                                    flat(invite == nil ? "Copy an Invitation" : "Copied", press: makeInvite).disabled(entering || invite != nil)
+                                }
+                            }
+                            if invite != nil { note("It works for 10 people, for 30 days. Send it only to who you want in.") }
                         }
-                        note("The password is used once to sign in and is not kept on this Mac.")
+                    } else {
+                        if joining {
+                            row("Invitation") { field { TextField("ABCDE-23456", text: $invitation).disableAutocorrection(true) }.accessibilityLabel("Invitation") }
+                            row("Username") { field { TextField("your.name", text: $username).disableAutocorrection(true) }.accessibilityLabel("Username") }
+                        }
+                        row("Email") { field { TextField("you@example.com", text: $email).textContentType(.username).disableAutocorrection(true) }.accessibilityLabel("Email") }
+                        row("Password") {
+                            field { SecureField(joining ? "8 characters or more" : "Password", text: $password).textContentType(.password).onSubmit(enter) }.accessibilityLabel("Password")
+                        }
+                        HStack(spacing: 8) {
+                            Spacer()
+                            Button(joining ? "I Have an Account" : "Create Account") { joining.toggle(); password = ""; cloud.forget() }
+                                .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 28).disabled(entering)
+                            if joining { flat(entering ? "Creating…" : "Create Account", press: enter).disabled(!filled) }
+                            else { flat(entering ? "Signing in…" : "Sign In", press: enter).disabled(!filled) }
+                        }
+                        if let problem = cloud.problem { warning("\(problem)") }
+                        if joining {
+                            note("Your sets, tags, comments and playlists are only yours. Titles, analyses, stems and MIDI of your tracks are shared with who uses this cloud, so nobody analyses the same song twice.")
+                            note("Keep the password somewhere safe: there is no way to recover it by email yet.")
+                        } else { note("The password is used once to sign in and is not kept on this Mac.") }
                     }
-                    if let problem = cloud.problem { warning("\(problem)") }
+                    if now.email != nil, let problem = cloud.problem { warning("\(problem)") }
                 }
                 if now.email != nil {
                     section("Backup") {
@@ -333,13 +359,35 @@ struct DJSettings: View {
     }
 
     private func enter() {
-        guard !entering, !email.isEmpty, !password.isEmpty else { return }
+        guard filled else { return }
         entering = true
         Task {
-            await cloud.enter(email: email, password: password)
-            password = ""
+            if joining { await cloud.join(email: email, name: username, password: password, invite: invitation) }
+            else { await cloud.enter(email: email, password: password) }
             entering = false
-            if cloud.state?.email != nil { await cloud.copy(now: true) }
+            guard cloud.state?.email != nil else {
+                if !joining { password = "" }   // a new account keeps what was typed, so one wrong field is one fix
+                return
+            }
+            password = ""; invitation = ""; joining = false
+            await cloud.copy(now: true)
+        }
+    }
+
+    private var filled: Bool {
+        !entering && !email.isEmpty && !password.isEmpty && (!joining || !username.isEmpty && !invitation.isEmpty)
+    }
+
+    private func makeInvite() {
+        guard !entering else { return }
+        entering = true
+        Task {
+            if let code = await cloud.invite() {
+                invite = code
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code, forType: .string)
+            }
+            entering = false
         }
     }
 

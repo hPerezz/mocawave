@@ -4495,16 +4495,6 @@
         }
       }
     },
-    "This account is not on the Mocawave list yet.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta conta ainda não está na lista do Mocawave."
-          }
-        }
-      }
-    },
     "This copy of Mocawave does not know its cloud yet.": {
       "localizations": {
         "pt-BR": {
@@ -7461,6 +7451,216 @@
           "stringUnit": {
             "state": "translated",
             "value": "Achar vozes e solos precisa do Astra. Escolha nos Ajustes."
+          }
+        }
+      }
+    },
+    "This account is not in Mocawave yet. Choose Create Account and use your invitation with this same email and password.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conta ainda não está no Mocawave. Escolha Criar conta e use seu convite com este mesmo e-mail e senha."
+          }
+        }
+      }
+    },
+    "This invitation is not valid. Ask for a new one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este convite não vale. Peça um novo."
+          }
+        }
+      }
+    },
+    "Pick a username with 3 to 24 letters or numbers, without accents or spaces.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um nome de usuário com 3 a 24 letras ou números, sem acento nem espaço."
+          }
+        }
+      }
+    },
+    "Somebody already has this username. Pick another.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguém já usa este nome de usuário. Escolha outro."
+          }
+        }
+      }
+    },
+    "This email does not look right.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este e-mail não parece certo."
+          }
+        }
+      }
+    },
+    "Pick a password with 8 characters or more, and not a common one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha uma senha com 8 caracteres ou mais, que não seja comum."
+          }
+        }
+      }
+    },
+    "This email already has an account. Use its password here, or another email.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este e-mail já tem uma conta. Use a senha dela aqui, ou outro e-mail."
+          }
+        }
+      }
+    },
+    "The account was not made. Try again in a moment.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A conta não foi criada. Tente de novo daqui a pouco."
+          }
+        }
+      }
+    },
+    "This account cannot invite people.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conta não pode convidar pessoas."
+          }
+        }
+      }
+    },
+    "Invite Friends": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convidar amigos"
+          }
+        }
+      }
+    },
+    "Copy an Invitation": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar um convite"
+          }
+        }
+      }
+    },
+    "It works for 10 people, for 30 days. Send it only to who you want in.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vale para 10 pessoas, por 30 dias. Mande só para quem você quer dentro."
+          }
+        }
+      }
+    },
+    "Invitation": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convite"
+          }
+        }
+      }
+    },
+    "Username": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome de usuário"
+          }
+        }
+      }
+    },
+    "your.name": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "seu.nome"
+          }
+        }
+      }
+    },
+    "8 characters or more": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 caracteres ou mais"
+          }
+        }
+      }
+    },
+    "I Have an Account": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já tenho conta"
+          }
+        }
+      }
+    },
+    "Create Account": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar conta"
+          }
+        }
+      }
+    },
+    "Creating…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criando…"
+          }
+        }
+      }
+    },
+    "Your sets, tags, comments and playlists are only yours. Titles, analyses, stems and MIDI of your tracks are shared with who uses this cloud, so nobody analyses the same song twice.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus sets, tags, comentários e playlists são só seus. Títulos, análises, stems e MIDI das suas faixas são compartilhados com quem usa esta nuvem, para ninguém analisar a mesma música duas vezes."
+          }
+        }
+      }
+    },
+    "Keep the password somewhere safe: there is no way to recover it by email yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde bem a senha: ainda não dá para recuperar por e-mail."
           }
         }
       }

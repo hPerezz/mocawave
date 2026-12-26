@@ -3,11 +3,18 @@
 #
 #   zsh scripts/make-dmg.zsh [folder]    puts Mocawave-<version>.dmg there (Desktop by default)
 #
-# It ships the last commit and nothing else, so no key or note of this Mac can go along. The app is not signed by an
+# It ships the last commit, so no key or note of this Mac can go along. The one thing added is which cloud to use: its address
+# and its publishable key, read from .env (or MOCA_ENV_FILE), which are made to be public. Any other kind of key stops it. The app is not signed by an
 # Apple developer account: macOS asks each person to allow it once, and the note in the disk image says how.
 set -euo pipefail
 repo=${0:A:h:h}; out=${${1:-$HOME/Desktop}:A}; name="Mocawave 1.6"
 cd "$repo"
+setting() { sed -nE "s/^(export )?$1=[\"']?([^\"']*)[\"']?\$/\2/p" "${MOCA_ENV_FILE:-.env}" 2>/dev/null | head -1; }
+cloud=$(setting MOCAWAVE_CLOUD_URL); key=$(setting MOCAWAVE_CLOUD_KEY)
+if [[ $cloud != https://* || $key != sb_publishable_* ]]; then
+    [[ -z $cloud$key ]] || { echo "The cloud needs an https address and its publishable key (sb_publishable_…). Nothing was made."; exit 1; }
+    echo "No cloud in .env: this one works only on each person's Mac."
+fi
 [[ -z $(git status --porcelain) ]] || { echo "Commit first: the disk image ships what is committed."; exit 1; }
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cache=${MOCA_DMG_CACHE:-$work/build}; stage="$work/stage"; app="$stage/$name.app"
@@ -24,6 +31,8 @@ mkdir -p "$stage" "$out"; ditto "$built" "$app"
 
 moca="$app/Contents/Resources/moca"; mkdir "$moca"
 git archive HEAD api/src api/config scripts/setup-moca.zsh scripts/setup-chats.zsh scripts/setup-ears.zsh scripts/setup-rekordbox.zsh skills | tar -x -C "$moca"
+[[ -z $key ]] || print -r -- "MOCAWAVE_CLOUD_URL=$cloud
+MOCAWAVE_CLOUD_KEY=$key" > "$moca/cloud.env"
 codesign --force --sign - --options runtime --entitlements macos/Config/Mocawave.dev.entitlements "$app" 2>/dev/null
 codesign --verify --deep --strict "$app"
 

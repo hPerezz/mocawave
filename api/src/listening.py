@@ -6,12 +6,12 @@ from claude import Failure, answer, environment
 import plan
 from cloud import Cloud
 from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS
-from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, listener, made, saved, spare_key)
+from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, cloud_setting, listener, made, saved, spare_key)
 from plan import PLAN
 from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, TAGS_PROMPT
 from tools import IDS, TEXT
 
-CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", saved,
+CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", cloud_setting,
               made("MOCA_STEMS", "dj-stack/stems/cache"), made("MOCA_MIDI", "midi-agent/cache"))
 
 

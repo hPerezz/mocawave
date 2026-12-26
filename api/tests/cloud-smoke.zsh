@@ -15,6 +15,7 @@ KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files"
         "renders": "track_id,kind,recipe"}
 class Fake:
     tables, files, wrote, live, tokens, member, broken = {k: {} for k in KEYS}, {}, [], "tok0", 0, True, False
+    about = {"username": None, "can_invite": False}
 class Project(BaseHTTPRequestHandler):
     def log_message(self, *_): pass
     def say(self, status, body=None):
@@ -29,9 +30,16 @@ class Project(BaseHTTPRequestHandler):
             if q["grant_type"] == "refresh_token" and b["refresh_token"] != "r-" + Fake.live: return self.say(400, {})
             Fake.tokens += 1; Fake.live = f"tok{Fake.tokens}"
             return self.say(200, {"access_token": Fake.live, "refresh_token": "r-" + Fake.live, "expires_in": 3600, "user": {"id": "me", "email": "dj@example.com"}})
+        if url.path == "/functions/v1/mocawave-join":
+            b = json.loads(raw); assert set(b) == {"email", "username", "password", "invite"}
+            if b["invite"] != "ABCDE-23456": return self.say(400, {"code": "bad_invite"})
+            if b["username"] == "odd": return self.say(502, {"code": "failed"})
+            Fake.member = True; Fake.about = {"username": b["username"], "can_invite": False}; return self.say(200, {"ok": True})
         if self.headers["Authorization"] != "Bearer " + Fake.live: return self.say(401, {"message": "JWT expired"})
         if url.path.startswith("/auth/v1/logout"): return self.say(204)
         if url.path == "/rest/v1/rpc/is_member": return self.say(200, Fake.member)
+        if url.path == "/rest/v1/rpc/invite": return self.say(200, "NEWCD-34567") if Fake.about["can_invite"] else self.say(403, {"code": "42501"})
+        if url.path == "/rest/v1/members": return self.say(200, [Fake.about])
         if Fake.broken: return self.say(503, {})
         if url.path.startswith("/storage/v1/object/list/"):
             prefix, seen = json.loads(raw)["prefix"] + "/", {}
@@ -111,7 +119,13 @@ try:
     assert ask("cloud/look", {"root": root, "files": {}})["error"] == "signed_out"
     assert ask("cloud/enter", {"email": "dj@example.com", "password": "bad"})["error"] == "wrong"
     Fake.member = False; assert ask("cloud/enter", {"email": "dj@example.com", "password": "right-one"})["error"] == "not_listed" and ask("")["cloud"]["email"] is None
-    Fake.member = True; assert ask("cloud/enter", {"email": "dj@example.com", "password": "right-one"})["email"] == "dj@example.com"
+    # Joining: an invitation that is not valid leaves nobody signed in; a good one signs in at once. Only a host invites.
+    new = {"email": "dj@example.com", "name": "nina", "password": "right-one", "invite": "ABCDE-23456"}
+    assert ask("cloud/join", {**new, "invite": "nope"})["error"] == "bad_invite" and ask("cloud/join", {**new, "name": "odd"})["error"] == "failed" and ask("")["cloud"]["email"] is None
+    joined = ask("cloud/join", new); assert (joined["email"], joined["name"], joined["host"]) == ("dj@example.com", "nina", False), joined
+    assert ask("cloud/invite", {})["error"] == "not_host" and ask("cloud/invite", {}, headers={})["error"] == "forbidden"
+    Fake.about = {"username": "nina", "can_invite": True}; assert ask("cloud/enter", {"email": "dj@example.com", "password": "right-one"})["host"] is True
+    assert ask("cloud/invite", {}) == {"code": "NEWCD-34567"}
     assert ask("cloud/look", {"root": root, "files": {}}, headers={})["error"] == "forbidden"
 
     want, wrote, cloud = backup(); T = Fake.tables
@@ -126,7 +140,8 @@ try:
     json.dump({**json.load(open(f"{t}/cloud/session.json"))}, open(f"{t}/cloud/session.json", "w"))
     session = json.load(open(f"{t}/cloud/session.json")); Fake.live = session["refresh"][2:]; session["token"] = "old"; json.dump(session, open(f"{t}/cloud/session.json", "w"))
     child.terminate(); child.wait(); child = moca()
-    want, wrote, _ = backup(); assert want == ["sets.json"] and set(wrote) == {"sets", "set_tracks"} and len(T["set_tracks"]) == 1, (want, wrote, len(T["set_tracks"]))
+    Fake.about = {"username": "nina.b", "can_invite": False}; want, wrote, about = backup(); assert (about["name"], about["host"]) == ("nina.b", False), about
+    assert want == ["sets.json"] and set(wrote) == {"sets", "set_tracks"} and len(T["set_tracks"]) == 1, (want, wrote, len(T["set_tracks"]))
 
     # The drive with the music is unplugged: the set keeps its track
     os.rename(two, two + ".away"); put(f"{sup}/Mocawave-1.6/DJLoudness.json", {one: {"lufs": -7.0}, two: {"lufs": -8.0}}); backup()

@@ -2,5 +2,6 @@
 .env.*.local
 # Keys never leave the Mac.
 .env
+cloud.env
 .DS_Store
 __pycache__/

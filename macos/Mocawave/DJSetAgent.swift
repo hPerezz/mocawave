@@ -253,6 +253,9 @@ nonisolated enum DJSetAgent {
         /// This copy of Mocawave knows which project to use.
         var ready: Bool
         var email: String?
+        /// The username, and whether this person may invite others. nil from a helper from before the invitations.
+        var name: String?
+        var host: Bool?
         var busy: Bool
         var done, total: Int
         /// Seconds since 1970, when the last copy ended whole.
@@ -265,6 +268,14 @@ nonisolated enum DJSetAgent {
 
     /// The password goes to the helper once, to sign in. Neither keeps it.
     static func cloudEnter(email: String, password: String) async throws -> Cloud { try await ask("cloud/enter", ["email": email, "password": password]) }
+    static func cloudJoin(email: String, name: String, password: String, invite: String) async throws -> Cloud {
+        try await ask("cloud/join", ["email": email, "name": name, "password": password, "invite": invite])
+    }
+    static func cloudInvite() async throws -> String {
+        struct Answer: Decodable { let code: String }
+        let answer: Answer = try await ask("cloud/invite", [:])
+        return answer.code
+    }
     static func cloudLeave() async throws -> Cloud { try await ask("cloud/leave", [:]) }
     static func cloudSend() async throws -> Cloud { try await ask("cloud/send", [:]) }
 

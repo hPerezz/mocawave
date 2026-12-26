@@ -88,4 +88,28 @@ final class DJChatPlanTests: XCTestCase {
         XCTAssertTrue(MocaFolder.passes("/private/var/folders/x/AppTranslocation/y/d/Mocawave 1.6.app"))
         XCTAssertFalse(MocaFolder.passes("/Applications/Mocawave 1.6.app"))
     }
+
+    func testAnAccountNeedsAnInvitationAndOnlyAHostMakesOne() async throws {
+        let cloud = DJCloudCopy()
+        func state(_ host: Bool) -> String { #"{"ready": true, "email": "nina@example.com", "name": "nina", "host": \#(host), "busy": false, "done": 0, "total": 0}"# }
+        FakeMoca.answers["join"] = (502, #"{"error": "bad_invite", "message": "This invitation is not valid. Ask for a new one."}"#)
+        await cloud.join(email: "nina@example.com", name: "nina", password: "made up", invite: "ABCDE-23456")
+        XCTAssertNil(cloud.state?.email)
+        XCTAssertEqual(cloud.problem, String(localized: "This invitation is not valid. Ask for a new one."))
+        FakeMoca.answers["join"] = (200, state(false))
+        await cloud.join(email: "nina@example.com", name: "nina", password: "made up", invite: "ABCDE-23456")
+        XCTAssertNil(cloud.problem)
+        XCTAssertEqual(cloud.state?.name, "nina")
+        XCTAssertEqual(cloud.state?.host, false)
+        FakeMoca.answers["invite"] = (502, #"{"error": "not_host", "message": "This account cannot invite people."}"#)
+        let refused = await cloud.invite()
+        XCTAssertNil(refused)
+        XCTAssertNotNil(cloud.problem)
+        FakeMoca.answers["invite"] = (200, #"{"code": "NEWCD-34567"}"#)
+        let code = await cloud.invite()
+        XCTAssertEqual(code, "NEWCD-34567")
+        // A helper from before the invitations.
+        let old = try JSONDecoder().decode(DJSetAgent.Cloud.self, from: Data(#"{"ready": true, "email": "a@example.com", "busy": false, "done": 0, "total": 0}"#.utf8))
+        XCTAssertNil(old.host)
+    }
 }

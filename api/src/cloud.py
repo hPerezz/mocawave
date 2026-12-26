@@ -25,6 +25,14 @@ BIGGEST = 157_286_400   # what the bucket takes in one file
 KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
         "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id", "playlists": "owner,id"}
 SHARED = {"tracks": "id", "analyses": "track_id,kind,recipe"}   # for everybody: what somebody else already has like this is not sent again
+JOINING = {   # why an account was not made
+    "bad_invite": "This invitation is not valid. Ask for a new one.",
+    "bad_name": "Pick a username with 3 to 24 letters or numbers, without accents or spaces.",
+    "name_taken": "Somebody already has this username. Pick another.",
+    "bad_email": "This email does not look right.",
+    "bad_password": "Pick a password with 8 characters or more, and not a common one.",
+    "email_used": "This email already has an account. Use its password here, or another email.",
+}
 DATED = ("track_tags", "sets", "folders", "playlists")
 
 
@@ -81,6 +89,7 @@ class Cloud:
     def state(self):
         session = self.session()
         return {"ready": bool(self.setting("MOCAWAVE_CLOUD_URL") and self.setting("MOCAWAVE_CLOUD_KEY")), "email": session and session["email"],
+                "name": session and session.get("name"), "host": bool(session and session.get("host")),
                 "busy": self.busy, "done": self.done, "total": self.total, "problem": self.problem,
                 "last": self.memory(session["user"]).get("last") if session else None}
 
@@ -112,7 +121,9 @@ class Cloud:
 
     def keep(self, answer):
         with self.lock:
-            session = {"email": answer["user"]["email"], "user": answer["user"]["id"], "token": answer["access_token"],
+            before = self.session() or {}
+            about = {k: before[k] for k in ("name", "host") if k in before and before.get("user") == answer["user"]["id"]}
+            session = {**about, "email": answer["user"]["email"], "user": answer["user"]["id"], "token": answer["access_token"],
                        "refresh": answer["refresh_token"], "until": time.time() + answer.get("expires_in", 3600)}
             self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             write(self.folder / "session.json", session)
@@ -158,9 +169,46 @@ class Cloud:
             raise
         if welcome is not True:
             self.leave()
-            raise Problem("not_listed", "This account is not on the Mocawave list yet.")
+            raise Problem("not_listed", "This account is not in Mocawave yet. Choose Create Account and use your invitation with this same email and password.")
         self.problem = None
+        self.who()
         return self.state()
+
+    def who(self):
+        """The name this person chose, and whether they may invite. Without an answer, what was known stays."""
+        try:
+            rows = self.ask("/rest/v1/members?select=username,can_invite", headers={"Accept-Profile": "mocawave"})
+        except Problem:
+            return
+        with self.lock:
+            session = self.session()
+            if session and rows:
+                about = {"name": rows[0].get("username"), "host": rows[0].get("can_invite") is True}
+                if {k: session.get(k) for k in about} != about:
+                    write(self.folder / "session.json", {**session, **about})
+
+    def join(self, email, name, password, invite):
+        """A new account, with an invitation (api/supabase/functions/mocawave-join). Then it signs in as anybody does."""
+        try:
+            self.call("/functions/v1/mocawave-join", {"email": str(email), "username": str(name), "password": str(password), "invite": str(invite)})
+        except Refused as refused:
+            if refused.status == 429:
+                raise Problem("wait", "Too many tries. Wait a minute and try again.") from None
+            try:
+                code = json.loads(refused.told).get("code")
+            except (ValueError, AttributeError):
+                code = None
+            raise Problem(code if code in JOINING else "failed", JOINING.get(code, "The account was not made. Try again in a moment.")) from None
+        return self.enter(email, password)
+
+    def invite(self):
+        """A new code: ten people, thirty days. Only for whoever may invite; the database decides."""
+        try:
+            return {"code": self.ask("/rest/v1/rpc/invite", dict, headers={"Content-Profile": "mocawave"})}
+        except Refused as refused:
+            if refused.status == 403:
+                raise Problem("not_host", "This account cannot invite people.") from None
+            raise
 
     def leave(self):
         """Forgets the person. What is in the cloud stays there."""
@@ -262,6 +310,7 @@ class Cloud:
     def run(self):
         started = time.monotonic()
         try:
+            self.who()
             rows, files = self.once()
             self.problem = None
             print(f"cloud: {rows} rows, {files} files, {time.monotonic() - started:.1f}s", flush=True)

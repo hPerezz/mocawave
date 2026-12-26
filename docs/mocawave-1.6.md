@@ -249,13 +249,30 @@ escuro, a notação do tom, Camelot (8A) ou notas (Am), e a **onda** do player:
 
 O que já tocou fica mais apagado. A tira embaixo da onda mostra as seções; clique numa para ir ao começo dela.
 
+## Conta e nuvem
+
+Sem conta, tudo funciona e fica guardado só neste Mac. Com uma conta, uma cópia vai sozinha para a nuvem.
+
+1. Ligue a Moca (passo da **Moca**, um comando no Terminal, uma vez só).
+2. Abra **Ajustes › Nuvem** e escolha **Este Mac e a nuvem**.
+3. Clique em **Criar conta**. Preencha o convite que você recebeu, o nome de usuário, o e-mail e a senha.
+
+- **Só seu:** sets, tags, estrelas, comentários e playlists.
+- **De todos que usam a nuvem:** título, artista e análises das faixas, e os stems e MIDI feitos a partir delas. Assim ninguém analisa a
+  mesma gravação duas vezes. Os arquivos de música nunca são enviados.
+- As playlists aparecem no outro Mac em que você entrar. Os sets ficam guardados na nuvem, mas ainda não voltam sozinhos.
+- Faixas em M4A ou AAC ainda não entram na cópia.
+- Ainda não dá para recuperar a senha por e-mail. Guarde bem.
+- **Convidar:** quem pode convidar vê **Convidar amigos** nessa mesma página. Cada convite vale para 10 pessoas, por 30 dias.
+
 ## Ainda não faz
 
 - **Em breve**, só anunciado no app: contas (Beatport, Spotify, SoundCloud e outras) e sugestões de fora da biblioteca.
 - A tela de análise, stems e MIDI ainda está em inglês.
 - Usar o Mocawave pelo ChatGPT ou pelo Claude na web e no celular.
 - Separar stems e gerar MIDI dependem de serviços que não vêm no app nem neste repositório.
-- O **Discover** e a cópia na **nuvem** precisam do endereço de uma nuvem, que não vem no app.
+- O **Discover** e a cópia na **nuvem** precisam de uma conta, e conta é por convite. Quem monta o app a partir do código precisa também
+  do endereço de uma nuvem, em `MOCAWAVE_CLOUD_URL` e `MOCAWAVE_CLOUD_KEY` no `.env`.
 - A importação no rekordbox foi conferida pelo formato do arquivo, não com um set importado de verdade.
 
 ## Se algo der errado

@@ -31,10 +31,10 @@ ASTRA_PRICE = {"in": 8 / 1e6, "out": 40 / 1e6}   # US$ per token, December 2026
 AUDIO = {".mp3", ".wav", ".aac", ".m4a", ".flac", ".aif", ".aiff"}
 
 
-def saved(*names):
+def saved(*names, file=None):
     """The first of these found in the .env file, or None. Read each time, so a change needs no restart."""
     try:
-        lines = ENV_FILE.read_text().splitlines()
+        lines = (file or ENV_FILE).read_text().splitlines()
     except OSError:
         return None
     for line in lines:
@@ -65,6 +65,11 @@ def made(name, folder):
     """Where the MIDI or the stems made on this Mac are: named in the .env file, or the folders of the programs that make them."""
     usual = REPO.parent.parent / folder, Path.home() / "Library/Caches/MocawaveStudio/v1"
     return [Path(p).expanduser() for p in (saved(name) or "").split(":") if p] or [p for p in usual if p.is_dir()]
+
+
+def cloud_setting(name):
+    """The project of the cloud: the .env file, or cloud.env, which the app people download brings inside."""
+    return saved(name) or saved(name, file=REPO / "cloud.env")
 
 
 def astra_key():

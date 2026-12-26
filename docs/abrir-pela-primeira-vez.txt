@@ -7,6 +7,7 @@ MOCAWAVE 1.6
 No macOS 14 ou anterior, em vez do passo 3: clique com o botão direito no app, Abrir, e Abrir de novo.
 
 BPM, tom, energia, sets e exportação já funcionam. Para usar com o Claude ou o ChatGPT, siga Ajustes › IA no app.
+Tem um convite? Depois disso, crie sua conta em Ajustes › Nuvem.
 
 Guia: github.com/hPerezz/mocawave/blob/mocawave-1.5/docs/mocawave-1.6.md
 

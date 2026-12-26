@@ -21,6 +21,8 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /rekordbox         {} -> {"playlists": [{"id", "parent", "name", "folder", "smart", "tracks": [ids]}], "tracks": {id:
                             {"path", "title", "artist", "seconds", "bpm", "key", "exists"}}}, read from a copy and sent to nobody
     POST /cloud/enter       {"email", "password"} -> the state, or why not. The password is used once and never kept
+    POST /cloud/join        {"email", "name", "password", "invite"} -> a new account, signed in, or why not
+    POST /cloud/invite      {} -> {"code"}, from whoever may invite
     POST /cloud/leave       {} -> the state
     POST /cloud/look        {"root", "files": {name: [size, changed]}} -> {"want": [names]}, the app's own files to hand over
     POST /cloud/playlists   {} -> {"playlists": [{"id", "name", "tracks": [paths], "changed", "gone"}]}, the ones made in Mocawave
@@ -229,8 +231,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Failure as failure:
                     self.reply(502, failure.told())
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)
-            elif route == "cloud" and key in ("enter", "leave", "look", "playlists", "send"):
-                self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave,
+            elif route == "cloud" and key in ("enter", "join", "invite", "leave", "look", "playlists", "send"):
+                self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave, "invite": CLOUD.invite,
+                                 "join": lambda: CLOUD.join(body.get("email", ""), body.get("name", ""), body.get("password", ""), body.get("invite", "")),
                                  "look": lambda: CLOUD.look(body["root"], body["files"]), "playlists": CLOUD.playlists, "send": CLOUD.send}[key]())
             elif route == "discover" and key in discover.APP:
                 self.reply(200, discover.screen(key, body, CLOUD))

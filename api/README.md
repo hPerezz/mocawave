@@ -6,7 +6,7 @@ What Mocawave can do from a chat, and later for the web and Windows. Python 3.9 
 api/
   src/        the code
   config/     settings.py: addresses, limits, models, where files are
-  supabase/   the database, one migration after the other
+  supabase/   the database, one migration after the other, and the function that makes accounts by invitation
   tests/      each file runs by itself: zsh api/tests/server-smoke.zsh
 ```
 
@@ -47,6 +47,12 @@ catalogue. The database part is in `supabase/migrations`, the text that teaches 
 asks the same file for rows instead of text, at `/discover/find`, `shop`, `answer`, `kept` and `list`. A kept track is always in the Wishlist; `lists` names the others it is in.
 Genres are kept in `mocawave.discover_artists` (`supabase/migrations/20261226060000_mocawave_genres.sql`): without it, Discover still works, with the genre of Apple.
 The tags are from [MusicBrainz](https://musicbrainz.org), CC BY-NC-SA 3.0: with credit, not for sale.
+
+## Accounts
+
+An account needs an invitation: `mocawave.invite()` makes the code (only for members with `can_invite`), and the function
+`supabase/functions/mocawave-join` turns it into an account and a place in `mocawave.members`. The database rules let
+nobody else in. The first person who may invite is set by hand: `update mocawave.members set can_invite = true where user_id = …`.
 
 ## Adding a tool
 
