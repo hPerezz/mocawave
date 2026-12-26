@@ -1114,8 +1114,8 @@ private struct DJSetTrackRow: View {
             DJAlbumCover(url: url, size: 20)
             HStack(spacing: 5) {
                     if anchor { Image(systemName: "flag.fill").foregroundStyle(.orange).font(.system(size: 10)) }
-                    if playing { Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.accentColor).font(.system(size: 10)) }
-                    Text(title).lineLimit(1).layoutPriority(1)
+                    if playing { DJPlayingMark(vm: vm) }
+                    Text(title).fontWeight(playing ? .semibold : .regular).lineLimit(1).layoutPriority(1)
                     DJOpinionMark(url: url).layoutPriority(2)
                     Text(wide ? artist ?? "" : [artist, style].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -1162,10 +1162,7 @@ private struct DJSetTrackRow: View {
             .popover(isPresented: $judging, arrowEdge: .bottom) { card } }
             // Beside how it mixes: the other thing to know before playing it. The place is kept, so columns stay in line.
             Color.clear.frame(width: 14, height: 16).overlay(DJQualityMark(url: url))
-            if wide { Group {
-                if playing { DJSetRowWaveform(vm: vm, waveforms: waveforms, url: url) } else { DJWaveformThumbnail(queue: waveforms, url: url) }
-            }
-            .frame(width: 110, height: 20).id(url) }
+            if wide { DJRowWaveform(queue: waveforms, url: url, player: playing ? vm : nil).frame(width: 110, height: 20).id(url) }
             Group {
                 if let energy {
                     HStack(spacing: 4) {
@@ -1183,20 +1180,9 @@ private struct DJSetTrackRow: View {
         }
         .font(.system(size: 12))
         .padding(.horizontal, 18).frame(height: Self.height)
-        .background(selected ? Color.accentColor.opacity(0.19) : .clear)
+        .background(DJRowGround(selected: selected, playing: playing))
         .overlay(alignment: .bottom) { Divider().opacity(0.4) }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-    }
-}
-
-/// The waveform of the loaded track with its "now" line. On its own, so playback redraws only this.
-private struct DJSetRowWaveform: View {
-    @ObservedObject var vm: AudioPlayerViewModel
-    let waveforms: DJWaveformQueue
-    let url: URL
-
-    var body: some View {
-        DJWaveformThumbnail(queue: waveforms, url: url, progress: vm.duration > 0 ? vm.currentTime / vm.duration : nil, playhead: .accentColor)
     }
 }

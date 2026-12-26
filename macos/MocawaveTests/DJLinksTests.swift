@@ -143,6 +143,20 @@ final class DJLinksTests: XCTestCase {
         }
     }
 
+    /// The row in the player stands out in any list, and no other row does.
+    func testThePlayingRowStandsOut() throws {
+        func edge(_ playing: Bool) throws -> CGFloat {
+            let host = NSHostingView(rootView: DJBrowserTrackRow(url: songs[0], tags: [], main: nil, partners: [], vm: AudioPlayerViewModel(), metadata: nil, waveformQueue: DJWaveformQueue(),
+                                                                 columns: DJColumns(width: 900), selected: false, playing: playing, peek: DJPeek(), grip: nil).frame(width: 900))
+            host.frame = CGRect(x: 0, y: 0, width: 900, height: 26)
+            let picture = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: picture)
+            return try XCTUnwrap(picture.colorAt(x: 2, y: picture.pixelsHigh / 2)).alphaComponent
+        }
+        XCTAssertGreaterThan(try edge(true), 0.9)
+        XCTAssertLessThan(try edge(false), 0.05)
+    }
+
     func testOnlyTheCoverAndTheTitleOpenTheCard() async throws {
         let row = DJBrowserTrackRow(url: songs[0], tags: [], main: "House", partners: [], vm: nil, metadata: nil, waveformQueue: DJWaveformQueue(),
                                     columns: DJColumns(width: 1100), selected: false, peek: DJPeek(), grip: nil).frame(width: 1100)

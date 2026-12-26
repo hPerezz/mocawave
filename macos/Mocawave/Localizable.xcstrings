@@ -6195,16 +6195,6 @@
         }
       }
     },
-    "Archived": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arquivados"
-          }
-        }
-      }
-    },
     "Delete Playlist…": {
       "localizations": {
         "pt-BR": {
@@ -6881,6 +6871,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Você tem outra versão: %@"
+          }
+        }
+      }
+    },
+    "Playing now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocando agora"
+          }
+        }
+      }
+    },
+    "Paused here": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausada aqui"
+          }
+        }
+      }
+    },
+    "Archived sets: %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sets arquivados: %lld"
           }
         }
       }

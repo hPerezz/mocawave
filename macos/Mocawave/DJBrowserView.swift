@@ -852,10 +852,14 @@ struct DJBrowserView: View {
             }
             #endif
             if !liveSets.sets.isEmpty {
-                DJSectionTitle(title: "Sets", open: $showsSets).padding(.horizontal, 10).padding(.top, 16)
+                HStack {
+                    DJSectionTitle(title: "Sets", open: $showsSets)
+                    if !liveSets.archived.isEmpty { archivedButton }
+                }
+                .padding(.horizontal, 10).padding(.top, 16)
                 if !showsSets {
                     EmptyView()
-                } else if liveSets.current.count + (liveSets.archived.isEmpty ? 0 : 1) + (showsArchived ? liveSets.archived.count : 0) > 5 {
+                } else if liveSets.current.count + (showsArchived ? liveSets.archived.count : 0) > 5 {
                     ScrollView { setRows.background(DJScrollKeeper(places: session.places, key: "sidebar sets")) }.frame(maxHeight: 190)
                 } else { setRows }
             }
@@ -972,28 +976,27 @@ struct DJBrowserView: View {
     private var setRows: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(liveSets.current, content: setRow)
-            if !liveSets.archived.isEmpty {
-                Button { withAnimation(MocaMotion.state) { showsArchived.toggle() } } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "archivebox").frame(width: 16)
-                        Text("Archived").lineLimit(1)
-                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(showsArchived ? 90 : 0))
-                        Spacer()
-                        Text(verbatim: "\(liveSets.archived.count)").font(.caption).monospacedDigit()
-                    }
-                    .foregroundColor(.secondary).padding(.horizontal, 10).padding(.vertical, 5).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityValue(showsArchived ? "Expanded" : "Collapsed")
-                if showsArchived { ForEach(liveSets.archived, content: setRow).opacity(0.7) }
-            }
+            if showsArchived { ForEach(liveSets.archived, content: setRow).opacity(0.7) }
         }
     }
 
+    /// Shows or hides the archived sets, under the others.
+    private var archivedButton: some View {
+        let shown = showsArchived && showsSets, count = liveSets.archived.count
+        return Button {
+            withAnimation(MocaMotion.state) { showsArchived = !shown; showsSets = true }
+        } label: {
+            Image(systemName: shown ? "archivebox.fill" : "archivebox").foregroundStyle(shown ? Color.primary : .secondary)
+                .frame(width: 20, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Archived sets: \(count)").accessibilityLabel("Archived sets: \(count)").accessibilityValue(shown ? "Expanded" : "Collapsed")
+    }
+
     private func setRow(_ item: DJLiveSet) -> some View {
-        sourceRow(item.name, icon: "moon.stars", count: item.order.count, source: .liveSet(item.id))
+        sourceRow(item.name, icon: item.archived == true ? "archivebox" : "moon.stars", count: item.order.count, source: .liveSet(item.id))
             .help("\(item.name) · \(item.minutes) min")
             .contextMenu {
-                Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
                 Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
                 Button("Duplicate") {
                     if let copy = liveSets.duplicate(item.id) { session.source = .liveSet(copy) }
@@ -1232,7 +1235,7 @@ struct DJBrowserView: View {
             vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
             metadata: session.queue.results[url],
             waveformQueue: session.waveformQueue, columns: columns,
-            selected: session.selection == url, peek: peek, grip: grip)
+            selected: session.selection == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url, peek: peek, grip: grip)
             .onTapGesture(count: 2) {
                 searchFocused = false
                 session.selection = url
@@ -1566,15 +1569,17 @@ struct DJBrowserTrackRow: View {
     let waveformQueue: DJWaveformQueue
     let columns: DJColumns
     let selected: Bool
+    /// It is the one in the player.
+    var playing = false
     let peek: DJPeek
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, partners: partners, metadata: metadata, waveformQueue: waveformQueue, columns: columns, selected: selected, peek: peek, grip: grip)
+            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, partners: partners, metadata: metadata, waveformQueue: waveformQueue, columns: columns, selected: selected, playing: playing, peek: peek, grip: grip)
         } else {
             DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).title,
-                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, peek: peek, grip: grip)
+                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: nil, peek: peek, grip: grip)
         }
     }
 }
@@ -1591,13 +1596,14 @@ private struct DJBrowserLoadedRow: View {
     let waveformQueue: DJWaveformQueue
     let columns: DJColumns
     let selected: Bool
+    let playing: Bool
     let peek: DJPeek
     let grip: (() -> NSItemProvider)?
 
     var body: some View {
         DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
-                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, peek: peek, grip: grip)
+                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: playing ? vm : nil, peek: peek, grip: grip)
     }
 }
 
@@ -1618,6 +1624,8 @@ private struct DJBrowserTrackCells: View {
     let waveformQueue: DJWaveformQueue
     let columns: DJColumns
     let selected: Bool
+    /// The player, in the row it is playing.
+    let player: AudioPlayerViewModel?
     let peek: DJPeek
     let grip: (() -> NSItemProvider)?
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
@@ -1645,7 +1653,10 @@ private struct DJBrowserTrackCells: View {
             HStack(spacing: 9) {
                 HStack(spacing: 9) {
                     DJAlbumCover(url: url, size: 20)
-                    Text(title).lineLimit(1)
+                    HStack(spacing: 5) {
+                        if let player { DJPlayingMark(vm: player) }
+                        Text(title).fontWeight(player == nil ? .regular : .semibold).lineLimit(1)
+                    }
                 }
                 // Only the cover and the title open the card: the rest of the row is for reading.
                 .frame(height: DJBrowserTrackRow.height)
@@ -1674,7 +1685,7 @@ private struct DJBrowserTrackCells: View {
                     .frame(width: DJColumns.style, alignment: .leading)
             }
             if columns.waveform {
-                DJWaveformThumbnail(queue: waveformQueue, url: url)
+                DJRowWaveform(queue: waveformQueue, url: url, player: player)
                     .frame(width: 124, height: 20)
                     .id(url)
             }
@@ -1685,7 +1696,7 @@ private struct DJBrowserTrackCells: View {
         .font(.system(size: 12))
         .padding(.horizontal, 18)
         .frame(height: DJBrowserTrackRow.height)
-        .background(selected ? Color.accentColor.opacity(0.19) : .clear)
+        .background(DJRowGround(selected: selected, playing: player != nil))
         .overlay(alignment: .bottom) { Divider().opacity(0.45) }
         .contentShape(Rectangle())
     }
