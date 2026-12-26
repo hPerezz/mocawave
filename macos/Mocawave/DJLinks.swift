@@ -185,7 +185,7 @@ struct DJAddMenu: View {
     var body: some View {
         Menu(title) {
             Section("Sets") {
-                ForEach(sets.sets) { item in
+                ForEach(sets.current) { item in
                     entry(item.name, held: item.order.contains(url) || item.bench?.contains(url) == true) { session.add([url], toSet: item.id) }
                 }
                 Button("New Set…") { session.making = .init(kind: .set, track: url) }
@@ -217,25 +217,26 @@ extension DJBrowserSession {
     }
 
     func add(_ tracks: [URL], toPlaylist list: URL) {
-        do {
-            try addToPlaylist(tracks, list)
-            importFeedback = String(localized: "Added to “\(list.deletingPathExtension().lastPathComponent)”")
-        } catch { importFeedback = error.localizedDescription }
+        addToPlaylist(tracks, list)
+        importFeedback = String(localized: "Added to “\(list.deletingPathExtension().lastPathComponent)”")
     }
 
     /// nil when it was made. Otherwise why not.
     func make(_ new: DJNewList, called name: String) -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return String(localized: "Give it a name.") }
+        let tracks = [new.track].compactMap { $0 }
         do {
             switch new.kind {
-            case .playlist: _ = try makePlaylist(name, [new.track])
+            case .playlist:
+                let list = try makePlaylist(name, tracks)
+                if tracks.isEmpty { open(.folder(list)) }
             case .set:
-                keep(new.track)
-                try sets.save(DJLiveSet.make(name: name, tracks: [new.track], durations: queue.results.compactMapValues(\.duration)))
+                tracks.forEach(keep)
+                try sets.save(DJLiveSet.make(name: name, tracks: tracks, durations: queue.results.compactMapValues(\.duration)))
             }
         } catch { return error.localizedDescription }
-        importFeedback = String(localized: "Added to “\(name)”")
+        importFeedback = tracks.isEmpty ? nil : String(localized: "Added to “\(name)”")
         return nil
     }
 }
@@ -245,6 +246,7 @@ struct DJNewListSheet: View {
     let new: DJNewList
     let make: (String) -> String?
     let done: () -> Void
+    @ObservedObject private var cloud = DJCloudCopy.shared
     @State private var name = ""
     @State private var problem: String?
     @FocusState private var focused: Bool
@@ -258,6 +260,10 @@ struct DJNewListSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(new.kind == .set ? "New set" : "New playlist").font(.system(size: 13, weight: .semibold))
             TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
+            if new.kind == .playlist, problem == nil {
+                Label(cloud.reaches ? "Goes to your cloud account" : "Stays in Mocawave until you use the cloud, in Settings", systemImage: cloud.reaches ? "icloud" : "icloud.slash")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
             if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()

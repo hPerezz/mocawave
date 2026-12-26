@@ -77,6 +77,7 @@ final class DJBrowserSession: ObservableObject {
         rekordboxObservation = rekordbox.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        shelf.onArrival = { [weak self] in self?.refreshPlaylists() }
     }
 
     /// Asks for the tags of everything in the library, a track at a time in the background.
@@ -137,9 +138,9 @@ final class DJBrowserSession: ObservableObject {
         return inserted
     }
 
-    func addToPlaylist(_ tracks: [URL], _ playlist: URL) throws {
+    func addToPlaylist(_ tracks: [URL], _ playlist: URL) {
         tracks.forEach(keep)
-        try shelf.add(tracks, to: playlist)
+        shelf.add(tracks, to: playlist)
         refreshPlaylists()
     }
 
@@ -151,12 +152,12 @@ final class DJBrowserSession: ObservableObject {
     }
 
     func removeFromPlaylist(_ track: URL, _ playlist: URL) {
-        do { try shelf.remove(track, from: playlist) } catch { importFeedback = error.localizedDescription }
+        shelf.remove(track, from: playlist)
         refreshPlaylists()
     }
 
     func discardPlaylist(_ playlist: URL) {
-        do { try shelf.discard(playlist) } catch { importFeedback = error.localizedDescription }
+        shelf.discard(playlist)
         refreshPlaylists()
         if case .folder(let open) = source, open == playlist, !playlistURLs.contains(playlist) { source = .all }
     }
@@ -213,19 +214,27 @@ final class DJBrowserSession: ObservableObject {
             music.map(url.path.hasPrefix) == true && FileManager.default.isReadableFile(atPath: url.path)
         }
         var status: [URL: String] = [:]
+        func note(_ playlist: URL, missing: Int, empty: Bool) {
+            if missing > 0 { status[playlist] = "\(missing) unavailable \(missing == 1 ? "entry" : "entries")" }
+            else if empty { status[playlist] = String(localized: "Empty playlist") }
+        }
         for playlist in current {
+            if shelf.owns(playlist) {
+                let entries = shelf.entries(playlist)
+                let tracks = entries.filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: $0) }
+                    .filter { collectionURLs.contains($0) || FileManager.default.isReadableFile(atPath: $0.path) }
+                queue.enqueue(tracks.filter { !collectionURLs.contains($0) && queue.results[$0] == nil })
+                updatedFolders[playlist] = tracks
+                note(playlist, missing: entries.count - tracks.count, empty: tracks.isEmpty)
+                continue
+            }
             do {
                 let report = try DJPlaylistFile.readReport(playlist, authorized: authorized, reachable: reachable)
                 let listed = Set(report.tracks)
                 let tracks = report.tracks + shelf.extras(playlist).filter { !listed.contains($0) && (collectionURLs.contains($0) || FileManager.default.isReadableFile(atPath: $0.path)) }
                 queue.enqueue(tracks.filter { !collectionURLs.contains($0) && queue.results[$0] == nil })
                 updatedFolders[playlist] = playlistOrder.restore(playlist: playlist, scanned: tracks)
-                if report.unresolvedCount > 0 {
-                    let entries = report.unresolvedCount == 1 ? "entry" : "entries"
-                    status[playlist] = "\(report.unresolvedCount) unavailable \(entries)"
-                } else if tracks.isEmpty {
-                    status[playlist] = String(localized: "Empty playlist")
-                }
+                note(playlist, missing: report.unresolvedCount, empty: tracks.isEmpty)
             } catch {
                 updatedFolders[playlist] = []
                 status[playlist] = String(localized: "Could not read playlist")
@@ -238,6 +247,11 @@ final class DJBrowserSession: ObservableObject {
     func moveTrack(folder: URL, source: URL, target: URL, after: Bool) -> Bool {
         guard let current = folders[folder], source != target,
               current.contains(source), current.contains(target) else { return false }
+        if shelf.owns(folder) {
+            shelf.move(source, to: target, after: after, in: folder)
+            refreshPlaylists()
+            return true
+        }
         var updatedFolders = folders
         if playlistURLs.contains(folder) {
             updatedFolders[folder] = playlistOrder.move(playlist: folder, tracks: current,
@@ -362,6 +376,9 @@ final class DJBrowserSession: ObservableObject {
     @Published var source: Source = .all { didSet { if source != oldValue { leave(Page(source: oldValue, query: query, selection: selection)) } } }
     @Published var query = "" { didSet { if query.isEmpty, !oldValue.isEmpty { leave(Page(source: source, query: oldValue, selection: selection)) } } }
     @Published var selection: URL?
+    /// The order picked in each list, while the app is open.
+    @Published var sorts: [Source: DJTrackSort] = [:]
+    let sorter = DJTrackSorter()
 
     /// What the library was showing, to come back to it as it was.
     struct Page: Equatable {
@@ -433,6 +450,7 @@ struct DJBrowserView: View {
     let onAnalyze: () -> Void
     @ObservedObject private var liveSets: DJLiveSetStore
     @State private var setToDelete: DJLiveSet?
+    @State private var playlistToDelete: URL?
     @State private var setTab: UUID?
     @State private var jumpCount = 0
     /// A jump that will play once its track is ready: skipping again before then must not leave it paused.
@@ -442,6 +460,7 @@ struct DJBrowserView: View {
     @State private var dropTargeted = false
     @AppStorage("DJSidebar.folders") private var showsFolders = true
     @AppStorage("DJSidebar.sets") private var showsSets = true
+    @AppStorage("DJSidebar.archived") private var showsArchived = false
     @State private var keyMonitor: Any?
     @State private var clickMonitor: Any?
     @State private var windowRef: NSWindow?
@@ -468,6 +487,9 @@ struct DJBrowserView: View {
               !session.scanning.contains(folder) else { return nil }
         return folder
     }
+
+    /// Dragging changes the order of the list itself, so it needs to be the one on screen.
+    private var dragFolder: URL? { sort.steps.isEmpty ? reorderFolder : nil }
 
     private var liveSetID: UUID? {
         if case .liveSet(let id) = session.source { return id }
@@ -532,7 +554,23 @@ struct DJBrowserView: View {
         store.tabs.compactMap { $0.viewModel.loadedURL?.standardizedFileURL }
     }
 
-    private var tracks: [URL] {
+    private var sort: DJTrackSort { session.sorts[session.source] ?? DJTrackSort() }
+
+    /// In the order picked in the columns. Back, forward and the space bar follow it.
+    private var tracks: [URL] { ordered(plainTracks, for: "list") }
+
+    private func ordered(_ urls: [URL], for list: String) -> [URL] {
+        let sort = sort
+        guard !sort.steps.isEmpty else { return urls }
+        let known = session.queue.results
+        return session.sorter.order(urls.map { url in
+            let info = known[url]
+            return .init(url: url, title: info?.title, artist: info?.artist, genre: session.signals.style(url, info), key: info?.key, seconds: info?.duration, bpm: info?.bpm)
+        }, by: sort, for: list)
+    }
+
+    /// In the order of the list itself.
+    private var plainTracks: [URL] {
         let urls: Set<URL>
         switch session.source {
         case .all: return session.allTracks
@@ -702,6 +740,10 @@ struct DJBrowserView: View {
                 liveSets.delete(item.id)
             }
         } message: { _ in Text("Only the set goes away. Your music files and exports stay where they are.") }
+        .confirmationDialog("Delete “\(playlistToDelete?.deletingPathExtension().lastPathComponent ?? "")”?", isPresented: Binding(
+            get: { playlistToDelete != nil }, set: { if !$0 { playlistToDelete = nil } }), presenting: playlistToDelete) { list in
+            Button("Delete Playlist", role: .destructive) { session.discardPlaylist(list) }
+        } message: { _ in Text("Only the playlist goes away, here and in the cloud. Your music files stay where they are.") }
         .onChange(of: openTracks) { urls in
             session.updateOpenTracks(urls)
         }
@@ -750,7 +792,7 @@ struct DJBrowserView: View {
                 DJSectionTitle(title: "Sets", open: $showsSets).padding(.horizontal, 10).padding(.top, 16)
                 if !showsSets {
                     EmptyView()
-                } else if liveSets.sets.count > 5 {
+                } else if liveSets.current.count + (liveSets.archived.isEmpty ? 0 : 1) + (showsArchived ? liveSets.archived.count : 0) > 5 {
                     ScrollView { setRows.background(DJScrollKeeper(places: session.places, key: "sidebar sets")) }.frame(maxHeight: 190)
                 } else { setRows }
             }
@@ -761,9 +803,9 @@ struct DJBrowserView: View {
             }
             HStack {
                 DJSectionTitle(title: "Folders & playlists", open: $showsFolders)
-                Button(action: pickFilesAndFolders) { Image(systemName: "plus") }
+                Button { session.making = .init(kind: .playlist) } label: { Image(systemName: "plus").frame(width: 20, height: 18).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
-                    .help("Add audio files, folders or playlists")
+                    .help("New playlist").accessibilityLabel("New playlist")
             }
             .padding(.horizontal, 10)
             .padding(.top, 16)
@@ -795,13 +837,13 @@ struct DJBrowserView: View {
                         sourceRow(session.playlistURLs.contains(folder) ? folder.deletingPathExtension().lastPathComponent : folder.lastPathComponent,
                                   icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                                   source: .folder(folder))
-                            .help(folder.path)
+                            .help(session.shelf.owns(folder) ? folder.deletingPathExtension().lastPathComponent : folder.path)
                             .contextMenu {
                                 if !session.playlistURLs.contains(folder) {
                                     Button("Rescan Folder") { addFolders([folder], remember: false) }
                                         .disabled(session.scanning.contains(folder))
                                 } else if session.shelf.owns(folder) {
-                                    Button("Move Playlist to Trash") { session.discardPlaylist(folder) }
+                                    Button("Delete Playlist…") { playlistToDelete = folder }
                                 }
                             }
                         if session.scanFailures.contains(folder) {
@@ -866,17 +908,34 @@ struct DJBrowserView: View {
 
     private var setRows: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(liveSets.sets) { item in
-                sourceRow(item.name, icon: "moon.stars", count: item.order.count, source: .liveSet(item.id))
-                    .help("\(item.name) · \(item.minutes) min")
-                    .contextMenu {
-                        Button("Duplicate") {
-                            if let copy = liveSets.duplicate(item.id) { session.source = .liveSet(copy) }
-                        }
-                        Button("Delete…") { setToDelete = item }
+            ForEach(liveSets.current, content: setRow)
+            if !liveSets.archived.isEmpty {
+                Button { withAnimation(MocaMotion.state) { showsArchived.toggle() } } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "archivebox").frame(width: 16)
+                        Text("Archived").lineLimit(1)
+                        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(showsArchived ? 90 : 0))
+                        Spacer()
+                        Text(verbatim: "\(liveSets.archived.count)").font(.caption).monospacedDigit()
                     }
+                    .foregroundColor(.secondary).padding(.horizontal, 10).padding(.vertical, 5).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityValue(showsArchived ? "Expanded" : "Collapsed")
+                if showsArchived { ForEach(liveSets.archived, content: setRow).opacity(0.7) }
             }
         }
+    }
+
+    private func setRow(_ item: DJLiveSet) -> some View {
+        sourceRow(item.name, icon: "moon.stars", count: item.order.count, source: .liveSet(item.id))
+            .help("\(item.name) · \(item.minutes) min")
+            .contextMenu {
+                Button("Duplicate") {
+                    if let copy = liveSets.duplicate(item.id) { session.source = .liveSet(copy) }
+                }
+                Button(item.archived == true ? "Unarchive" : "Archive") { liveSets.archive(item.id, item.archived != true) }
+                Button("Delete…") { setToDelete = item }
+            }
     }
 
     private var freeName: String {
@@ -979,19 +1038,22 @@ struct DJBrowserView: View {
 
     private var trackList: some View {
         GeometryReader { geometry in
-            trackList(columns: DJColumns(width: geometry.size.width - (reorderFolder == nil ? 0 : 28)))
+            trackList(columns: DJColumns(width: geometry.size.width - (dragFolder == nil ? 0 : 28)))
         }
+    }
+
+    private func header(_ title: LocalizedStringKey, _ column: DJTrackSort.Column, trailing: Bool = false) -> some View {
+        DJSortHeader(title: title, column: column, sort: Binding(get: { sort }, set: { session.sorts[session.source] = $0 }), trailing: trailing)
     }
 
     private func trackList(columns: DJColumns) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                if reorderFolder != nil {
+                if dragFolder != nil {
                     Color.clear.frame(width: 16, height: 1)
                 }
                 HStack(spacing: 8) {
-                    Text("Track")
-                    Spacer(minLength: 0)
+                    header("Track", .title)
                     if let folder = reorderFolder, !tracks.isEmpty {
                         DJRekordboxPreviewButton(folder: folder, urls: tracks,
                                                  metadata: session.queue.results,
@@ -1004,14 +1066,14 @@ struct DJBrowserView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Artist").frame(width: DJColumns.artist, alignment: .leading)
-                if columns.genre { Text("Genre").frame(width: DJColumns.style, alignment: .leading) }
+                header("Artist", .artist).frame(width: DJColumns.artist)
+                if columns.genre { header("Genre", .genre).frame(width: DJColumns.style) }
                 if columns.waveform {
                     Text("Waveform").frame(width: 124, alignment: .leading)
                 }
-                Text("Time").frame(width: DJColumns.time, alignment: .trailing)
-                Text("BPM").frame(width: DJColumns.bpm, alignment: .trailing)
-                Text("Key").frame(width: DJColumns.key, alignment: .trailing)
+                header("Time", .time, trailing: true).frame(width: DJColumns.time)
+                header("BPM", .bpm, trailing: true).frame(width: DJColumns.bpm)
+                header("Key", .key, trailing: true).frame(width: DJColumns.key)
             }
             .font(.caption.weight(.semibold))
             .foregroundColor(.secondary)
@@ -1039,7 +1101,12 @@ struct DJBrowserView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            if let id = rekordboxID {
+                            if let id = rekordboxID, !sort.steps.isEmpty {
+                                ForEach(tracks, id: \.self) { url in trackRow(url, columns: columns).id(url) }
+                                ForEach(session.rekordboxLines(id)) { line in
+                                    if case .missing(_, let track, let reach) = line { DJRekordboxMissingRow(track: track, reach: reach, columns: columns, query: "") }
+                                }
+                            } else if let id = rekordboxID {
                                 ForEach(session.rekordboxLines(id)) { line in
                                     switch line {
                                     case .track(let url): trackRow(url, columns: columns).id(url)
@@ -1084,7 +1151,8 @@ struct DJBrowserView: View {
     private func results(_ found: DJSearchFound, columns: DJColumns) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(found.hits, id: \.url) { hit in row(hit.url, columns: columns, said: hit.quote.map { [$0] }, grip: nil) }
+                let said = Dictionary(found.hits.map { ($0.url, $0.quote) }, uniquingKeysWith: { first, _ in first })
+                ForEach(ordered(found.hits.map(\.url), for: "found"), id: \.self) { url in row(url, columns: columns, said: said[url].flatMap { $0 }.map { [$0] }, grip: nil) }
                 // What rekordbox knows of files that are not here.
                 if let id = rekordboxID {
                     ForEach(session.rekordboxLines(id)) { line in
@@ -1170,7 +1238,7 @@ struct DJBrowserView: View {
 
     @ViewBuilder
     private func trackRow(_ url: URL, columns: DJColumns) -> some View {
-        if let folder = reorderFolder {
+        if let folder = dragFolder {
             row(url, columns: columns, grip: {
                 draggedTrack = url
                 insertion = nil
@@ -1193,7 +1261,7 @@ struct DJBrowserView: View {
             .onDrop(of: [PlaylistRowDrop.type], delegate: PlaylistRowDrop(
                 target: url, dragged: $draggedTrack, insertion: $insertion,
                 move: { source, after in
-                    guard reorderFolder == folder else { return false }
+                    guard dragFolder == folder else { return false }
                     return session.moveTrack(folder: folder, source: source, target: url, after: after)
                 }))
         } else {

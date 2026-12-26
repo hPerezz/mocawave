@@ -482,16 +482,6 @@
         }
       }
     },
-    "Add audio files, folders or playlists": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Incluir músicas, pastas ou playlists"
-          }
-        }
-      }
-    },
     "Add before %@": {
       "localizations": {
         "pt-BR": {
@@ -6279,16 +6269,6 @@
         }
       }
     },
-    "Move Playlist to Trash": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mover playlist para o Lixo"
-          }
-        }
-      }
-    },
     "Remove from Playlist": {
       "localizations": {
         "pt-BR": {
@@ -6421,6 +6401,146 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conectada"
+          }
+        }
+      }
+    },
+    "Archive": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivar"
+          }
+        }
+      }
+    },
+    "Unarchive": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desarquivar"
+          }
+        }
+      }
+    },
+    "Archived": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivados"
+          }
+        }
+      }
+    },
+    "Delete Playlist…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar playlist…"
+          }
+        }
+      }
+    },
+    "Delete Playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagar playlist"
+          }
+        }
+      }
+    },
+    "Only the playlist goes away, here and in the cloud. Your music files stay where they are.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só a playlist some, aqui e na nuvem. Suas músicas ficam onde estão."
+          }
+        }
+      }
+    },
+    "Goes to your cloud account": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai para a sua conta na nuvem"
+          }
+        }
+      }
+    },
+    "Stays in Mocawave until you use the cloud, in Settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fica no Mocawave até você usar a nuvem, em Ajustes"
+          }
+        }
+      }
+    },
+    "Click to order by genre, then BPM and key. ⇧-click another column to add it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para ordenar por gênero, depois BPM e tom. ⇧ + clique em outra coluna para somar."
+          }
+        }
+      }
+    },
+    "Click to order by this column. ⇧-click another column to add it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique para ordenar por esta coluna. ⇧ + clique em outra coluna para somar."
+          }
+        }
+      }
+    },
+    "Then by This Column": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois por esta coluna"
+          }
+        }
+      }
+    },
+    "Original Order": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordem original"
+          }
+        }
+      }
+    },
+    "Ascending": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crescente"
+          }
+        }
+      }
+    },
+    "Descending": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decrescente"
           }
         }
       }

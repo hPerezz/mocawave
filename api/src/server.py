@@ -22,6 +22,7 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/enter       {"email", "password"} -> the state, or why not. The password is used once and never kept
     POST /cloud/leave       {} -> the state
     POST /cloud/look        {"root", "files": {name: [size, changed]}} -> {"want": [names]}, the app's own files to hand over
+    POST /cloud/playlists   {} -> {"playlists": [{"id", "name", "tracks": [paths], "changed", "gone"}]}, the ones made in Mocawave
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
     GET  /stems?path=       what somebody already made of this audio: {"status": "ready", "key", "manifest"} or "unknown"
@@ -218,9 +219,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Failure as failure:
                     self.reply(502, {"error": failure.code, "message": str(failure)})
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)
-            elif route == "cloud" and key in ("enter", "leave", "look", "send"):
+            elif route == "cloud" and key in ("enter", "leave", "look", "playlists", "send"):
                 self.reply(200, {"enter": lambda: CLOUD.enter(body.get("email", ""), body.get("password", "")), "leave": CLOUD.leave,
-                                 "look": lambda: CLOUD.look(body["root"], body["files"]), "send": CLOUD.send}[key]())
+                                 "look": lambda: CLOUD.look(body["root"], body["files"]), "playlists": CLOUD.playlists, "send": CLOUD.send}[key]())
             elif route == "result" and key in Turn.waiting:
                 Turn.waiting[key].put({"text": str(body.get("text", "")), "error": bool(body.get("error"))})
                 self.reply(200, {"ok": True})

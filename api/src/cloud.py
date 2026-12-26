@@ -23,9 +23,9 @@ from cloud_bundle import gather, known  # noqa: E402
 BUCKET = "mocawave"
 BIGGEST = 157_286_400   # what the bucket takes in one file
 KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
-        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id"}
+        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id", "playlists": "owner,id"}
 SHARED = {"tracks": "id", "analyses": "track_id,kind,recipe"}   # for everybody: what somebody else already has like this is not sent again
-DATED = ("track_tags", "sets", "folders")
+DATED = ("track_tags", "sets", "folders", "playlists")
 
 
 class Problem(Exception):
@@ -234,6 +234,18 @@ class Cloud:
             copy = read(self.folder / "copy.json", {})
             copy.setdefault("have", {})[name] = copy.get("files", {}).get(name)
             write(self.folder / "copy.json", copy)
+
+    def playlists(self):
+        """The person's playlists. A track is the path of a file here with the same audio, or "cloud:" and its id."""
+        user = (self.session() or {}).get("user")
+        if not user:
+            raise Problem("signed_out", "Sign in to use the cloud.")
+        rows = self.ask(f"/rest/v1/playlists?select=id,name,tracks,changed,gone&owner=eq.{user}", headers={"Accept-Profile": "mocawave"})
+        here = {}
+        for path, known_as in sorted(read(self.folder / "ids.json", {}).items(), key=lambda item: (not os.path.isfile(item[0]), item[0])):
+            if known_as[2]:
+                here.setdefault(track_id(known_as[2]), path)
+        return {"playlists": [{**r, "tracks": [here.get(t, "cloud:" + t) for t in r["tracks"]]} for r in rows]}
 
     # Sending
 

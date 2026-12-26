@@ -20,6 +20,7 @@ marks = lambda time, edited: {"analysis": {"cues": [{"time": time}]}, "detectorV
 put(f"{app}/Application Support/mocawave/cues.json", {hashlib.sha256(p.encode()).hexdigest(): marks(n, n == 2) for n, p in ((1, one), (2, two))})
 put(f"{t}/stems/a/manifest.json", {"model": "m", "source": {"path": two}, "stems": [{"name": "bass"}]})
 put(f"{t}/midi/a/manifest.json", {"bpm": 120.0, "source": {"path": two}}); open(f"{t}/midi/a/bass.mid", "wb").write(b"MThd")
+put(f"{app}/playlists.json", [{"id": "CC" + "0" * 6 + "-0000-4000-8000-000000000000", "name": "P", "tracks": [two, "cloud:abc", copy, gone], "changed": 5.5, "gone": True}])
 link = lambda p: "file://" + quote(p)
 night = {"id": "BB" + "0" * 6 + "-0000-4000-8000-000000000000", "name": "Night", "minutes": 60, "bench": [link(copy)], "sources": [link(music)], "anchor": link(two),
          "moments": [{"name": "Start", "tracks": [link(two)]}, {"name": "End", "tracks": [link(one), link(gone)]}], "orders": [[link(one), link(two)]]}
@@ -44,6 +45,7 @@ assert (two, "sections") not in kinds and next(x["cues"] for x in b["track_tags"
 assert next(x["edited"] for x in b["track_tags"] if x["track_id"] == two) == {"opinion": {"stars": 5, "comment": "Peak"}, "into": {one: {"works": True}}, "goes_with": [one]} and "Peak" not in json.dumps([b["tracks"], b["analyses"]])
 assert [(x["moment"], x["track_id"], x["benched"]) for x in b["set_tracks"]] == [("Start", two, False), ("End", one, False), (None, one, True)]
 assert b["sets"][0]["data"]["anchor"] == two and b["folders"][0]["tracks"] == [one]
+assert b["playlists"] == [{"id": "cc" + "0" * 6 + "-0000-4000-8000-000000000000", "name": "P", "tracks": [two, "abc", one], "changed": 5.5, "gone": True}], b["playlists"]
 assert b["stems"][0]["track_id"] == b["midi"][0]["track_id"] == two and b["midi"][0]["files"] == {"bass.mid": "TVRoZA=="}
 assert t + "/home" not in json.dumps(b) and "~/" not in json.dumps([b["tracks"], b["analyses"]])
 print("PASS: the cloud bundle is whole, and its shared part names no file")

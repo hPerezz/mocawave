@@ -169,6 +169,13 @@ nonisolated enum DJSetAgent {
         return answer.want
     }
 
+    /// The playlists of the person signed in, each track as the file of this Mac that has the same audio.
+    static func cloudPlaylists() async throws -> [DJPlaylist] {
+        struct Answer: Decodable { let playlists: [DJPlaylist] }
+        let answer: Answer = try await ask("cloud/playlists", [:])
+        return answer.playlists
+    }
+
     static func cloudHand(_ name: String, from source: Bytes) async throws {
         var call = try request("cloud/file/" + name, [:], timeout: 300)
         call.httpBody = nil

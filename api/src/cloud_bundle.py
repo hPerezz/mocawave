@@ -106,12 +106,14 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
                 sets = json.loads(plistlib.load(file).get("DJLiveSetStore.drafts.v1", b"[]"))
     except OSError:
         sets = []
+    playlists = read(f"{app}/playlists.json", [])
     made = {"stems": [(os.path.dirname(f), v) for r in stem_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f)) and v.get("stems")],
             "midi": [(os.path.dirname(f), v) for r in midi_folders for f in sorted(glob.glob(f"{r}/*/manifest.json")) if (v := read(f)) and not v.get("stems")]}
 
     paths = {p for name in ("DJFiles", "DJLoudness", "DJSignals", "DJSound", "DJHeard", "DJParts") for p in store[name]}
     paths |= {p for v in per_track.values() for p in v}
     paths |= {p for s in sets for p in [*(s.get("bench") or []), *(t for m in s.get("moments") or [] for t in m["tracks"]), *(t for o in s.get("orders") or [] for t in o)]}
+    paths |= {t for p in playlists for t in p["tracks"] if t.startswith("/")}
     paths |= {v["source"]["path"] for kind in made.values() for _, v in kind if v.get("source", {}).get("path")}
     paths |= {p for f in store["DJTags"].get("folders", []) for p in f["paths"]} | set(store["DJTags"].get("copinho", {})) | set(store["DJTags"].get("opinions") or {})
     judged = store["DJTags"].get("mixes") or {}
@@ -199,6 +201,11 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
         order = [(m["name"], t) for m in moments for t in m["tracks"]]
         out["set_tracks"] += [{"set_id": s["id"].lower(), "position": n, "moment": name, "benched": False, "track_id": t} for n, (name, t) in enumerate(order)]
         out["set_tracks"] += [{"set_id": s["id"].lower(), "position": n, "moment": None, "benched": True, "track_id": t} for n, t in enumerate(data["bench"])]
+    for p in playlists:
+        # A track of another Mac keeps the name the cloud gave it.
+        tracks = [t[6:] if t.startswith("cloud:") else row(t) for t in p["tracks"]]
+        left["playlist entries whose file is gone"] += tracks.count(None)
+        out["playlists"].append({"id": p["id"].lower(), "name": p["name"], "tracks": [t for t in tracks if t], "changed": p["changed"], "gone": bool(p.get("gone"))})
     for f in store["DJTags"].get("folders", []):
         out["folders"].append({"id": f["id"].lower(), "name": f["name"], "why": f.get("why"), "tracks": list(dict.fromkeys(t for p in f["paths"] if (t := row(p))))})
     return dict(out), {k: v for k, v in left.items() if v}

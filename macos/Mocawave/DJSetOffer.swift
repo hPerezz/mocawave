@@ -40,7 +40,7 @@ struct DJSetOffer: View {
 
     /// Sets that could take it, the one where it fits best first and empty ones last.
     private var others: [DJLiveSet] {
-        library.sets.filter { set in set.id != current && spots[set.id]?.isEmpty == false && track.map { !holds(set, $0) } == true }
+        library.current.filter { set in set.id != current && spots[set.id]?.isEmpty == false && track.map { !holds(set, $0) } == true }
             .sorted { a, b in
                 if a.order.isEmpty != b.order.isEmpty { return b.order.isEmpty }
                 return spots[a.id]![0].cost < spots[b.id]![0].cost

@@ -178,14 +178,14 @@ enum DJSetAgent {
         try Data("#EXTM3U\nB.wav\n".utf8).write(to: guest)
         scan(folder, into: reopened)
         let original = try Data(contentsOf: guest)
-        try reopened.addToPlaylist([a], guest)
+        reopened.addToPlaylist([a], guest)
         precondition(reopened.folders[guest] == [b, a] && reopened.shelf.canRemove(a, from: guest) && !reopened.shelf.canRemove(b, from: guest))
         let untouched = try Data(contentsOf: guest)
         precondition(untouched == original)
         reopened.removeFromPlaylist(a, guest)
         precondition(reopened.folders[guest] == [b])
         let mine = try reopened.makePlaylist("Late: night/", [b])
-        try reopened.addToPlaylist([a, b], mine)
+        reopened.addToPlaylist([a, b], mine)
         precondition(mine.lastPathComponent == "Late  night.m3u8" && reopened.folders[mine] == [b, a] && reopened.playlistURLs.contains(mine))
         precondition((try? reopened.makePlaylist("Late: night/", [a])) == nil && reopened.folders[mine] == [b, a])
         let later = DJBrowserSession()
@@ -193,7 +193,7 @@ enum DJSetAgent {
         precondition(later.folders[mine] == [b, a] && later.folders[folder] == [a, b, missing])
         later.removeFromPlaylist(b, mine)
         precondition(later.folders[mine] == [a])
-        try fm.removeItem(at: mine)
+        reopened.shelf.discard(mine)
         try fm.removeItem(at: guest)
         // The same file in two folders is one song in the library, and still in both folders.
         let first = root.appendingPathComponent("first"), second = root.appendingPathComponent("second")
@@ -230,7 +230,7 @@ enum DJSetAgent {
 SWIFT
 } > "$scratch/SessionSmoke.swift"
 swiftc -module-cache-path "$scratch/module-cache" -swift-version 6 "$repo/macos/Mocawave/DJFolderStore.swift" \
-    "$repo/macos/Mocawave/DJPlaylistOrder.swift" "$repo/macos/Mocawave/DJPlaylistFile.swift" "$repo/macos/Mocawave/DJPlaylistShelf.swift" \
+    "$repo/macos/Mocawave/DJPlaylistOrder.swift" "$repo/macos/Mocawave/DJPlaylistFile.swift" "$repo/macos/Mocawave/DJPlaylistShelf.swift" "$repo/macos/Mocawave/DJTrackSort.swift" "$repo/macos/Mocawave/DJTrackName.swift" \
     "$repo/macos/Mocawave/Camelot.swift" "$repo/macos/Mocawave/DJAnalysisQueue.swift" "$repo/macos/Mocawave/DJWaveformQueue.swift" \
     "$repo/macos/Mocawave/DJWaveformReader.swift" "$repo/macos/Mocawave/DJGroove.swift" "$repo/macos/Mocawave/DJCopies.swift" "$repo/macos/Mocawave/DJRekordboxLibrary.swift" "$scratch/SessionSmoke.swift" -o "$scratch/session-smoke"
 "$scratch/session-smoke" "$scratch" "$@"

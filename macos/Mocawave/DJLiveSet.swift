@@ -48,6 +48,8 @@ nonisolated struct DJLiveSet: Codable, Identifiable, Equatable, Sendable {
     /// Minutes after midnight when the set starts, to show clock times.
     var startsAt: Int? = nil
     var exported: Bool? = nil
+    /// Out of the way: still there, no longer among the sets in use.
+    var archived: Bool? = nil
 
     /// The running order: every track of every moment.
     var order: [URL] { moments?.flatMap(\.tracks) ?? (orders.indices.contains(selected) ? orders[selected] : []) }
@@ -222,6 +224,8 @@ final class DJLiveSetStore: ObservableObject {
     }
 
     @Published private(set) var sets: [DJLiveSet]
+    var current: [DJLiveSet] { sets.filter { $0.archived != true } }
+    var archived: [DJLiveSet] { sets.filter { $0.archived == true } }
 
     private let defaults: UserDefaults
     nonisolated static let storageKey = "DJLiveSetStore.drafts.v1"
@@ -299,7 +303,8 @@ final class DJLiveSetStore: ObservableObject {
     }
 
     func undo(_ id: UUID) {
-        guard let previous = history[id]?.popLast() else { return }
+        guard var previous = history[id]?.popLast() else { return }
+        previous.archived = sets.first { $0.id == id }?.archived
         try? save(previous)
     }
 
@@ -310,12 +315,20 @@ final class DJLiveSetStore: ObservableObject {
         try? save(set)
     }
 
+    /// Where the set is kept. Not an edit to undo.
+    func archive(_ id: UUID, _ archived: Bool) {
+        guard var set = sets.first(where: { $0.id == id }), (set.archived == true) != archived else { return }
+        set.archived = archived ? true : nil
+        try? store(set)
+    }
+
     @discardableResult
     func duplicate(_ id: UUID) -> UUID? {
         guard var copy = sets.first(where: { $0.id == id }) else { return nil }
         copy.id = UUID()
         copy.name += " copy"
         copy.exported = nil
+        copy.archived = nil
         guard (try? save(copy)) != nil else { return nil }
         return copy.id
     }

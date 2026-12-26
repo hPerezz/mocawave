@@ -46,13 +46,17 @@ final class DJToolDesk {
         switch name {
         case "mocawave_status": return status
         case "list_sets":
-            let sets = library.sets.map { "\(Self.id($0.id)) | \($0.name) | \($0.order.count) tracks | \($0.minutes) minutes" }
+            let sets = library.sets.map { "\(Self.id($0.id)) | \($0.name) | \($0.order.count) tracks | \($0.minutes) minutes\($0.archived == true ? " | archived" : "")" }
             return sets.isEmpty ? "There are no sets yet. create_set makes one." : sets.joined(separator: "\n")
         case "create_set": return try create(input)
         case "rename_set":
             let set = try set(input), name = try word(input, "name")
             guard library.edit(set.id, { $0.name = name }) else { throw Refusal(text: "That changed nothing.") }
             return "Done. It was called \(set.name)."
+        case "archive_set":
+            let set = try set(input), archived = input["archived"] as? Bool ?? true
+            library.archive(set.id, archived)
+            return archived ? "Archived \(set.name). It is still in list_sets, and archive_set brings it back." : "\(set.name) is back among the sets."
         case "copy_set":
             guard let copy = library.duplicate(try set(input).id), let made = library.sets.first(where: { $0.id == copy }) else {
                 throw Refusal(text: "The set could not be copied.")
@@ -158,7 +162,7 @@ final class DJToolDesk {
         guard let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else {
             throw Refusal(text: "Only playlists of Mocawave take tracks, not folders and not rekordbox. See list_playlists, or give new_name to make one.")
         }
-        try session.addToPlaylist(tracks, list)
+        session.addToPlaylist(tracks, list)
         return "Done. \(list.deletingPathExtension().lastPathComponent) has \(session.folders[list]?.count ?? 0) tracks."
     }
 

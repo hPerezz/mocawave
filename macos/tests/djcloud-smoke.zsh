@@ -17,11 +17,12 @@ import Foundation
                      "mocawave/cues.json", "mocawave/dev-live-set.json", "mocawave/stems/done/manifest.json", "mocawave/stems/done/bass.flac", "mocawave/stems/half/bass.flac"] { try put(name) }
         let first = DJCloudCopy.library(support: support, sets: Data("[1]".utf8))
         let names = Set(first.files.keys)
-        precondition(names == Set(["sets.json"] + ["Mocawave-1.6/DJTags.json", "Mocawave-1.6/DJAnalysis/a.json", "mocawave/cues.json", "mocawave/stems/done/manifest.json",
+        precondition(names == Set(["sets.json", "playlists.json"] + ["Mocawave-1.6/DJTags.json", "Mocawave-1.6/DJAnalysis/a.json", "mocawave/cues.json", "mocawave/stems/done/manifest.json",
                                                    "mocawave/stems/done/bass.flac"].map { "Application Support/" + $0 }), "\(names)")
-        precondition(first.root.lastPathComponent == "Library" && names.allSatisfy { $0 == "sets.json" || disk.fileExists(atPath: first.root.appendingPathComponent($0).path) })
+        precondition(first.root.lastPathComponent == "Library" && names.allSatisfy { first.lists[$0] != nil || disk.fileExists(atPath: first.root.appendingPathComponent($0).path) })
         precondition(DJCloudCopy.library(support: support, sets: Data("[1]".utf8)).mark == first.mark)
         precondition(DJCloudCopy.library(support: support, sets: Data("[2]".utf8)).mark != first.mark)
+        precondition(DJCloudCopy.library(support: support, sets: Data("[1]".utf8), playlists: Data("[3]".utf8)).mark != first.mark)
         try put("Mocawave-1.6/DJTags.json", "{\"a\":1}")
         precondition(DJCloudCopy.library(support: support, sets: Data("[1]".utf8)).mark != first.mark)
         let old = try JSONDecoder().decode(DJSetAgent.State.self, from: Data(#"{"listener":"opus","key":false,"astra":false,"claude":true,"ears":false,"ffmpeg":true}"#.utf8))
@@ -30,5 +31,5 @@ import Foundation
     }
 }
 SWIFT
-swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target arm64-apple-macosx12.0 -module-cache-path "$temp/mc" $M/{Camelot,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,DJSetAgent,DJTags,DJTrackSignals,DJSound,DJRekordboxLibrary,DJCueCode,DJCloudCopy}.swift "$temp/Fixture.swift" -o "$temp/fixture"
+swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target arm64-apple-macosx12.0 -module-cache-path "$temp/mc" $M/{Camelot,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,DJSetAgent,DJTags,DJTrackSignals,DJSound,DJRekordboxLibrary,DJCueCode,DJPlaylistShelf,DJCloudCopy}.swift "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture" "$temp"

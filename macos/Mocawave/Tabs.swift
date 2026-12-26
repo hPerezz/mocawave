@@ -356,7 +356,10 @@ struct MocawaveRootView: View {
             if showing, let window = frame.window { configureBrowserWindow(window) }
         }
         .onAppear { browserSession.waveformQueue.fetch = { await DJSetAgent.waves($0) } }
-        .task { await DJCloudCopy.shared.watch() }
+        .task {
+            DJCloudCopy.shared.follow(browserSession.shelf)
+            await DJCloudCopy.shared.watch()
+        }
         .task { await DJToolDesk(session: browserSession, store: store).wait() }
         .configureWindow { window in
             window.titleVisibility = .hidden

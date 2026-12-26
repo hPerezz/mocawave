@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 repo, t = sys.argv[1:]; home = os.environ["HOME"]
 one, two = f"{home}/Music/220.wav", f"{home}/Music/330.wav"
 KEYS = {"tracks": "id", "analyses": "track_id,kind,recipe,result", "track_files": "owner,path", "track_tags": "owner,track_id", "stems": "owner,folder",
-        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id",
+        "midi": "owner,folder", "sets": "owner,id", "set_tracks": "owner,set_id,benched,position", "folders": "owner,id", "playlists": "owner,id",
         "renders": "track_id,kind,recipe"}
 class Fake:
     tables, files, wrote, live, tokens, member, broken = {k: {} for k in KEYS}, {}, [], "tok0", 0, True, False
@@ -180,6 +180,14 @@ try:
     assert got["status"] == "ready" and got["manifest"]["source"] == {"path": os.path.realpath(twin), "size": os.path.getsize(twin), "duration": 1.0} and len(got["key"]) == 64
     assert raw(f"stems/file?key={got['key']}&name=drums") == b"d" * 1001 and raw(f"stems/file?key={got['key']}&name=manifest.json") == 404 and raw(f"midi/file?key={got['key']}&name=drums") == 404
     assert find("stems", two) is None and raw("stems/file?key=x&name=drums") == 404 and ask("stems?path=" + urllib.parse.quote(one), headers={})["error"] == "forbidden"
+    # Playlists live up there: they come back with the files of this Mac, and what is not here keeps its place.
+    ids = {r["title"]: r["id"] for r in T["tracks"].values()}; pid = "c" * 8 + "-0000-4000-8000-000000000000"
+    put("playlists.json", [{"id": pid.upper(), "name": "Sunset", "tracks": [two, "cloud:" + "d" * 8 + "-0000-4000-8000-000000000000", one, "/gone.wav"], "changed": 1700000000.25}])
+    _, wrote, _ = backup(); row_ = next(iter(T["playlists"].values()))
+    assert wrote == ["playlists"] and row_["owner"] == "me" and row_["tracks"][0] == ids["330"] and len(row_["tracks"]) == 3 and row_["tracks"][2] == next(r["track_id"] for r in T["track_files"].values() if r["path"] == "~/Music/220.wav"), (wrote, row_)
+    back = ask("cloud/playlists", {})["playlists"]; assert len(back) == 1 and back[0]["tracks"][0] == two and back[0]["tracks"][1] == "cloud:" + "d" * 8 + "-0000-4000-8000-000000000000" and back[0]["tracks"][2] == one, back
+    assert (back[0]["id"], back[0]["changed"], back[0]["gone"]) == (pid, 1700000000.25, False) and backup()[:2] == ([], [])
+    assert ask("cloud/playlists", {}, headers={})["error"] == "forbidden"
     # Somebody else made it first: the files stay here and the row points at theirs.
     for r in T["renders"].values(): r["folder"], r["added_by"] = r["folder"].replace("me/", "friend/"), "friend"
     split(f"{sup}/mocawave/stems/s4", one); want, wrote, _ = backup(); assert not [w for w in wrote if "/" in w] and not os.path.exists(f"{t}/cloud/library/{sup}/mocawave/stems/s4/bass.flac"), wrote

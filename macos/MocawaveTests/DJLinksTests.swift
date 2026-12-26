@@ -79,6 +79,7 @@ final class DJLinksTests: XCTestCase {
 
     func testAChatConnectsFindsAndAddsToPlaylists() async throws {
         let session = DJBrowserSession(), desk = DJToolDesk(session: session, store: TabStore()), ids = songs.map(session.names.id)
+        defer { session.shelf.playlists.filter { $0.lastPathComponent == "Links.m3u8" }.forEach(session.shelf.discard) }
         defer { for link in session.signals.book.links ?? [] where link.a.hasPrefix("/tmp/links") { session.signals.link(URL(fileURLWithPath: link.a), URL(fileURLWithPath: link.b), false) } }
         let done = await desk.answer("link_tracks", ["track": ids[0], "with": [ids[1]]])
         XCTAssertFalse(done.failed, done.text)
@@ -90,7 +91,8 @@ final class DJLinksTests: XCTestCase {
         let list = try XCTUnwrap(session.playlistURLs.first { $0.lastPathComponent == "Links.m3u8" })
         let again = await desk.answer("add_to_playlist", ["playlist": DJToolDesk.id(folder: list), "tracks": [ids[0], ids[1]]])
         XCTAssertFalse(again.failed, again.text)
-        XCTAssertEqual(try String(contentsOf: list, encoding: .utf8), "#EXTM3U\n\(songs[0].path)\n\(songs[1].path)\n")
+        XCTAssertEqual(session.shelf.entries(list), [songs[0].path, songs[1].path])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: list.path))
         for wrong in [["tracks": [ids[0]]], ["playlist": "fnothing", "tracks": [ids[0]]], ["new_name": "Links", "tracks": [ids[1]]]] as [[String: Any]] {
             let refused = await desk.answer("add_to_playlist", wrong)
             XCTAssertTrue(refused.failed, refused.text)
