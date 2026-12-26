@@ -25,7 +25,9 @@ extension DJBrowserSession {
     private func names(_ urls: [URL]) -> [[String: String]] {
         urls.prefix(3000).map { url in
             let info = queue.results[url], name = DJTrackName(url, title: info?.title, artist: info?.artist)
-            return ["path": url.path, "title": name.title, "artist": name.artist ?? ""]
+            // What it sounds like and how much they like it say which tracks speak for a folder.
+            return ["path": url.path, "title": name.title, "artist": name.artist ?? "", "genres": signals.tags(url, info).genres.prefix(3).joined(separator: ", "),
+                    "stars": signals.opinion(url)?.stars.map(String.init) ?? ""]
         }
     }
 }
@@ -55,7 +57,7 @@ extension DJBrowserSession {
 
     func suggested(_ place: Source) -> DJDiscover {
         if let there = suggestions[place] { return there }
-        let new = DJDiscover(shown: 10)
+        let new = DJDiscover(shown: 10, follows: false)
         suggestions[place] = new
         return new
     }
@@ -216,7 +218,7 @@ struct DJDiscoverView: View {
                     .toggleStyle(.checkbox).fixedSize()
             }
             Spacer(minLength: 0)
-            if discover.busy, !discover.visible.isEmpty { ProgressView().controlSize(.small) }
+            if discover.busy || discover.growing, !discover.visible.isEmpty { ProgressView().controlSize(.small).help("Looking through the sets…") }
             if sounding, let url = player.loadedURL {
                 Button { player.pause() } label: { Label(session.title(url), systemImage: "pause.fill").lineLimit(1).frame(maxWidth: 200, alignment: .trailing).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Pause")
@@ -274,12 +276,14 @@ struct DJDiscoverView: View {
             LazyVStack(spacing: 0) {
                 ForEach(discover.visible) { row in
                     DJDiscoverRow(discover: discover, row: row, roomy: roomy, open: session.openWishlist) { player.pause(); discover.play(row) }
+                        .onAppear { discover.reach(row) }
                 }
                 if !discover.showsKept {
                     Text("From sets published by DJs. The heart only saves the name and the link: nothing is bought or downloaded.")
                         .font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 14)
                 }
             }
+            .animation(MocaMotion.pop, value: discover.arrived)
         }
     }
 
@@ -323,6 +327,7 @@ struct DJDiscoverRow: View {
     /// The strongest reason, in a few words. The rest opens with a click.
     private var why: String {
         guard let found = row.found else { return "" }
+        if let like = found.like { return String(localized: "Similar to \(like)") }
         // From one track, the neighbour is always that track: the set says more.
         if case .track = discover.start { return found.seen?.first?.name ?? "" }
         if found.beside > 0, let next = found.seen?.compactMap(\.next_to).first {
@@ -338,7 +343,7 @@ struct DJDiscoverRow: View {
                 cover(24)
                 name.frame(maxWidth: .infinity, alignment: .leading)
                 if waveAt == .artist { wave(126) } else { Text(row.artist).foregroundStyle(.secondary).lineLimit(1).frame(width: 126, alignment: .leading) }
-                if roomy { if waveAt == .genre { wave(96) } else { Text(there?.genre ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).help(there?.genre ?? "") } }
+                if roomy { if waveAt == .genre { wave(96) } else { Text(genres.first ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).help(genres.joined(separator: " · ")) } }
                 if let said = row.said, said != .keep { answered(said) } else {
                     if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(140) } else { Text(why).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading).help(why) }
                     Text(there?.seconds.map { DJSetClock.length(Double($0)) } ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
@@ -363,6 +368,9 @@ struct DJDiscoverRow: View {
         }
     }
 
+    /// Of who made it, which is known before the shop answers. The shop's own, often just "Dance", only when nobody knows more.
+    private var genres: [String] { there?.genres ?? row.found?.genres ?? there?.genre.map { [$0] } ?? [] }
+
     private enum Place { case artist, genre, why }
 
     /// The wave of what plays takes the place of what is missed least there. The stores stay.
@@ -372,7 +380,7 @@ struct DJDiscoverRow: View {
     }
 
     private func wave(_ width: CGFloat) -> some View {
-        DJPreviewWave(clock: discover.clock, bars: discover.wave(of: row)).frame(width: width, height: 20)
+        DJPreviewWave(clock: discover.clock, bars: discover.wave(of: row)).jumps(discover.jump).frame(width: width, height: 20)
     }
 
     @ViewBuilder private var listen: some View {
@@ -497,10 +505,11 @@ struct DJDiscoverRow: View {
     /// Where it was played. Each line opens the list of that set.
     private func sets(_ found: DJSetAgent.Fresh) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 5) {
+            if let like = found.like { Text("Similar to \(like)").fontWeight(.semibold).lineLimit(1) }
+            if found.shows > 0 { HStack(spacing: 5) {
                 Text(found.shows == 1 ? "Played in 1 show" : "Played in \(found.shows) shows").fontWeight(.semibold)
                 if let neighbour { Text("next to \(neighbour)").foregroundStyle(.secondary).lineLimit(1) }
-            }
+            } }
             ForEach(Array((found.seen ?? []).enumerated()), id: \.offset) { _, seen in
                 HStack(spacing: 6) {
                     if let url = DJStore.web(seen.url) {

@@ -25,8 +25,8 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/playlists   {} -> {"playlists": [{"id", "name", "tracks": [paths], "changed", "gone"}]}, the ones made in Mocawave
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
-    POST /discover/find     {"tracks": [{"path", "artist", "title"}], "look", "new_artists"} -> {"known", "found": [...]}, new music, see discover.py
-    POST /discover/shop     {"tracks": [{"id"} or {"artist", "title"}]} -> {"tracks": [{"state", "link", "preview", "art", ...}]}, asked of Apple
+    POST /discover/find     {"tracks": [{"path", "artist", "title", "genres", "stars"}], "look", "new_artists", "wishlist", "alike", "page", "skip"} -> {"known", "found": [...], "next"}, new music, see discover.py
+    POST /discover/shop     {"tracks": [{"id"} or {"artist", "title"}]} -> {"tracks": [{"state", "link", "preview", "art", "genre", "genres", ...}]}, asked of Apple, with our own genres
     POST /discover/answer   {"tracks": [{"id" or "artist" and "title", "answer", "reason", "link", "lists", "out_of"}]} -> {"saved": [bool]}
     POST /discover/kept     {} -> {"kept": [{"artist", "title", "link", "lists", "have"}]}, the wishlist and the lists the person made
     POST /discover/list     {"list", "new_name"} -> {"tracks": n}, a new name for a list, or none to undo it

@@ -30,12 +30,14 @@ final class DJDiscover: ObservableObject {
         var lists: [String] = []
         var have = false
         /// How Moca knows the track.
-        var name: [String: String] { found.map { ["id": $0.id] } ?? ["artist": artist, "title": title] }
+        var name: [String: String] { found.flatMap { $0.id.hasPrefix("d") ? ["id": $0.id] : nil } ?? ["artist": artist, "title": title] }
     }
 
     /// As many as wait for an answer at a time.
     @Published private(set) var shown: Int
-    init(shown: Int = 20) { self.shown = shown }
+    /// The Discover screen follows the wishlist and has no end. The suggestions of a set or playlist stay with it.
+    private let follows: Bool
+    init(shown: Int = 20, follows: Bool = true) { self.shown = shown; self.follows = follows }
     /// Older than this, the list is asked for again when the screen opens.
     static let fresh: TimeInterval = 86400
 
@@ -64,6 +66,14 @@ final class DJDiscover: ObservableObject {
     var genres: (Start) -> [String] = { _ in [] }
     /// The files the list was made from. nil until it was asked for.
     @Published private(set) var basis: [String]?
+    /// More is on its way: from what was just loved, or because the end came near.
+    @Published private(set) var growing = false
+    /// Goes up when tracks come in among the others.
+    @Published private(set) var arrived = 0
+    private var next: Int?
+    private var loved: [Row] = []
+    private var following: Task<Void, Never>?
+    private var knowsKept = false
     private var search: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var loaded = Date.distantPast
@@ -77,7 +87,10 @@ final class DJDiscover: ObservableObject {
 
     /// Favorites stay where they are and do not take the place of one that waits for an answer.
     var visible: [Row] {
-        if showsKept { return inside(list) }
+        showsKept ? inside(list) : front
+    }
+
+    private var front: [Row] {
         var waiting = 0
         return Array(rows.prefix { row in
             if row.said != .keep { waiting += 1 }
@@ -113,12 +126,14 @@ final class DJDiscover: ObservableObject {
         guard let name = Self.clean(name) else { return }
         let list = lists.first { $0.lowercased() == name.lowercased() } ?? name
         problem = nil
-        if saved(row) == nil { keep(row) }
+        let isNew = saved(row) == nil
+        if isNew { keep(row) }
         let id = saved(row)?.id
         guard let at = kept.firstIndex(where: { $0.id == id }), kept[at].lists.contains(list) != on else { return }
         if on { kept[at].lists = (kept[at].lists + [list]).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } } else { kept[at].lists.removeAll { $0 == list } }
         settleList()
         send(.keep, row, lists: on ? [list] : [], outOf: on ? [] : [list])
+        if isNew { follow([row]) }
     }
 
     /// Another name for a list, or nil to undo it.
@@ -151,9 +166,58 @@ final class DJDiscover: ObservableObject {
 
     func more() { shown += 10 }
 
+    /// This row came on screen. The last one brings the next ones.
+    func reach(_ row: Row) {
+        guard follows, !showsKept, !busy, front.last?.id == row.id else { return }
+        if rows.count > front.count { shown += 20 }
+        guard rows.count - front.count < 20, !growing, let page = next else { return }
+        growing = true
+        search = Task { [look, newArtists] in
+            defer { if !Task.isCancelled { growing = false } }
+            guard let answer = try? await DJSetAgent.discover(files(start), look: look.rawValue, newArtists: newArtists, page: page, skip: rows.map(\.id)), !Task.isCancelled else { return }
+            next = answer.next
+            rows += unseen(answer.found)
+        }
+    }
+
+    private func unseen(_ found: [DJSetAgent.Fresh]) -> [Row] {
+        let ids = Set(rows.map(\.id)), wished = Set(kept.map(\.id))
+        return found.filter { !ids.contains($0.id) && !wished.contains(Self.key($0.artist, $0.title)) }.map { Row(id: $0.id, artist: $0.artist, title: $0.title, found: $0) }
+    }
+
+    /// What was just loved brings its neighbours: the best five right under it, the others next in line.
+    private func follow(_ new: [Row]) {
+        guard follows, !busy, !rows.isEmpty else { return }
+        loved = Array((loved + new).suffix(10))
+        following?.cancel()
+        growing = true
+        following = Task { [newArtists] in
+            defer { if !Task.isCancelled { growing = false } }
+            // A few hearts in a row are one search.
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await sending?.value
+            guard !Task.isCancelled, !loved.isEmpty else { return }
+            let songs = loved.map { ["path": "", "artist": $0.artist, "title": $0.title] }
+            guard let answer = try? await DJSetAgent.discover(songs, look: Look.vibe.rawValue, newArtists: newArtists, skip: rows.map(\.id)), !Task.isCancelled else { return }
+            let new = unseen(answer.found), from = Set(loved.map { Self.key($0.artist, $0.title) })
+            loved = []
+            guard !new.isEmpty else { return }
+            let under = rows.lastIndex { from.contains(Self.key($0.artist, $0.title)) }.map { $0 + 1 } ?? 0
+            rows.insert(contentsOf: new.prefix(5), at: under)
+            shown += min(5, new.count)
+            rows.insert(contentsOf: new.dropFirst(5).prefix(15), at: front.count)
+            arrived += 1
+        }
+    }
+
+    private func forget() {
+        search?.cancel(); following?.cancel()
+        loved = []; next = nil; growing = false
+    }
+
     /// Back to before it was asked for.
     func clear() {
-        search?.cancel()
+        forget()
         hush()
         rows = []; opened = nil; problem = nil; busy = false; basis = nil
     }
@@ -185,25 +249,29 @@ final class DJDiscover: ObservableObject {
             await sending?.value
             let before = sending
             guard let list = try? await DJSetAgent.kept(), !busy, sending == before else { return }
+            let known = Set(kept.map(\.id)), knew = knowsKept
             show(list)
-            let loved = Set(kept.map(\.id))
-            for at in rows.indices where rows[at].said == nil && loved.contains(Self.key(rows[at].artist, rows[at].title)) { rows[at].said = .keep }
+            let wished = Set(kept.map(\.id))
+            for at in rows.indices where rows[at].said == nil && wished.contains(Self.key(rows[at].artist, rows[at].title)) { rows[at].said = .keep }
+            let new = kept.filter { !$0.have && !known.contains($0.id) }
+            if knew, !new.isEmpty { follow(new) }
         }
     }
 
     func load() {
-        search?.cancel()
+        forget()
         hush()
         rows = []; opened = nil; problem = nil; known = nil; busy = true
         let files = files(start), genres = genres(start)
         basis = files.compactMap { $0["path"] }
-        search = Task { [look, newArtists] in
+        search = Task { [look, newArtists, start] in
             do {
                 // What was just said has to count before asking again.
                 await sending?.value
-                let answer = try await DJSetAgent.discover(files, look: look.rawValue, newArtists: newArtists, genres: genres)
+                let answer = try await DJSetAgent.discover(files, look: look.rawValue, newArtists: newArtists, genres: genres, wishlist: follows && start == .library, alike: !follows || start != .library)
                 guard !Task.isCancelled else { return }
                 known = answer.known
+                next = answer.next
                 rows = answer.found.map { Row(id: $0.id, artist: $0.artist, title: $0.title, found: $0) }
                 loaded = Date()
                 busy = false
@@ -224,6 +292,7 @@ final class DJDiscover: ObservableObject {
     }
 
     private func show(_ list: [DJSetAgent.Kept]) {
+        knowsKept = true
         kept = list.map { Row(id: Self.key($0.artist, $0.title), artist: $0.artist, title: $0.title, link: $0.link, lists: $0.lists ?? [], have: $0.have ?? false) }
         settleList()
     }
@@ -281,6 +350,13 @@ final class DJDiscover: ObservableObject {
         playing = id
         player.play()
         draw(preview, url)
+    }
+
+    /// To a part of the preview, from 0 to 1.
+    func jump(_ part: Double) {
+        guard let player, let length = player.currentItem?.duration.seconds, length.isFinite, length > 0 else { return }
+        clock.progress = part
+        player.seek(to: CMTime(seconds: part * length, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func wave(of row: Row) -> DJWaveformBars? { shop[row.id]?.preview.flatMap { waves[$0] } }
@@ -341,6 +417,7 @@ final class DJDiscover: ObservableObject {
         }
         settleList()
         send(answer, row, why: why)
+        if answer == .keep { follow([row]) } else { loved.removeAll { $0.artist == row.artist && $0.title == row.title } }
     }
 
     private func keep(_ row: Row) {

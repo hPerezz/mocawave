@@ -157,6 +157,10 @@ nonisolated enum DJSetAgent {
         var id, artist, title: String
         var beside, same_set, shows: Int
         var have_version: String?
+        /// The artist of the set or playlist it resembles, when the style brought it and not the sets.
+        var like: String?
+        /// The genres of who made it, most telling first.
+        var genres: [String]?
         var seen: [Seen]?
     }
 
@@ -164,6 +168,8 @@ nonisolated enum DJSetAgent {
     struct Shop: Decodable, Equatable, Sendable {
         var state: String
         var artist, title, year, link, preview, art, genre: String?
+        /// The genres of who made it, most telling first.
+        var genres: [String]?
         var seconds: Int?
     }
 
@@ -171,10 +177,13 @@ nonisolated enum DJSetAgent {
     struct Kept: Decodable, Equatable, Sendable { var artist, title: String; var link: String?; var lists: [String]?; var have: Bool? }
 
     /// `known` is how many of the tracks sent were found in the sets.
-    static func discover(_ tracks: [[String: String]], look: String, newArtists: Bool, genres: [String] = []) async throws -> (known: Int, found: [Fresh]) {
-        struct Answer: Decodable { let known: Int; let found: [Fresh] }
-        let answer: Answer = try await ask("discover/find", ["tracks": tracks, "look": look, "new_artists": newArtists, "genres": genres])
-        return (answer.known, answer.found)
+    /// `wishlist` counts what was kept last too. `page` is the `next` of the answer before, and `skip` what is there already.
+    /// `alike` brings artists of the same style, whoever plays them.
+    static func discover(_ tracks: [[String: String]], look: String, newArtists: Bool, genres: [String] = [], wishlist: Bool = false, alike: Bool = false, page: Int = 0,
+                         skip: [String] = []) async throws -> (known: Int, found: [Fresh], next: Int?) {
+        struct Answer: Decodable { let known: Int; let found: [Fresh]; let next: Int? }
+        let answer: Answer = try await ask("discover/find", ["tracks": tracks, "look": look, "new_artists": newArtists, "genres": genres, "wishlist": wishlist, "alike": alike, "page": page, "skip": skip])
+        return (answer.known, answer.found, answer.next)
     }
 
     static func shop(_ tracks: [[String: String]]) async throws -> [Shop] {

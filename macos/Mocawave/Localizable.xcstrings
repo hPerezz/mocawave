@@ -3995,6 +3995,16 @@
         }
       }
     },
+    "Similar to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parecido com %@"
+          }
+        }
+      }
+    },
     "Smart folders": {
       "localizations": {
         "pt-BR": {

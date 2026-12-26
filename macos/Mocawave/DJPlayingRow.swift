@@ -13,14 +13,24 @@ struct DJPlayingMark: View {
     }
 }
 
-/// The waveform of a row. In the row that is playing it has its "now" line.
+/// The waveform of a row. In the row that is playing it has its "now" line. A click goes to that point of the track.
 struct DJRowWaveform: View {
     let queue: DJWaveformQueue
     let url: URL
     let player: AudioPlayerViewModel?
+    /// How long the track is, when it is not in the player yet.
+    let length: Double?
+    /// Plays the track from a second of it.
+    let play: (Double) -> Void
 
     var body: some View {
-        if let player { Moving(vm: player, queue: queue, url: url) } else { DJWaveformThumbnail(queue: queue, url: url) }
+        Group {
+            if let player { Moving(vm: player, queue: queue, url: url) } else { DJWaveformThumbnail(queue: queue, url: url) }
+        }
+        .jumps { part in
+            // What is in the player only moves: paused stays paused.
+            if let player, player.duration > 0 { player.seekToFraction(part) } else if let length, length > 0 { play(part * length) }
+        }
     }
 
     private struct Moving: View {
@@ -31,6 +41,22 @@ struct DJRowWaveform: View {
         var body: some View {
             DJWaveformThumbnail(queue: queue, url: url, progress: vm.duration > 0 ? vm.currentTime / vm.duration : nil, playhead: .accentColor)
         }
+    }
+}
+
+extension View {
+    /// A click on a wave, as a part of it from 0 to 1.
+    func jumps(_ go: @escaping (Double) -> Void) -> some View {
+        GeometryReader { room in
+            frame(width: room.size.width, height: room.size.height)
+                .contentShape(Rectangle())
+                // Before the row's own clicks: two clicks here are two places, not "play from the start".
+                .highPriorityGesture(DragGesture(minimumDistance: 0).onEnded { hand in
+                    guard abs(hand.translation.width) < 4, abs(hand.translation.height) < 4, room.size.width > 0 else { return }
+                    go(min(max(hand.location.x / room.size.width, 0), 1))
+                })
+        }
+        .help("Click to jump")
     }
 }
 

@@ -1224,7 +1224,8 @@ struct DJBrowserView: View {
             vm: store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url }?.viewModel,
             metadata: session.queue.results[url],
             waveformQueue: session.waveformQueue, columns: columns,
-            selected: session.selection == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url, peek: peek, grip: grip)
+            selected: session.selection == url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL == url, peek: peek, grip: grip,
+            play: { session.selection = url; playTrack(url, at: $0) })
             .onTapGesture(count: 2) {
                 searchFocused = false
                 session.selection = url
@@ -1563,13 +1564,15 @@ struct DJBrowserTrackRow: View {
     var playing = false
     let peek: DJPeek
     let grip: (() -> NSItemProvider)?
+    /// From a second of it.
+    let play: (Double) -> Void
 
     var body: some View {
         if let vm {
-            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, partners: partners, metadata: metadata, waveformQueue: waveformQueue, columns: columns, selected: selected, playing: playing, peek: peek, grip: grip)
+            DJBrowserLoadedRow(vm: vm, url: url, tags: tags, main: main, partners: partners, metadata: metadata, waveformQueue: waveformQueue, columns: columns, selected: selected, playing: playing, peek: peek, grip: grip, play: play)
         } else {
             DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).title,
-                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: nil, peek: peek, grip: grip)
+                                artist: DJTrackName(url, title: metadata?.title, artist: metadata?.artist).artist, duration: metadata?.duration, bpm: metadata?.bpm, key: metadata?.key, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: nil, peek: peek, grip: grip, play: play)
         }
     }
 }
@@ -1589,11 +1592,13 @@ private struct DJBrowserLoadedRow: View {
     let playing: Bool
     let peek: DJPeek
     let grip: (() -> NSItemProvider)?
+    /// From a second of it.
+    let play: (Double) -> Void
 
     var body: some View {
         DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
                             artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
-                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: playing ? vm : nil, peek: peek, grip: grip)
+                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: playing ? vm : nil, peek: peek, grip: grip, play: play)
     }
 }
 
@@ -1618,6 +1623,8 @@ private struct DJBrowserTrackCells: View {
     let player: AudioPlayerViewModel?
     let peek: DJPeek
     let grip: (() -> NSItemProvider)?
+    /// From a second of it.
+    let play: (Double) -> Void
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
 
     private var durationText: String {
@@ -1675,7 +1682,7 @@ private struct DJBrowserTrackCells: View {
                     .frame(width: DJColumns.style, alignment: .leading)
             }
             if columns.waveform {
-                DJRowWaveform(queue: waveformQueue, url: url, player: player)
+                DJRowWaveform(queue: waveformQueue, url: url, player: player, length: duration, play: play)
                     .frame(width: 124, height: 20)
                     .id(url)
             }

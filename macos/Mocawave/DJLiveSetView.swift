@@ -673,6 +673,7 @@ struct DJLiveSetView: View {
             selected: session.selection == url, waveforms: session.waveformQueue, wide: wide,
             place: slot == nil ? { place(url, in: set) } : nil, best: slot == nil ? places[url] : nil,
             replace: slot == nil ? nil : { pick(url, .replace) },
+            listen: { session.selection = url; play(url, $0) },
             said: previous.flatMap { signals.mixes[$0, url] },
             card: slot == nil ? nil : previous.map { before in
                 let fit = DJDropFit(side(url), after: side(before), before: nil).rubbed(by: DJPair.rubs(signals.pair(before, session.queue.results[before]), signals.pair(url, info), mix: slot?.mix, length: session.queue.results[before]?.duration))
@@ -1036,6 +1037,8 @@ private struct DJSetTrackRow: View {
     /// For a benched track, the best place found for it.
     let best: DJSetPlace?
     let replace: (() -> Void)?
+    /// Plays it from a second of it.
+    let listen: (Double) -> Void
     /// What the DJ said of the mix with the track before, and where to say it.
     let said: DJMixOpinion?
     let card: DJMixCard?
@@ -1145,7 +1148,7 @@ private struct DJSetTrackRow: View {
             .popover(isPresented: $judging, arrowEdge: .bottom) { card } }
             // Beside how it mixes: the other thing to know before playing it. The place is kept, so columns stay in line.
             Color.clear.frame(width: 14, height: 16).overlay(DJQualityMark(url: url))
-            if wide { DJRowWaveform(queue: waveforms, url: url, player: playing ? vm : nil).frame(width: 110, height: 20).id(url) }
+            if wide { DJRowWaveform(queue: waveforms, url: url, player: playing ? vm : nil, length: duration, play: listen).frame(width: 110, height: 20).id(url) }
             Group {
                 if let energy {
                     HStack(spacing: 4) {

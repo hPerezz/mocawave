@@ -22,7 +22,9 @@ api/
 | `chat.py` | The conversation the app had until build 89. The app no longer calls it |
 | `listening.py`, `listen.py`, `parts.py` | Tags, descriptions, voices and solos |
 | `cloud.py`, `cloud_bundle.py`, `audio_id.py` | The Supabase copy and recognising a track by its audio |
+| `genres.py` | What each artist plays: people's tags in MusicBrainz (through ListenBrainz) and the sets where they are played. Kept in the cloud for everyone |
 | `discover.py` | New music, from what DJs play around the person's own. Answers from the cloud with the app closed |
+| `alike.py` | Artists of the same style as a set or playlist, from ListenBrainz. It gets artists' names and one published song of each |
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
 | `worker/` | The offline DJ analysis |
 
@@ -43,6 +45,8 @@ catalogue. The database part is in `supabase/migrations`, the text that teaches 
 `skills/mocawave-track-search/SKILL.md`, and the newest DJ sets come in every morning
 (`supabase/migrations/20261226040000_mocawave_discover_daily.sql`; `scripts/refresh-discover.py` does it by hand). The app's Discover screen
 asks the same file for rows instead of text, at `/discover/find`, `shop`, `answer`, `kept` and `list`. A kept track is always in the Wishlist; `lists` names the others it is in.
+Genres are kept in `mocawave.discover_artists` (`supabase/migrations/20261226060000_mocawave_genres.sql`): without it, Discover still works, with the genre of Apple.
+The tags are from [MusicBrainz](https://musicbrainz.org), CC BY-NC-SA 3.0: with credit, not for sale.
 
 ## Adding a tool
 

@@ -147,7 +147,7 @@ final class DJLinksTests: XCTestCase {
     func testThePlayingRowStandsOut() throws {
         func edge(_ playing: Bool) throws -> CGFloat {
             let host = NSHostingView(rootView: DJBrowserTrackRow(url: songs[0], tags: [], main: nil, partners: [], vm: AudioPlayerViewModel(), metadata: nil, waveformQueue: DJWaveformQueue(),
-                                                                 columns: DJColumns(width: 900), selected: false, playing: playing, peek: DJPeek(), grip: nil).frame(width: 900))
+                                                                 columns: DJColumns(width: 900), selected: false, playing: playing, peek: DJPeek(), grip: nil, play: { _ in }).frame(width: 900))
             host.frame = CGRect(x: 0, y: 0, width: 900, height: DJBrowserTrackRow.height)
             let picture = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: picture)
@@ -159,7 +159,7 @@ final class DJLinksTests: XCTestCase {
 
     func testOnlyTheCoverAndTheTitleOpenTheCard() async throws {
         let row = DJBrowserTrackRow(url: songs[0], tags: [], main: "House", partners: [], vm: nil, metadata: nil, waveformQueue: DJWaveformQueue(),
-                                    columns: DJColumns(width: 1100), selected: false, peek: DJPeek(), grip: nil).frame(width: 1100)
+                                    columns: DJColumns(width: 1100), selected: false, peek: DJPeek(), grip: nil, play: { _ in }).frame(width: 1100)
         let host = NSHostingView(rootView: row), window = NSWindow(contentRect: CGRect(x: -4000, y: 0, width: 1100, height: DJBrowserTrackRow.height), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host

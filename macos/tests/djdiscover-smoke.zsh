@@ -15,7 +15,9 @@ class Moca(BaseHTTPRequestHandler):
         log.write(json.dumps([name, body], sort_keys=True) + "\n")
         status, answer = 200, {}
         if name == "find" and body["look"] == "artists": status, answer = 502, {"error": "signed_out", "message": "Sign in to use the cloud."}
-        elif name == "find": answer = {"known": len(body["tracks"]), "found": [{"id": f"d{n}", "artist": f"A{n}", "title": f"T{n}", "beside": 0, "same_set": 1, "shows": 2, "seen": [{"set": "2024-04-06 - Someone - A Mix"}]} for n in range(30)]}
+        elif name == "find" and body["page"]: answer = {"known": 0, "found": [{"id": f"p{n}", "artist": f"P{n}", "title": f"Q{n}", "beside": 0, "same_set": 1, "shows": 2} for n in range(12)], "next": None}
+        elif name == "find" and not any(t["path"] for t in body["tracks"]): answer = {"known": 1, "found": [{"id": f"n{body['tracks'][0]['title']}{n}", "artist": f"N{n}", "title": body["tracks"][0]["title"] + str(n), "beside": 1, "same_set": 1, "shows": 2} for n in range(8)]}
+        elif name == "find": answer = {"next": 1, "known": len(body["tracks"]), "found": [{"id": f"d{n}", "artist": f"A{n}", "title": f"T{n}", "beside": 0, "same_set": 1, "shows": 2, "seen": [{"set": "2024-04-06 - Someone - A Mix"}]} for n in range(30)]}
         elif name == "kept": answer = {"kept": kept}
         elif name == "shop": answer = {"tracks": [{"state": "same", "link": "https://shop.example/" + t["id"], "seconds": 200} if "id" in t else {"state": "none"} for t in body["tracks"]]}
         elif name == "list":
@@ -37,7 +39,7 @@ import Foundation
 
 @main struct Fixture {
     @MainActor static func main() async throws {
-        let discover = DJDiscover(), track = URL(fileURLWithPath: "/x/song.wav")
+        let discover = DJDiscover(follows: false), track = URL(fileURLWithPath: "/x/song.wav")
         discover.files = { start in start == .library ? [["path": "/x/a.wav"], ["path": "/x/b.wav"]] : [["path": "/x/song.wav"]] }
         func settled() async { for _ in 0..<200 { try? await Task.sleep(nanoseconds: 10_000_000); if !discover.busy, !discover.kept.isEmpty || discover.problem != nil { return } } }
         func pause() async { try? await Task.sleep(nanoseconds: 200_000_000) }
@@ -90,6 +92,29 @@ import Foundation
         precondition(discover.problem?.code == "signed_out" && discover.rows.isEmpty && !discover.busy)
         discover.begin(.library); await pause(); precondition(discover.look == .vibe && discover.problem == nil && !discover.rows.isEmpty)
         precondition(!discover.space() && discover.playing == nil)
+
+        // What the style brought is not in the sets, so it goes by its names.
+        let fresh = { (id: String) in DJDiscover.Row(id: id, artist: "A", title: "T", found: .init(id: id, artist: "A", title: "T", beside: 0, same_set: 0, shows: 0, like: "B")) }
+        precondition(fresh("s12").name == ["artist": "A", "title": "T"] && fresh("d12").name == ["id": "d12"])
+        // The screen itself: the wishlist counts, a heart brings its neighbours under it, and the end brings the next page.
+        let main = DJDiscover(); main.files = discover.files
+        main.load(); for _ in 0..<200 { try? await Task.sleep(nanoseconds: 10_000_000); if !main.busy { break } }; await pause()
+        precondition(main.visible.count == 20 && main.rows.count == 30)
+        main.say(.keep, main.rows[2]); main.say(.keep, main.rows[3]); precondition(main.growing)
+        for _ in 0..<300 { try? await Task.sleep(nanoseconds: 10_000_000); if !main.growing { break } }
+        precondition(main.arrived == 1 && main.rows[4...8].allSatisfy { $0.id.hasPrefix("nT2") } && main.rows[9].id == "d4", "\(main.rows.map(\.id))")
+        precondition(main.rows.count == 38 && Set(main.rows.map(\.id)).count == 38 && main.visible.contains { $0.id == "d19" }, "nothing on screen goes away")
+        main.reach(main.rows[0]); precondition(!main.growing, "only the last one")
+        main.reach(main.visible.last!); for _ in 0..<200 where main.growing { try? await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(main.rows.count == 50 && main.rows.last?.id == "p11" && main.visible.count > 40)
+        main.reach(main.visible.last!); precondition(!main.growing, "there is no other page")
+        // Loved in the chat meanwhile: the same.
+        guard try await DJSetAgent.say(["artist": "Chat", "title": "Tchat", "answer": "keep"]) else { fatalError() }
+        main.refresh(); for _ in 0..<400 { try? await Task.sleep(nanoseconds: 10_000_000); if main.arrived == 2 { break } }
+        precondition(main.arrived == 2 && main.rows[0].id.hasPrefix("nTchat"), "\(main.rows.prefix(3).map(\.id))")
+        // A heart taken back before the search brings nothing.
+        main.say(.keep, main.rows[0]); main.say(.undo, main.rows[0]); try? await Task.sleep(nanoseconds: 1_600_000_000)
+        precondition(main.arrived == 2 && !main.growing)
         print("PASS: new music is listed, answered, taken back and kept")
     }
 }
@@ -103,12 +128,18 @@ swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target a
 python3 - "$temp/log" <<'PY'
 import json, sys
 calls = [json.loads(l) for l in open(sys.argv[1])]
+end = next(n for n, c in enumerate(calls) if c[0] == "find" and c[1]["wishlist"]); after, calls = calls[end:], calls[:end]
+finds = [c[1] for c in after if c[0] == "find"]
+assert [[t["title"] for t in f["tracks"] if "title" in t] for f in finds] == [[], ["T2", "T3"], [], ["Tchat"]] and [f["page"] for f in finds] == [0, 0, 1, 0], finds
+assert [f["alike"] for f in finds] == [False] * 4, "the library and the hearts stay with the sets"
+assert len(finds[1]["skip"]) == 30 and not finds[1]["wishlist"], finds[1]
 said = [c[1]["tracks"][0] for c in calls if c[0] == "answer"]
 assert [(s.get("id") or s["title"], s["answer"]) for s in said] == [("d0", "keep"), ("d1", "pass"), ("d1", "undo"), ("d1", "pass"), ("d9", "keep"), ("T0", "undo"), ("T5", "keep"), ("d6", "keep"), ("One", "keep"), ("d7", "keep"), ("One", "keep")], said
 assert [s.get("lists") for s in said[-4:]] == [["Remix ideas"], ["Remix ideas"], ["Afro"], None] and said[-1]["out_of"] == ["Remix ideas"], said[-4:]
 assert [c[1] for c in calls if c[0] == "renamed"] == [{"list": "Remix ideas", "new_name": "Edits"}, {"list": "Edits", "new_name": ""}]
 assert said[0]["link"] == "https://shop.example/d0" and said[3]["reason"] == "not my style"
 finds = [c[1] for c in calls if c[0] == "find"]
+assert all(f["alike"] for f in finds), "a set or playlist asks for its style too"
 assert [len(f["tracks"]) for f in finds] == [2, 1, 1, 2] and [f["look"] for f in finds] == ["vibe", "vibe", "artists", "vibe"], finds
 assert all(len(c[1]["tracks"]) <= 4 for c in calls if c[0] == "shop")
 PY
