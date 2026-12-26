@@ -148,7 +148,7 @@ final class DJLinksTests: XCTestCase {
         func edge(_ playing: Bool) throws -> CGFloat {
             let host = NSHostingView(rootView: DJBrowserTrackRow(url: songs[0], tags: [], main: nil, partners: [], vm: AudioPlayerViewModel(), metadata: nil, waveformQueue: DJWaveformQueue(),
                                                                  columns: DJColumns(width: 900), selected: false, playing: playing, peek: DJPeek(), grip: nil).frame(width: 900))
-            host.frame = CGRect(x: 0, y: 0, width: 900, height: 26)
+            host.frame = CGRect(x: 0, y: 0, width: 900, height: DJBrowserTrackRow.height)
             let picture = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: picture)
             return try XCTUnwrap(picture.colorAt(x: 2, y: picture.pixelsHigh / 2)).alphaComponent
@@ -160,7 +160,7 @@ final class DJLinksTests: XCTestCase {
     func testOnlyTheCoverAndTheTitleOpenTheCard() async throws {
         let row = DJBrowserTrackRow(url: songs[0], tags: [], main: "House", partners: [], vm: nil, metadata: nil, waveformQueue: DJWaveformQueue(),
                                     columns: DJColumns(width: 1100), selected: false, peek: DJPeek(), grip: nil).frame(width: 1100)
-        let host = NSHostingView(rootView: row), window = NSWindow(contentRect: CGRect(x: -4000, y: 0, width: 1100, height: 26), styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: row), window = NSWindow(contentRect: CGRect(x: -4000, y: 0, width: 1100, height: DJBrowserTrackRow.height), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded()
@@ -168,7 +168,7 @@ final class DJLinksTests: XCTestCase {
         func spots(_ view: NSView) -> [DJPeekSpot.Spot] { (view as? DJPeekSpot.Spot).map { [$0] } ?? view.subviews.flatMap(spots) }
         let spot = try XCTUnwrap(spots(host).first), area = spot.convert(spot.bounds, to: nil)
         XCTAssertEqual(spots(host).count, 1)
-        XCTAssertEqual(area.height, 26)                      // the card opens under the whole row
+        XCTAssertEqual(area.height, DJBrowserTrackRow.height)                      // the card opens under the whole row
         XCTAssertTrue(area.contains(CGPoint(x: 28, y: 13)))  // the cover
         XCTAssertTrue(area.contains(CGPoint(x: 52, y: 13)))  // the title
         XCTAssertLessThan(area.maxX, 300)                    // and nothing after it

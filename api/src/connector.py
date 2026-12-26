@@ -7,18 +7,18 @@ Moca is started when it is off; the app is not: only the tool open_mocawave does
 
 scripts/setup-chats.zsh adds it to the chats. By hand: python3 api/src/connector.py
 """
-import json, subprocess, sys, threading, time, urllib.error, urllib.request
+import importlib, json, subprocess, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import protocol  # noqa: E402
 from config.settings import PORT, STARTER, TOOL_TIMEOUT  # noqa: E402
-from tools import INSTRUCTIONS, OUTSIDE  # noqa: E402
+import tools  # noqa: E402
 
 MOCA = f"http://127.0.0.1:{PORT}"
 OFF = "Moca, the helper of Mocawave, is off and could not be started. In Terminal, once: zsh scripts/setup-moca.zsh"
-writing, starting = threading.Lock(), threading.Lock()
+writing, starting, greeted = threading.Lock(), threading.Lock(), threading.Event()
 direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # this Mac only, whatever proxy is set
 
 
@@ -52,22 +52,48 @@ def call(name, given):
         return {"text": "Moca did not answer. It may be an older version: update Mocawave and run zsh scripts/setup-moca.zsh.", "error": True}
 
 
+def say(message):
+    with writing:
+        sys.stdout.write(json.dumps(message, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+
+def watch(every=2):
+    """A chat stays open for hours. When Mocawave is updated meanwhile, read the tools again and tell the chat."""
+    file = Path(tools.__file__)
+    seen, told = file.stat().st_mtime_ns, tools.OUTSIDE
+    while True:
+        time.sleep(every)
+        try:
+            now = file.stat().st_mtime_ns
+            if now == seen:
+                continue
+            importlib.reload(tools)
+        except Exception:   # half written, or away for a moment: look again
+            continue
+        seen = now
+        if greeted.is_set() and tools.OUTSIDE != told:
+            told = tools.OUTSIDE
+            say({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+
+
 def handle(line):
     try:
         message = json.loads(line)
     except ValueError:
         reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "This is not JSON."}}
     else:
-        _, reply = protocol.answer(message, OUTSIDE, call, instructions=INSTRUCTIONS)
+        _, reply = protocol.answer(message, tools.OUTSIDE, call, instructions=tools.INSTRUCTIONS, tells=True)
+        if isinstance(message, dict) and message.get("method") == "notifications/initialized":
+            greeted.set()
     if reply:
-        with writing:
-            sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+        say(reply)
 
 
 if __name__ == "__main__":
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
+    threading.Thread(target=watch, daemon=True).start()
     with ThreadPoolExecutor(8) as pool:
         for line in sys.stdin:
             if line.strip():

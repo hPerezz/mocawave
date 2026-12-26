@@ -170,9 +170,9 @@ nonisolated enum DJSetAgent {
     struct Kept: Decodable, Equatable, Sendable { var artist, title: String; var link: String? }
 
     /// `known` is how many of the tracks sent were found in the sets.
-    static func discover(_ tracks: [[String: String]], look: String, newArtists: Bool) async throws -> (known: Int, found: [Fresh]) {
+    static func discover(_ tracks: [[String: String]], look: String, newArtists: Bool, genres: [String] = []) async throws -> (known: Int, found: [Fresh]) {
         struct Answer: Decodable { let known: Int; let found: [Fresh] }
-        let answer: Answer = try await ask("discover/find", ["tracks": tracks, "look": look, "new_artists": newArtists])
+        let answer: Answer = try await ask("discover/find", ["tracks": tracks, "look": look, "new_artists": newArtists, "genres": genres])
         return (answer.known, answer.found)
     }
 

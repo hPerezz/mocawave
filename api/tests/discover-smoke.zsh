@@ -91,7 +91,7 @@ shop.pop()
 
 # Only what the person said is kept. The link comes from the shop, and never one that is not https.
 text, bad = use("answer_suggestion", tracks=[{"artist": "New", "title": "Real", "answer": "keep", "reason": "for warm-up", "origin": "web", "link": "javascript:x"}, {"id": "d7", "answer": "pass"}])
-assert not bad and text == "New - Real: kept\nOther - Tune (X Remix): passed on", text
+assert not bad and text == "New - Real: saved in the wishlist\nOther - Tune (X Remix): passed on", text
 assert calls[-1] == ("discover_answer", {"answers": [{"artist": "New", "title": "Real", "answer": "keep", "reason": "for warm-up", "origin": "web"}, {"id": "d7", "answer": "pass", "link": "https://music.example/Tune%20%28X%20Extended%20Remix%29?i=1"}]}), calls[-1]
 n = len(calls); assert use("answer_suggestion", tracks=[{"id": "d7", "answer": "love"}])[1] and calls[-1][0] == "discover_check"
 text, bad = use("list_kept"); assert not bad and "New - Real | 2026-12-25 | for warm-up | https://music.example/Real" in text
@@ -106,10 +106,15 @@ got = screen("find", tracks=[{"path": path, "artist": "Band", "title": "Song"}, 
 assert got.get("known") == 1 and got["found"][0]["id"] == "d7", got
 assert calls[-1] == ("discover_like", {"ids": [str(track_id("flac:abc"))], "songs": [{"artist": "Else", "title": "Fresh"}], "look": "after", "new_artists": True, "many": 40}), calls[-1]
 n = len(calls); assert screen("find", tracks=[{"path": "/noname.wav"}]) == {"known": 0, "found": []} and len(calls) == n
+# A set or playlist sends its genres too. What fits both comes first; when that second search fails, the first is enough.
+n = len(calls); assert [f["id"] for f in screen("find", tracks=[{"path": path}], genres=["Indie Dance"])["found"]] == ["d7"]
+assert calls[n][1].get("genres") is None and calls[n + 1] == ("discover_like", {"genres": ["Indie Dance"], "look": "vibe", "new_artists": False, "many": 40}), calls[n:]
+assert screen("find", tracks=[{"path": path}], genres=["Everything"])["found"][0]["id"] == "d7"
+assert [r["id"] for r in discover.blend([{"id": "a"}, {"id": "b"}, {"id": "c"}], [{"id": "z"}, {"id": "c"}])] == ["c", "a", "b", "z"]
 got = screen("shop", tracks=[{"id": "d7"}] + [{"artist": "a", "title": t} for t in ("Madeup", "Cover", "Mine")])["tracks"]
 assert [t["state"] for t in got] == ["same", "none", "other", "none"] and got[0]["preview"] and got[0]["link"].startswith("https://"), got
 assert screen("kept") == {"kept": [{"artist": "New", "title": "Real", "link": "https://music.example/Real"}]}
-CHECK["Real"]["have"] = "New - Real"; assert screen("kept") == {"kept": []}   # it reached the library
+CHECK["Real"]["have"] = "New - Real"; assert screen("kept") == {"kept": []} and use("list_kept")[0] == "The wishlist is empty."   # it reached the library
 assert screen("answer", tracks=[{"id": "d7", "answer": "not_now"}]) == {"saved": [True]} and calls[-1][1]["answers"][0]["answer"] == "not_now"
 assert screen("answer", tracks=[{"id": "d7", "answer": "love"}])["error"] == "bad_request"
 

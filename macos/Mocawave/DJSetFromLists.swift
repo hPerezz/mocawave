@@ -87,7 +87,7 @@ struct DJMakeSetButton: View {
     var body: some View {
         Button { showing = true } label: { Label("Make Set", systemImage: "clock.badge.checkmark") }
             .help("Make a set from this list, or from several")
-            .popover(isPresented: $showing, arrowEdge: .bottom) {
+            .popover(isPresented: $showing, arrowEdge: .top) {
                 DJMakeSet(session: session, start: start) { id, left in
                     showing = false
                     made(id, left)
@@ -150,7 +150,7 @@ struct DJMakeSet: View {
         .font(.system(size: 12))
         .padding(14).frame(width: 300, alignment: .leading)
         .solidPopover()
-        .onAppear { name = start.name; picked = [start.id] }
+        .onAppear { name = start.id == .all ? String(localized: "New set") : start.name; picked = [start.id] }
     }
 
     private func rows(_ sources: [DJSetSource]) -> some View {
@@ -192,7 +192,7 @@ struct DJExportButton: View {
     var body: some View {
         Button { showing = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
             .help("Send this list to rekordbox or save it as a playlist file")
-            .popover(isPresented: $showing, arrowEdge: .bottom) {
+            .popover(isPresented: $showing, arrowEdge: .top) {
                 DJSetExportView(session: session, store: store, library: session.sets, signals: session.signals, item: item)
             }
     }

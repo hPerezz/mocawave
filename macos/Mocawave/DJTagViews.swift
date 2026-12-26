@@ -20,25 +20,6 @@ struct DJTagMenu: View {
     }
 }
 
-/// The title of a sidebar section. A click folds it, and it stays that way next time.
-struct DJSectionTitle: View {
-    let title: String
-    @Binding var open: Bool
-
-    var body: some View {
-        Button { withAnimation(MocaMotion.state) { open.toggle() } } label: {
-            HStack(spacing: 5) {
-                Text(LocalizedStringKey(title)).font(.caption.weight(.semibold))
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                Spacer(minLength: 0)
-            }
-            .foregroundColor(.secondary).frame(minHeight: 18).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(LocalizedStringKey(title)).accessibilityValue(open ? "Expanded" : "Collapsed")
-    }
-}
-
 /// How far the listening is, what stopped it, and the way to a better ear.
 private struct DJListening: View {
     @ObservedObject var session: DJBrowserSession
@@ -99,8 +80,7 @@ struct DJSmartFolders<Row: View>: View {
 
     var body: some View {
         if !session.allTracks.isEmpty {
-            HStack {
-                DJSectionTitle(title: "Smart folders", open: $open)
+            DJSidebarSection(title: "Smart folders", open: $open) {
                 if signals.sorting == nil {
                     Button { signals.sort(session.allTracks.filter { session.queue.results[$0] != nil }, metadata: session.queue.results) } label: {
                         Image(systemName: "wand.and.stars").frame(width: 20, height: 18).contentShape(Rectangle())
@@ -111,7 +91,6 @@ struct DJSmartFolders<Row: View>: View {
                     .accessibilityLabel("Sort with Moca")
                 }
             }
-            .padding(.horizontal, 10).padding(.top, 16)
             if let sorting = signals.sorting {
                 VStack(alignment: .leading, spacing: 6) {
                     if let problem = sorting.problem {
@@ -129,7 +108,7 @@ struct DJSmartFolders<Row: View>: View {
                 }
                 .font(.caption).padding(.horizontal, 10)
             }
-            if open { VStack(alignment: .leading, spacing: 4) {
+            if open { VStack(alignment: .leading, spacing: 1) {
                 ForEach(signals.book.folders) { folder in
                     row(folder.name, "sparkles", session.tracks(at: folder.paths).count, .smart(folder.id))
                         .help(folder.why)

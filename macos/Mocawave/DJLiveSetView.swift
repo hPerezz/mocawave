@@ -541,7 +541,7 @@ struct DJLiveSetView: View {
                 }
             }
             bench(set, wide: wide)
-            suggested
+            DJSuggested(session: session, discover: session.suggested(.liveSet(set.id)), urls: set.order + (set.bench ?? []), isSet: true, player: store.selected.viewModel)
             Color.clear.frame(height: 24)
         }
     }
@@ -653,23 +653,6 @@ struct DJLiveSetView: View {
                 ForEach(waiting, id: \.self) { url in row(url, slot: nil, previous: nil, set: set, wide: wide).id(url) }
             }
         }
-    }
-
-    /// Music the artist does not have yet. Announced here, where it will be.
-    private var suggested: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "sparkles").frame(width: 12)
-            Text("Suggested").fontWeight(.semibold)
-            MocaSoon()
-            Text("Tracks from outside your library that fit this set").foregroundColor(.secondary).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(MocaTheme.suggested)
-        .font(.system(size: 12)).padding(.horizontal, 18).frame(height: 34)
-        .background(MocaTheme.suggested.opacity(0.07))
-        .overlay(alignment: .leading) { MocaTheme.suggested.opacity(0.5).frame(width: 2) }
-        .padding(.top, 6)
-        .accessibilityElement(children: .combine)
     }
 
     private func row(_ url: URL, slot: DJSetSchedule.Slot?, previous: URL?,
@@ -963,7 +946,7 @@ private struct DJSetMomentHeader: View {
         let color = MocaTheme.energy(moment.energy)
         HStack(spacing: 10) {
             Color.clear.frame(width: DJSetTrackRow.number, height: 1)
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 18)
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 22)
             Text(starts ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
             Button(action: fold) {
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
@@ -1018,7 +1001,7 @@ private struct DJSetMomentHeader: View {
 }
 
 private struct DJSetTrackRow: View {
-    static let height: CGFloat = 26
+    static let height: CGFloat = 32
     /// Room for the number at the left edge.
     static let number: CGFloat = 18
     let url: URL
@@ -1109,9 +1092,9 @@ private struct DJSetTrackRow: View {
         HStack(spacing: 10) {
             Text(position.map(String.init) ?? "").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 .frame(width: Self.number, alignment: .trailing)
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 18)
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 22)
             Text(starts ?? "").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-            DJAlbumCover(url: url, size: 20)
+            DJAlbumCover(url: url, size: 24)
             HStack(spacing: 5) {
                     if anchor { Image(systemName: "flag.fill").foregroundStyle(.orange).font(.system(size: 10)) }
                     if playing { DJPlayingMark(vm: vm) }

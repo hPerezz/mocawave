@@ -35,9 +35,9 @@ description: Find new music for a DJ, starting from a track, an artist or a grou
 
 # Answer
 - About 10 tracks: some well known, some less, some rare. About half by artists they do not have yet, unless they asked otherwise. At most 2 per artist.
-- One line each: artist, title, version, why it fits something they already have, the link.
+- A numbered list, so the person can answer “I liked 2 and 5”. One line each: artist, title, version, why it fits something they already have, the link.
 - Say where each came from: DJ sets, your own memory or the web. Give the credit of the tracklists you used.
-- Ask which ones they liked. Keep it with answer_suggestion only when they say so, never on your own.
+- Ask which ones they liked. When they say, by number, letter or name, save those with answer_suggestion as keep, with the id from discover_like or the artist and title, and the link. They go to the wishlist, the favorites of the Discover screen. Say which ones were saved. Never save one they did not name.
 
 # Limits
 - Open pages one at a time. No bulk copying and no way around blocks or logins.

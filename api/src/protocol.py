@@ -24,8 +24,9 @@ def wrong(schema, given):
         return f"{missing[0]} is missing."
 
 
-def answer(message, tools, call, headers=None, instructions=None):
-    """(HTTP status, reply) for one message. `call(name, arguments)` gives {"text", "error"}. `headers` only come with HTTP."""
+def answer(message, tools, call, headers=None, instructions=None, tells=False):
+    """(HTTP status, reply) for one message. `call(name, arguments)` gives {"text", "error"}. `headers` only come with HTTP.
+    `tells`: this door says by itself when the list of tools changes."""
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
         return refused(None, -32600, "This is not a JSON-RPC request.")
     if "id" not in message:
@@ -59,7 +60,7 @@ def answer(message, tools, call, headers=None, instructions=None):
         return reply({"supportedVersions": [NEW, *OLD], "capabilities": {"tools": {}}, **told}, lasts=True)
     if method == "initialize" and not modern:
         wanted = params.get("protocolVersion")
-        return reply({"protocolVersion": wanted if wanted in OLD else OLD[0], "capabilities": {"tools": {}}, "serverInfo": SERVER, **told})
+        return reply({"protocolVersion": wanted if wanted in OLD else OLD[0], "capabilities": {"tools": {"listChanged": True} if tells else {}}, "serverInfo": SERVER, **told})
     if method == "ping" and not modern:
         return reply({})
     if method == "tools/list":

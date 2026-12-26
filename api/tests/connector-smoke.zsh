@@ -137,6 +137,34 @@ for c in (chat, new, alone):
 print(f"connector: {len(tools)} tools, both protocols, app open, closed and replaced")
 PY
 
+# Mocawave is updated while a chat is open: the chat is told, and sees the new tools without starting again.
+mkdir $box/moved && cp -R $repo/api $box/moved/api
+CONNECTOR=$box/moved/api/src/connector.py python3 - <<'PY'
+import json, os, pathlib, select, subprocess, sys
+file = pathlib.Path(os.environ["CONNECTOR"]).with_name("tools.py")
+new = file.read_text()
+file.write_text(new + "\nOUTSIDE = [t for t in OUTSIDE if t['name'] != 'discover_like']\n")
+child = subprocess.Popen([sys.executable, os.environ["CONNECTOR"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def say(method, id=None, **params):
+    child.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, "params": params, **({"id": id} if id else {})}) + "\n")
+    child.stdin.flush()
+    return json.loads(child.stdout.readline())["result"] if id else None
+def names():
+    return {t["name"] for t in say("tools/list", 2)["tools"]}
+assert say("initialize", 1, protocolVersion="2025-06-18", capabilities={})["capabilities"] == {"tools": {"listChanged": True}}
+say("notifications/initialized")
+assert "discover_like" not in names()
+file.write_text("OUTSIDE = [")   # half written: nothing is said and nothing breaks
+assert not select.select([child.stdout], [], [], 3)[0] and "discover_like" not in names()
+file.write_text(new)
+assert select.select([child.stdout], [], [], 8)[0], "the chat was not told"
+assert json.loads(child.stdout.readline()) == {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
+assert "discover_like" in names()
+child.stdin.close()
+assert child.wait(5) == 0
+print("an open chat: told of the new tools")
+PY
+
 # Adding it to the chats, with pretend command lines that keep a settings file like the real ones.
 desktop="$box/Library/Application Support/Claude"
 mkdir -p $box/bin $box/.codex $desktop

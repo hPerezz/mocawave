@@ -18,8 +18,7 @@ struct DJRekordboxSection: View {
 
     var body: some View {
         if library.book != nil || DJRekordboxLibrary.installed {
-            HStack {
-                DJSectionTitle(title: "rekordbox", open: $open)
+            DJSidebarSection(title: "rekordbox", open: $open) {
                 if library.reading {
                     ProgressView().controlSize(.mini).frame(width: 20, height: 18)
                 } else if library.book != nil {
@@ -31,7 +30,6 @@ struct DJRekordboxSection: View {
                     .accessibilityLabel("Update from rekordbox")
                 }
             }
-            .padding(.horizontal, 10).padding(.top, 16)
             if open {
                 if let problem = library.problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundColor(.orange)
@@ -42,7 +40,7 @@ struct DJRekordboxSection: View {
                     if rows.isEmpty {
                         Text("No playlists with tracks in rekordbox.").font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
                     }
-                    VStack(alignment: .leading, spacing: 4) { ForEach(rows) { row($0) } }
+                    VStack(alignment: .leading, spacing: 1) { ForEach(rows) { row($0) } }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("See your rekordbox playlists here. Mocawave only reads a copy.")
@@ -60,29 +58,12 @@ struct DJRekordboxSection: View {
         let isOpen = folders.contains(item.id)
         let ready = library.ready(item)
         let known = !library.reach.isEmpty
-        return Button { if item.folder { toggle(item.id) } else { select(item.id) } } label: {
-            HStack(spacing: 9) {
-                Image(systemName: item.folder ? "folder" : item.smart ? "gearshape" : "music.note.list").frame(width: 16)
-                Text(verbatim: item.name).lineLimit(1)
-                Spacer(minLength: 4)
-                if item.folder {
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
-                        .rotationEffect(.degrees(isOpen ? 90 : 0)).foregroundColor(.secondary)
-                } else {
-                    Text(verbatim: known && ready < item.tracks.count ? "\(ready)/\(item.tracks.count)" : "\(item.tracks.count)")
-                        .monospacedDigit().foregroundColor(.secondary)
-                }
-            }
-            .font(.system(size: 12))
-            .opacity(item.folder || !known || ready > 0 ? 1 : 0.5)
-            .padding(9).padding(.leading, CGFloat(min(row.depth, 4)) * 14)
-            .background(selected == item.id ? Color.primary.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        return DJSidebarRow(title: item.name, icon: item.folder ? "folder" : item.smart ? "gearshape" : "music.note.list", tint: .secondary,
+                            count: known && ready < item.tracks.count ? "\(ready)/\(item.tracks.count)" : "\(item.tracks.count)",
+                            selected: selected == item.id, depth: row.depth, expanded: item.folder ? isOpen : nil) { if item.folder { toggle(item.id) } else { select(item.id) } }
+        .opacity(item.folder || !known || ready > 0 ? 1 : 0.5)
         .help(item.folder || !known || ready == item.tracks.count ? Text(verbatim: item.name)
               : Text("\(item.name): \(ready) of \(item.tracks.count) tracks can be played now"))
-        .accessibilityValue(item.folder ? Text(isOpen ? "Expanded" : "Collapsed") : Text(verbatim: "\(ready)/\(item.tracks.count)"))
         .contextMenu {
             if !item.folder {
                 Button("Make a Set in This Order") { makeSet(item.id) }.disabled(ready == 0)
@@ -144,7 +125,7 @@ struct DJRekordboxMissingRow: View {
         if query.isEmpty || [title, track.artist ?? "", track.bpm.map(String.init) ?? "", key ?? ""].contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
             HStack(spacing: 12) {
                 HStack(spacing: 9) {
-                    Image(systemName: reach == .closed ? "lock" : "externaldrive.badge.xmark").frame(width: 20, height: 20)
+                    Image(systemName: reach == .closed ? "lock" : "externaldrive.badge.xmark").frame(width: 24, height: 24)
                     Text(verbatim: title).lineLimit(1).layoutPriority(1)
                     reason.font(.system(size: 11)).lineLimit(1)
                 }
@@ -158,7 +139,7 @@ struct DJRekordboxMissingRow: View {
             }
             .font(.system(size: 12)).foregroundStyle(.secondary).opacity(0.75)
             .padding(.horizontal, 18).frame(height: DJBrowserTrackRow.height)
-            .overlay(alignment: .bottom) { Divider().opacity(0.45) }
+            .overlay(alignment: .bottom) { Divider().opacity(0.3) }
             .help(Text(verbatim: track.path))
             .accessibilityElement(children: .combine)
         }

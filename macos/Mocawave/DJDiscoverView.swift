@@ -18,18 +18,121 @@ extension DJBrowserSession {
         case .set(let id): urls = sets.sets.first { $0.id == id }?.order ?? []
         case .track(let url): urls = [url]
         }
-        return urls.map { url in
+        return names(urls)
+    }
+
+    private func names(_ urls: [URL]) -> [[String: String]] {
+        urls.prefix(3000).map { url in
             let info = queue.results[url], name = DJTrackName(url, title: info?.title, artist: info?.artist)
             return ["path": url.path, "title": name.title, "artist": name.artist ?? ""]
         }
     }
 }
 
-/// New music, one line a track: listen, keep or pass. Where it was played opens with a click.
+extension DJBrowserSession {
+    func discoverGenres(_ start: DJDiscover.Start) -> [String] {
+        guard case .set(let id) = start, let set = sets.sets.first(where: { $0.id == id }) else { return [] }
+        return style(of: set.order)
+    }
+
+    /// The genres that make up a set or playlist: up to three, each in a fifth of the tracks or more.
+    private func style(of urls: [URL]) -> [String] {
+        let known = urls.compactMap { signals.style($0, queue.results[$0]) }
+        let counts = Dictionary(known.map { ($0, 1) }, uniquingKeysWith: +).filter { $0.value > 1 && $0.value * 5 >= known.count }
+        return counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(3).map(\.key)
+    }
+
+    func suggested(_ place: Source) -> DJDiscover {
+        if let there = suggestions[place] { return there }
+        let new = DJDiscover(shown: 10)
+        suggestions[place] = new
+        return new
+    }
+
+    func suggest(_ discover: DJDiscover, for urls: [URL]) {
+        discover.files = { [weak self] _ in self?.names(urls) ?? [] }
+        discover.genres = { [weak self] _ in self?.style(of: urls) ?? [] }
+        discover.load()
+    }
+}
+
+/// The end of a set or playlist: music the person does not have, from its tracks, its genres and what they like.
+/// Nothing is searched before they ask.
+struct DJSuggested: View {
+    let session: DJBrowserSession
+    @ObservedObject var discover: DJDiscover
+    let urls: [URL]
+    let isSet: Bool
+    let player: AudioPlayerViewModel
+
+    /// Tracks came in or left since the list was made. The order does not matter.
+    private var changed: Bool { discover.basis.map { Set($0) != Set(urls.map(\.path)) } ?? false }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles").frame(width: 12)
+                Text("Suggested").fontWeight(.semibold)
+                status.foregroundColor(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                buttons.controlSize(.small).fixedSize()
+            }
+            .foregroundStyle(MocaTheme.suggested)
+            .font(.system(size: 12)).padding(.horizontal, 18).frame(height: 34)
+            .background(MocaTheme.suggested.opacity(0.07))
+            .overlay(alignment: .leading) { MocaTheme.suggested.opacity(0.5).frame(width: 2) }
+            if discover.busy, discover.visible.isEmpty { DJRowsSkeleton(rows: 5, height: DJDiscoverRow.height) }
+            ForEach(discover.visible) { row in
+                DJDiscoverRow(discover: discover, row: row) { player.pause(); discover.play(row) }
+            }
+            if discover.rows.count > discover.visible.count {
+                Button("Show More") { discover.more() }.controlSize(.small).padding(.vertical, 10)
+            }
+        }
+        .padding(.top, 6)
+        .task(id: discover.visible.map(\.id)) { await discover.browse() }
+    }
+
+    @ViewBuilder private var status: some View {
+        if discover.busy {
+            Text("Looking through the sets…")
+        } else if let problem = discover.problem {
+            Text(problem.message).help(problem.message)
+        } else if discover.basis == nil {
+            Text(isSet ? "Tracks from outside your library that fit this set" : "Tracks from outside your library that fit this playlist")
+        } else if discover.rows.isEmpty {
+            Text("Nothing new from here")
+        } else {
+            Text("You do not have these. The heart saves them in Discover.")
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if discover.busy {
+            ProgressView()
+        } else {
+            if ["signed_out", "not_ready", "not_listed"].contains(discover.problem?.code) {
+                Button("Open Cloud Settings") { TabStore.shared.openSettings(.storage) }
+            }
+            if discover.basis == nil || discover.problem != nil || changed {
+                Button(discover.basis == nil ? "Generate" : discover.problem != nil ? "Try Again" : "Generate Again") { session.suggest(discover, for: urls) }
+                    .disabled(urls.isEmpty)
+            }
+            if discover.basis != nil {
+                Button { discover.clear() } label: { Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).foregroundColor(.secondary).help("Close the suggestions").accessibilityLabel("Close the suggestions")
+            }
+        }
+    }
+}
+
+/// New music, one line a track: listen, favorite or pass. Where it was played opens with a click.
 struct DJDiscoverView: View {
     @ObservedObject var session: DJBrowserSession
     @ObservedObject var discover: DJDiscover
     let player: AudioPlayerViewModel
+    /// A track of the library still sounds: its player is not on this screen.
+    @State private var sounding = false
 
     private var startName: String? {
         switch discover.start {
@@ -53,13 +156,18 @@ struct DJDiscoverView: View {
                 Text("No set has this track yet, so this starts from its artist.").font(.system(size: 11)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 6)
             }
-            if discover.visible.isEmpty { empty } else { list }
+            if !discover.visible.isEmpty { list.transition(.opacity) }
+            else if discover.busy || discover.untouched { DJRowsSkeleton(height: DJDiscoverRow.height).transition(.opacity) }
+            else { empty }
         }
         .frame(maxHeight: .infinity)
+        .animation(MocaMotion.state, value: discover.visible.isEmpty)
         .onAppear { discover.appear() }
+        // Back from the chat, where favorites are saved too.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in discover.refresh() }
         .onDisappear { discover.hush() }
         // One thing plays at a time.
-        .onReceive(player.$isPlaying) { if $0 { discover.hush() } }
+        .onReceive(player.$isPlaying) { sounding = $0; if $0 { discover.hush() } }
         .task(id: discover.visible.map(\.id)) { await discover.browse() }
     }
 
@@ -67,7 +175,7 @@ struct DJDiscoverView: View {
         HStack(spacing: 12) {
             Picker("", selection: $discover.showsKept) {
                 Text("New").tag(false)
-                Text("Kept \(discover.kept.count)").tag(true)
+                Text("Favorites \(discover.kept.count)").tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             if !discover.showsKept {
@@ -92,7 +200,11 @@ struct DJDiscoverView: View {
                     .toggleStyle(.checkbox).fixedSize()
             }
             Spacer(minLength: 0)
-            if discover.busy { ProgressView().controlSize(.small) }
+            if discover.busy, !discover.visible.isEmpty { ProgressView().controlSize(.small) }
+            if sounding, let url = player.loadedURL {
+                Button { player.pause() } label: { Label(session.title(url), systemImage: "pause.fill").lineLimit(1).frame(maxWidth: 200, alignment: .trailing).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Pause")
+            }
         }
         .font(.system(size: 12)).controlSize(.small)
         .padding(.horizontal, 18).frame(height: 38)
@@ -105,7 +217,7 @@ struct DJDiscoverView: View {
                     DJDiscoverRow(discover: discover, row: row) { player.pause(); discover.play(row) }
                 }
                 if !discover.showsKept {
-                    Text("From sets published by DJs. Keep only saves the name and the link: nothing is bought or downloaded.")
+                    Text("From sets published by DJs. The heart only saves the name and the link: nothing is bought or downloaded.")
                         .font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 14)
                 }
             }
@@ -114,9 +226,7 @@ struct DJDiscoverView: View {
 
     private var empty: some View {
         VStack(spacing: 10) {
-            if discover.busy {
-                Text("Looking through the sets…").foregroundStyle(.secondary)
-            } else if let problem = discover.problem {
+            if let problem = discover.problem {
                 Text(problem.message).multilineTextAlignment(.center)
                 if ["signed_out", "not_ready", "not_listed"].contains(problem.code) {
                     Text("Discover compares the copy of your library in the cloud with what DJs play.").foregroundStyle(.secondary)
@@ -125,8 +235,8 @@ struct DJDiscoverView: View {
                     Button("Try Again") { discover.load() }
                 }
             } else if discover.showsKept {
-                Text("Nothing kept yet").font(.headline)
-                Text("Tracks you keep wait here until they are in your library.").foregroundStyle(.secondary)
+                Text("No favorites yet").font(.headline)
+                Text("Click the heart on a track to find it in the stores later. It leaves this list when it is in your library.").multilineTextAlignment(.center).foregroundStyle(.secondary)
             } else {
                 Text("Nothing new from here").font(.headline)
                 Text("The sets do not have this music yet. Try another track, or your whole library.").foregroundStyle(.secondary)
@@ -138,6 +248,7 @@ struct DJDiscoverView: View {
 }
 
 struct DJDiscoverRow: View {
+    static let height: CGFloat = 34
     @ObservedObject var discover: DJDiscover
     let row: DJDiscover.Row
     let play: () -> Void
@@ -160,17 +271,17 @@ struct DJDiscoverRow: View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
                 listen
-                cover
+                cover(24)
                 Text(row.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).help(row.title)
                 Text(row.artist).foregroundStyle(.secondary).lineLimit(1).frame(width: 126, alignment: .leading)
-                if let said = row.said { answered(said) } else {
-                    if row.found != nil { Text(why).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading).help(why) }
+                if let said = row.said, said != .keep { answered(said) } else {
+                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else { Text(why).foregroundStyle(.secondary).lineLimit(1).frame(width: 140, alignment: .leading).help(why) }
                     Text(there?.seconds.map { DJSetClock.length(Double($0)) } ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
                     buttons
                 }
             }
             .font(.system(size: 12))
-            .padding(.horizontal, 18).frame(height: 30)
+            .padding(.horizontal, 18).frame(height: Self.height)
             .background(isOpen ? Color.primary.opacity(0.07) : .clear)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(MocaMotion.state) { discover.opened = isOpen ? nil : row.id } }
@@ -200,24 +311,21 @@ struct DJDiscoverRow: View {
         }
     }
 
-    private var cover: some View {
-        AsyncImage(url: there?.art.flatMap(URL.init(string:))) { $0.resizable().scaledToFill() } placeholder: {
-            Color.secondary.opacity(0.14).overlay(Image(systemName: "opticaldisc").font(.system(size: 10)).foregroundStyle(.secondary))
+    private func cover(_ side: CGFloat) -> some View {
+        AsyncImage(url: there?.art.flatMap { URL(string: side > 30 ? $0.replacingOccurrences(of: "100x100bb", with: "200x200bb") : $0) }) { $0.resizable().scaledToFill() } placeholder: {
+            Color.secondary.opacity(0.14).overlay(Image(systemName: "opticaldisc").font(.system(size: side / 2)).foregroundStyle(.secondary))
         }
-        .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 3)).accessibilityHidden(true)
+        .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: side > 30 ? 5 : 3)).accessibilityHidden(true)
     }
 
     @ViewBuilder private var buttons: some View {
-        if row.found != nil {
-            icon("checkmark", "Keep") { discover.say(.keep, row) }
-            icon("xmark", "Pass") { discover.say(.pass, row) }
-        } else {
-            icon("xmark", "Take out of Kept") { discover.say(.undo, row) }
-        }
+        let loved = row.found == nil || row.said == .keep
+        if row.found != nil { icon("xmark", "Pass") { discover.say(.pass, row) } }
+        icon(loved ? "heart.fill" : "heart", loved ? "Take out of favorites" : "Favorite", loved ? .pink : .primary) { discover.say(loved ? .undo : .keep, row) }
     }
 
-    private func icon(_ name: String, _ label: LocalizedStringKey, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: name).font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 24).contentShape(Rectangle()) }
+    private func icon(_ name: String, _ label: LocalizedStringKey, _ color: Color = .primary, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Image(systemName: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(color).frame(width: 26, height: 24).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
 
@@ -225,7 +333,6 @@ struct DJDiscoverRow: View {
     private func answered(_ said: DJDiscover.Answer) -> some View {
         HStack(spacing: 10) {
             switch said {
-            case .keep: Text("Kept").foregroundStyle(.secondary)
             case .have: Text("Already in your library").foregroundStyle(.secondary)
             case .later: Text("Back in a month").foregroundStyle(.secondary)
             default:
@@ -238,43 +345,110 @@ struct DJDiscoverRow: View {
         .controlSize(.small).fixedSize()
     }
 
+    // MARK: Details
+
+    /// The track every one of these sets put beside it, when it is the same one.
+    private var neighbour: String? {
+        let near = (row.found?.seen ?? []).map(\.next_to)
+        guard let first = near.first, near.allSatisfy({ $0 == first }) else { return nil }
+        return first
+    }
+
     private var details: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let found = row.found {
-                ForEach(Array((found.seen ?? []).enumerated()), id: \.offset) { _, seen in
-                    HStack(spacing: 6) {
-                        Text([seen.name, seen.next_to.map { String(localized: "next to \($0)") }].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
-                        link("Tracklist", seen.url)
+        HStack(alignment: .top, spacing: 12) {
+            cover(50)
+            VStack(alignment: .leading, spacing: 10) {
+                if let found = row.found { sets(found) }
+                VStack(alignment: .leading, spacing: 5) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 106, maximum: 106), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(stores, id: \.name) { DJStoreButton(store: $0, named: true) }
                     }
+                    if there?.state == "other" { Text("Apple Music has only another version: \(there?.title ?? "")").foregroundStyle(.secondary).lineLimit(1) }
                 }
-                Text(found.shows == 1 ? "Played in 1 show" : "Played in \(found.shows) shows").foregroundStyle(.secondary)
-                if let have = found.have_version { Text("You have another version: \(have)").foregroundStyle(.secondary) }
+                let credits = Set((row.found?.seen ?? []).compactMap(\.credit)).sorted()
+                if !credits.isEmpty { Text(verbatim: credits.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(.tertiary) }
             }
-            HStack(spacing: 12) {
-                if let there, there.state != "none" {
-                    link("Apple Music", there.link)
-                    if there.state == "other" { Text("Only another version there: \(there.title ?? "")").foregroundStyle(.secondary).lineLimit(1) }
-                } else if there != nil {
-                    Text("Not found on Apple Music").foregroundStyle(.secondary)
-                } else { link("Apple Music", row.link) }
-                link("Search on Beatport", beatport)
-            }
-            let credits = Set((row.found?.seen ?? []).compactMap(\.credit)).sorted()
-            if !credits.isEmpty { Text(verbatim: credits.joined(separator: " · ")).foregroundStyle(.secondary) }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 11)).textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 80).padding(.trailing, 18).padding(.vertical, 8)
+        .font(.system(size: 11))
+        .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 12)
         .background(Color.primary.opacity(0.035))
     }
 
-    private var beatport: String? {
-        var search = URLComponents(string: "https://www.beatport.com/search")
-        search?.queryItems = [URLQueryItem(name: "q", value: "\(row.artist) \(row.title)")]
-        return search?.url?.absoluteString
+    /// Where it was played. Each line opens the list of that set.
+    private func sets(_ found: DJSetAgent.Fresh) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Text(found.shows == 1 ? "Played in 1 show" : "Played in \(found.shows) shows").fontWeight(.semibold)
+                if let neighbour { Text("next to \(neighbour)").foregroundStyle(.secondary).lineLimit(1) }
+            }
+            ForEach(Array((found.seen ?? []).enumerated()), id: \.offset) { _, seen in
+                HStack(spacing: 6) {
+                    if let url = DJStore.web(seen.url) {
+                        Link(destination: url) {
+                            HStack(spacing: 4) {
+                                Text(seen.name ?? "").lineLimit(1)
+                                Image(systemName: "arrow.up.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help("Open the tracklist")
+                    } else { Text(seen.name ?? "").lineLimit(1) }
+                    if neighbour == nil, let next = seen.next_to { Text("next to \(next)").foregroundStyle(.secondary).lineLimit(1) }
+                }
+            }
+            if let have = found.have_version { Text("You have another version: \(have)").foregroundStyle(.secondary).lineLimit(1) }
+        }
     }
 
-    @ViewBuilder private func link(_ title: LocalizedStringKey, _ address: String?) -> some View {
-        if let address, let url = URL(string: address), ["https", "http"].contains(url.scheme) { Link(title, destination: url) }
+    private var stores: [DJStore] { DJStore.all(artist: row.artist, title: row.title, apple: there?.link ?? row.link, missing: there?.state == "none") }
+}
+
+/// A place to get or hear a track. Apple gives the track itself; the others open their search.
+struct DJStore {
+    let name: String
+    let url: URL?
+
+    static func all(artist: String, title: String, apple: String?, missing: Bool) -> [DJStore] {
+        func search(_ address: String, _ field: String) -> URL? {
+            var parts = URLComponents(string: address)
+            parts?.queryItems = [URLQueryItem(name: field, value: "\(artist) \(title)")]
+            // A plus sign in a name would be read as a space.
+            let safe = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            parts?.percentEncodedQuery = safe
+            return parts?.url
+        }
+        return [DJStore(name: "Beatport", url: search("https://www.beatport.com/search", "q")),
+                DJStore(name: "Apple Music", url: missing ? nil : web(apple) ?? search("https://music.apple.com/search", "term")),
+                DJStore(name: "Bandcamp", url: search("https://bandcamp.com/search", "q")),
+                DJStore(name: "SoundCloud", url: search("https://soundcloud.com/search", "q")),
+                DJStore(name: "Deezer", url: URL(string: "https://www.deezer.com/search")?.appendingPathComponent("\(artist) \(title)".replacingOccurrences(of: "/", with: " ")))]
+    }
+
+    static func web(_ address: String?) -> URL? {
+        address.flatMap(URL.init(string:)).flatMap { ["https", "http"].contains($0.scheme ?? "") ? $0 : nil }
+    }
+}
+
+/// The mark of a store, alone or with its name.
+private struct DJStoreButton: View {
+    let store: DJStore
+    var named = false
+    @State private var hovered = false
+
+    var body: some View {
+        Button { store.url.map { _ = NSWorkspace.shared.open($0) } } label: {
+            HStack(spacing: 6) {
+                MocaBrand(name: store.name, fallback: "cart", size: 14)
+                if named { Text(verbatim: store.name).font(.system(size: 11, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            .padding(.horizontal, named ? 8 : 5).frame(height: 24)
+            .background(Color.ink.opacity(hovered ? 0.14 : named ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(store.url == nil).opacity(store.url == nil ? 0.35 : 1)
+        .onHover { hovered = $0 && store.url != nil }
+        .help(store.url == nil ? "Not found on \(store.name)" : "Open on \(store.name)")
+        .accessibilityLabel(store.name)
     }
 }

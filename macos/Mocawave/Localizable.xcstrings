@@ -1223,16 +1223,6 @@
         }
       }
     },
-    "Collection": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Coleção"
-          }
-        }
-      }
-    },
     "Comes in at %@, when the track before is at %@": {
       "localizations": {
         "pt-BR": {
@@ -2690,16 +2680,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mover para"
-          }
-        }
-      }
-    },
-    "Music from outside your library that fits each set": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Músicas de fora da sua biblioteca que combinam com cada set"
           }
         }
       }
@@ -4211,16 +4191,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sugestões"
-          }
-        }
-      }
-    },
-    "Suggested tracks": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Faixas sugeridas"
           }
         }
       }
@@ -6525,16 +6495,6 @@
         }
       }
     },
-    "From sets published by DJs. Keep only saves the name and the link: nothing is bought or downloaded.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De sets publicados por DJs. Guardar só salva o nome e o link: nada é comprado nem baixado."
-          }
-        }
-      }
-    },
     "Hide details": {
       "localizations": {
         "pt-BR": {
@@ -6551,26 +6511,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Guardar"
-          }
-        }
-      }
-    },
-    "Kept": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardada"
-          }
-        }
-      }
-    },
-    "Kept %lld": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardadas %lld"
           }
         }
       }
@@ -6645,16 +6585,6 @@
         }
       }
     },
-    "Not found on Apple Music": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não achei no Apple Music"
-          }
-        }
-      }
-    },
     "Not my style": {
       "localizations": {
         "pt-BR": {
@@ -6665,32 +6595,12 @@
         }
       }
     },
-    "Nothing kept yet": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nada guardado ainda"
-          }
-        }
-      }
-    },
     "Nothing new from here": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Nada novo a partir daqui"
-          }
-        }
-      }
-    },
-    "Only another version there: %@": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lá só tem outra versão: %@"
           }
         }
       }
@@ -6775,16 +6685,6 @@
         }
       }
     },
-    "Search on Beatport": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buscar no Beatport"
-          }
-        }
-      }
-    },
     "Show details": {
       "localizations": {
         "pt-BR": {
@@ -6801,16 +6701,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partir da biblioteca inteira"
-          }
-        }
-      }
-    },
-    "Take out of Kept": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tirar das guardadas"
           }
         }
       }
@@ -6841,26 +6731,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta busca é grande demais para responder a tempo. Tente de novo ou parta de uma faixa."
-          }
-        }
-      }
-    },
-    "Tracklist": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lista do set"
-          }
-        }
-      }
-    },
-    "Tracks you keep wait here until they are in your library.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As faixas que você guarda esperam aqui até entrarem na sua biblioteca."
           }
         }
       }
@@ -6901,6 +6771,196 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sets arquivados: %lld"
+          }
+        }
+      }
+    },
+    "Favorites %lld": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoritas %lld"
+          }
+        }
+      }
+    },
+    "Favorite": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favoritar"
+          }
+        }
+      }
+    },
+    "Take out of favorites": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar das favoritas"
+          }
+        }
+      }
+    },
+    "No favorites yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma favorita ainda"
+          }
+        }
+      }
+    },
+    "Click the heart on a track to find it in the stores later. It leaves this list when it is in your library.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clique no coração de uma faixa para procurar nas lojas depois. Ela sai desta lista quando entrar na sua biblioteca."
+          }
+        }
+      }
+    },
+    "From sets published by DJs. The heart only saves the name and the link: nothing is bought or downloaded.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De sets publicados por DJs. O coração só salva o nome e o link: nada é comprado nem baixado."
+          }
+        }
+      }
+    },
+    "Apple Music has only another version: %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apple Music só tem outra versão: %@"
+          }
+        }
+      }
+    },
+    "Open the tracklist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir a lista do set"
+          }
+        }
+      }
+    },
+    "Not found on %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não achei em: %@"
+          }
+        }
+      }
+    },
+    "Open on %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir em: %@"
+          }
+        }
+      }
+    },
+    "Tracks from outside your library that fit this playlist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas de fora da sua biblioteca que combinam com esta playlist"
+          }
+        }
+      }
+    },
+    "You do not have these. The heart saves them in Discover.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você ainda não tem estas. O coração salva no Discover."
+          }
+        }
+      }
+    },
+    "Generate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerar"
+          }
+        }
+      }
+    },
+    "Generate Again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerar de novo"
+          }
+        }
+      }
+    },
+    "Show More": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar mais"
+          }
+        }
+      }
+    },
+    "Close the suggestions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar as sugestões"
+          }
+        }
+      }
+    },
+    "Table filters": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtros da tabela"
+          }
+        }
+      }
+    },
+    "Add music": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar músicas"
+          }
+        }
+      }
+    },
+    "Clear search": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar busca"
           }
         }
       }

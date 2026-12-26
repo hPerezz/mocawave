@@ -39,6 +39,9 @@ final class DJBrowserSession: ObservableObject {
     let sets = DJLiveSetStore()
     let places = DJScrollPlaces()
     let discover = DJDiscover()
+    /// The Suggested part of each set and playlist, kept while the app is open.
+    var suggestions: [Source: DJDiscover] = [:]
+    func hushSuggestions() { suggestions.values.forEach { $0.hush() } }
     private(set) lazy var rekordbox = DJRekordboxLibrary(directory: queue.cacheDirectory.deletingLastPathComponent())
     /// The player keeps its small size while Replace is open, so the panel does not move when a track plays.
     @Published var holdsPlayer = false
@@ -71,6 +74,7 @@ final class DJBrowserSession: ObservableObject {
 
     init() {
         discover.files = { [weak self] in self?.discoverFiles($0) ?? [] }
+        discover.genres = { [weak self] in self?.discoverGenres($0) ?? [] }
         queueObservation = queue.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
@@ -376,7 +380,7 @@ final class DJBrowserSession: ObservableObject {
     }
     @Published var scanning: Set<URL> = []
     @Published private(set) var scanFailures: Set<URL> = []
-    @Published var source: Source = .all { didSet { if source != oldValue { leave(Page(source: oldValue, query: query, selection: selection)) } } }
+    @Published var source: Source = .all { didSet { if source != oldValue { hushSuggestions(); leave(Page(source: oldValue, query: query, selection: selection)) } } }
     @Published var query = "" { didSet { if query.isEmpty, !oldValue.isEmpty { leave(Page(source: source, query: oldValue, selection: selection)) } } }
     @Published var selection: URL?
     /// The order picked in each list, while the app is open.
@@ -462,6 +466,7 @@ struct DJBrowserView: View {
     @FocusState private var renamingSet: Bool
     @State private var dropTargeted = false
     @AppStorage("DJSidebar.folders") private var showsFolders = true
+    @AppStorage("DJSidebar.library") private var showsLibrary = true
     @AppStorage("DJSidebar.sets") private var showsSets = true
     @AppStorage("DJSidebar.archived") private var showsArchived = false
     @State private var keyMonitor: Any?
@@ -537,35 +542,36 @@ struct DJBrowserView: View {
 
     private var libraryTitle: String { title(session.source) }
 
-    /// Only the tracks with four and five stars, inside the library.
-    @ViewBuilder private var favoritesFilter: some View {
-        let on = session.source == .favorites
-        if session.query.isEmpty, on || session.source == .all {
-            let count = session.favorites.count
-            if on || count > 0 {
-                Button {
+    /// Favorites, the tracks with four and five stars, is a filter of the library.
+    @ViewBuilder private var tableFilters: some View {
+        let on = session.source == .favorites, count = session.favorites.count
+        if session.query.isEmpty, on || session.source == .all && count > 0 {
+            DJTableFilters {
+                DJFilterChip(title: "Favorites", icon: "star", count: count, on: on) {
                     searchFocused = false
                     session.source = on ? .all : .favorites
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: on ? "star.fill" : "star").font(.system(size: 10, weight: .semibold))
-                        Text("Favorites")
-                        Text(verbatim: "\(count)").monospacedDigit().foregroundColor(.secondary)
-                    }
-                    .font(.system(size: 12)).fixedSize()
-                    .padding(.horizontal, 10).frame(height: 24)
-                    .background(Color.ink.opacity(on ? 0.18 : 0.07), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.ink.opacity(on ? 0.25 : 0.08)))
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
                 .help(on ? "Show all tracks" : "Show only tracks with 4 and 5 stars")
-                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Divider()
+        }
+    }
+
+    /// The time of all the tracks, and the buttons that take the whole list.
+    @ViewBuilder private var tableFooter: some View {
+        if let summary {
+            DJTableFooter(summary: summary) {
+                if case .folder(let list) = session.source {
+                    DJExportButton(session: session, store: store, item: .list(list)).id(list)
+                }
+                if let start = setStart {
+                    DJMakeSetButton(session: session, start: start) { set, left in open(set: set, left: left) }.id(session.source)
+                }
             }
         }
     }
 
-    /// How much music the page holds, next to its title.
+    /// How much music the page holds, under its table.
     private var summary: String? {
         guard liveSetID == nil, session.query.isEmpty, session.source != .pending else { return nil }
         let tracks = plainTracks, known = session.queue.results, lengths = tracks.compactMap { known[$0]?.duration }.filter { $0.isFinite && $0 > 0 }
@@ -576,10 +582,10 @@ struct DJBrowserView: View {
     /// The page as the start of a set, when it is a list somebody chose.
     private var setStart: DJSetSource? {
         switch session.source {
-        case .folder, .rekordbox, .smart, .favorites, .tag:
+        case .all, .folder, .rekordbox, .smart, .favorites, .tag:
             let tracks = plainTracks
             return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
-        case .all, .opened, .pending, .liveSet, .discover: return nil
+        case .opened, .pending, .liveSet, .discover: return nil
         }
     }
 
@@ -674,8 +680,6 @@ struct DJBrowserView: View {
                     } else {
                         Text(session.source == .favorites ? title(.all) : libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     }
-                    favoritesFilter
-                    if let summary { Text(verbatim: summary).font(.system(size: 12)).monospacedDigit().foregroundColor(.secondary).lineLimit(1).layoutPriority(-1) }
                     if !session.sidebarVisible {
                         if session.importsInProgress > 0 {
                             ProgressView().controlSize(.small)
@@ -684,41 +688,28 @@ struct DJBrowserView: View {
                         }
                     }
                     Spacer()
-                    if let start = setStart {
-                        DJMakeSetButton(session: session, start: start) { set, left in open(set: set, left: left) }.id(session.source)
-                    }
-                    if case .folder(let list) = session.source, !plainTracks.isEmpty {
-                        DJExportButton(session: session, store: store, item: .list(list)).id(list)
-                    }
-                    HStack(spacing: 7) {
-                        Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                        TextField("Search everything", text: $session.query).textFieldStyle(.plain)
-                            .focused($searchFocused)
-                        if !session.query.isEmpty {
-                            Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 10).frame(maxWidth: 264, minHeight: 28)
-                    .background(Color.ink.opacity(0.09), in: Capsule()).overlay(Capsule().strokeBorder(Color.ink.opacity(0.08)))
+                    if !session.sidebarVisible { searchField.frame(maxWidth: 264) }
                 }
                 .padding(.leading, session.sidebarVisible ? 16 : 86)
                 .padding(.trailing, 18).padding(.vertical, 9)
                 .background(WindowDragArea())
                 Divider()
-                DJBrowserPlayer(vm: store.selected.viewModel, held: session.holdsPlayer, around: around, showsMixes: showsMixes, name: { url in
-                    let info = session.queue.results[url]
-                    return DJTrackName(url, title: info?.title, artist: info?.artist).title
-                }, go: go, onAnalyze: onAnalyze)
-                .task(id: [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next]) {
-                    // A set reads the beats of all its tracks; a playlist only of the ones about to meet.
-                    guard showsMixes, liveSetID == nil else { return }
-                    let near = [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next].compactMap { $0 }
-                    session.signals.request(near) { session.queue.results[$0]?.bpm }
-                }
-                Divider()
-                if let url = session.offer, url == store.selected.viewModel.loadedURL?.standardizedFileURL {
-                    DJSetOffer(session: session, library: liveSets, vm: store.selected.viewModel, current: liveSetID, newSet: startSet).id(url)
+                // Discover plays its own previews: the list takes the whole window.
+                if session.source != .discover || found != nil {
+                    DJBrowserPlayer(vm: store.selected.viewModel, held: session.holdsPlayer, around: around, showsMixes: showsMixes, name: { url in
+                        let info = session.queue.results[url]
+                        return DJTrackName(url, title: info?.title, artist: info?.artist).title
+                    }, go: go, onAnalyze: onAnalyze)
+                    .task(id: [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next]) {
+                        // A set reads the beats of all its tracks; a playlist only of the ones about to meet.
+                        guard showsMixes, liveSetID == nil else { return }
+                        let near = [store.selected.viewModel.loadedURL?.standardizedFileURL, around.previous, around.next].compactMap { $0 }
+                        session.signals.request(near) { session.queue.results[$0]?.bpm }
+                    }
+                    Divider()
+                    if let url = session.offer, url == store.selected.viewModel.loadedURL?.standardizedFileURL {
+                        DJSetOffer(session: session, library: liveSets, vm: store.selected.viewModel, current: liveSetID, newSet: startSet).id(url)
+                    }
                 }
                 if let found {
                     DJSearchBand(found: found) { place in
@@ -736,7 +727,9 @@ struct DJBrowserView: View {
                 } else if session.source == .discover, found == nil {
                     DJDiscoverView(session: session, discover: session.discover, player: store.selected.viewModel)
                 } else {
+                    tableFilters
                     trackList
+                    tableFooter
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -768,7 +761,10 @@ struct DJBrowserView: View {
             session.tagLibrary()
             session.rekordbox.refreshOnce()
         }
+        // One thing plays at a time.
+        .onReceive(store.selected.viewModel.$isPlaying) { if $0 { session.hushSuggestions() } }
         .onDisappear {
+            session.hushSuggestions()
             if let keyMonitor {
                 NSEvent.removeMonitor(keyMonitor)
                 self.keyMonitor = nil
@@ -826,14 +822,19 @@ struct DJBrowserView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Collection")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(.secondary)
-                .padding(.horizontal, 10)
-            sourceRow(String(localized: "All tracks"), icon: "music.note.list", count: session.allTracks.count, source: .all)
-            sourceRow("Discover", icon: "binoculars", count: nil, source: .discover)
-            if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
-            sourceRow(String(localized: "Analysis queue"), icon: "list.bullet", count: session.queue.pending.count, source: .pending)
+            searchField.padding(.bottom, 2)
+            ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+            DJSidebarSection(title: "Library", open: $showsLibrary)
+            if showsLibrary {
+                sourceRow(String(localized: "All tracks"), icon: "music.note", count: session.allTracks.count, source: .all)
+                sourceRow("Discover", icon: "binoculars", count: nil, source: .discover, tint: MocaTheme.suggested)
+                if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
+                // Only while there is something in it.
+                if !session.queue.pending.isEmpty || session.source == .pending {
+                    sourceRow(String(localized: "Analysis queue"), icon: "waveform", count: session.queue.pending.count, source: .pending)
+                }
+            }
             if !session.queue.failed.isEmpty {
                 Text("\(session.queue.failed.count) tracks could not be read")
                     .font(.caption)
@@ -852,30 +853,14 @@ struct DJBrowserView: View {
             }
             #endif
             if !liveSets.sets.isEmpty {
-                HStack {
-                    DJSectionTitle(title: "Sets", open: $showsSets)
-                    if !liveSets.archived.isEmpty { archivedButton }
-                }
-                .padding(.horizontal, 10).padding(.top, 16)
-                if !showsSets {
-                    EmptyView()
-                } else if liveSets.current.count + (showsArchived ? liveSets.archived.count : 0) > 5 {
-                    ScrollView { setRows.background(DJScrollKeeper(places: session.places, key: "sidebar sets")) }.frame(maxHeight: 190)
-                } else { setRows }
+                DJSidebarSection(title: "Sets", open: $showsSets) { if !liveSets.archived.isEmpty { archivedButton } }
+                if showsSets { setRows }
             }
-            ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-            DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
-                sourceRow(title, icon: icon, count: count, source: source)
-            }
-            HStack {
-                DJSectionTitle(title: "Folders & playlists", open: $showsFolders)
+            DJSidebarSection(title: "Folders & playlists", open: $showsFolders) {
                 Button { session.making = .init(kind: .playlist) } label: { Image(systemName: "plus").frame(width: 20, height: 18).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .help("New playlist").accessibilityLabel("New playlist")
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 16)
             if showsFolders {
             if session.folderStore.unavailableCount > 0 {
                 Text("Some saved folders are unavailable. Reconnect them or add them again.")
@@ -899,11 +884,11 @@ struct DJBrowserView: View {
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 10)
             }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 1) {
                     ForEach(session.folders.keys.sorted { $0.path < $1.path }, id: \.self) { folder in
                         sourceRow(session.playlistURLs.contains(folder) ? folder.deletingPathExtension().lastPathComponent : folder.lastPathComponent,
                                   icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
-                                  source: .folder(folder))
+                                  source: .folder(folder), tint: .secondary)
                             .help(session.shelf.owns(folder) ? folder.deletingPathExtension().lastPathComponent : folder.path)
                             .contextMenu {
                                 if !session.playlistURLs.contains(folder) {
@@ -928,6 +913,9 @@ struct DJBrowserView: View {
                     }
                 }
             }
+            DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
+                sourceRow(title, icon: icon, count: count, source: source, tint: .secondary)
+            }
             DJRekordboxSection(library: session.rekordbox, selected: rekordboxID, select: session.openRekordbox,
                                makeSet: { makeSet(rekordbox: $0) })
             }
@@ -944,37 +932,36 @@ struct DJBrowserView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("libraryImportFeedback")
             }
-            Button(action: pickFilesAndFolders) {
-                Group {
-                    if session.allTracks.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "folder.badge.plus")
-                                .font(.title2)
-                            Text("Drop tracks, folders or playlists")
-                                .font(.callout.weight(.medium))
-                            Text("or browse for files and folders")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.vertical, 18)
-                    } else {
-                        // With music in, the folders above need the room.
-                        Label("Drop or add music", systemImage: "folder.badge.plus").font(.system(size: 12)).padding(.vertical, 10)
+            if session.allTracks.isEmpty {
+                Button(action: pickFilesAndFolders) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.title2)
+                        Text("Drop tracks, folders or playlists")
+                            .font(.callout.weight(.medium))
+                        Text("or browse for files and folders")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
+                    .padding(.vertical, 18)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.secondary.opacity(0.35),
+                           style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 }
-                .frame(maxWidth: .infinity)
-                .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.secondary.opacity(0.35),
-                       style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .buttonStyle(.plain)
+            } else {
+                // Files can be dropped anywhere in the window, so this is one more line.
+                DJSidebarRow(title: String(localized: "Add music"), icon: "plus.circle", tint: .secondary, selected: false, open: pickFilesAndFolders)
+                    .help("Drop or add music")
             }
-            .buttonStyle(.plain)
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var setRows: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 1) {
             ForEach(liveSets.current, content: setRow)
             if showsArchived { ForEach(liveSets.archived, content: setRow).opacity(0.7) }
         }
@@ -986,7 +973,7 @@ struct DJBrowserView: View {
         return Button {
             withAnimation(MocaMotion.state) { showsArchived = !shown; showsSets = true }
         } label: {
-            Image(systemName: shown ? "archivebox.fill" : "archivebox").foregroundStyle(shown ? Color.primary : .secondary)
+            Image(systemName: shown ? "archivebox.fill" : "archivebox").foregroundStyle(shown ? Color.accentColor : .secondary)
                 .frame(width: 20, height: 18).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -994,7 +981,7 @@ struct DJBrowserView: View {
     }
 
     private func setRow(_ item: DJLiveSet) -> some View {
-        sourceRow(item.name, icon: item.archived == true ? "archivebox" : "moon.stars", count: item.order.count, source: .liveSet(item.id))
+        sourceRow(item.name, icon: item.archived == true ? "archivebox" : "moon.stars", count: item.order.count, source: .liveSet(item.id), tint: item.archived == true ? .secondary : .accentColor)
             .help("\(item.name) · \(item.minutes) min")
             .contextMenu {
                 Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
@@ -1065,30 +1052,27 @@ struct DJBrowserView: View {
         .accessibilityLabel(label)
     }
 
-    private func sourceRow(_ title: String, icon: String, count: Int?, source target: DJBrowserSession.Source) -> some View {
-        Button {
-            session.open(target)
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: icon)
-                    .frame(width: 16)
-                Text(title).lineLimit(1)
-                Spacer()
-                if case .folder(let url) = target, session.scanning.contains(url) {
-                    ProgressView().controlSize(.small)
-                } else if let count {
-                    Text(String(count))
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                }
+    private func sourceRow(_ title: String, icon: String, count: Int?, source target: DJBrowserSession.Source, tint: Color = .accentColor) -> some View {
+        var working = false
+        if case .folder(let url) = target { working = session.scanning.contains(url) }
+        return DJSidebarRow(title: title, icon: icon, tint: tint, count: count.map(String.init),
+                            selected: session.source == target || target == .all && session.source == .favorites, working: working) { session.open(target) }
+    }
+
+    /// On top of the left menu, or by the page's title while the menu is hidden.
+    private var searchField: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+            TextField("Search everything", text: $session.query).textFieldStyle(.plain)
+                .focused($searchFocused)
+            if !session.query.isEmpty {
+                Button { session.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundColor(.secondary).accessibilityLabel("Clear search")
             }
-            .font(.system(size: 12))
-            .padding(9)
-            .background(session.source == target || target == .all && session.source == .favorites ? Color.primary.opacity(0.11) : .clear,
-                        in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .font(.system(size: 13))
+        .padding(.horizontal, 9).frame(height: 28)
+        .background(Color.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.ink.opacity(0.1)))
     }
 
     private var trackList: some View {
@@ -1160,6 +1144,12 @@ struct DJBrowserView: View {
                                 trackRow(url, columns: columns)
                                     .id(url)
                             }
+                        }
+                        switch session.source {
+                        case .folder, .rekordbox, .smart, .tag:
+                            DJSuggested(session: session, discover: session.suggested(session.source), urls: tracks, isSet: false, player: store.selected.viewModel)
+                                .id(session.source)
+                        default: EmptyView()
                         }
                     }
                     .background(DJScrollKeeper(places: session.places, key: [AnyHashable(session.source), AnyHashable(session.query)]))
@@ -1282,6 +1272,7 @@ struct DJBrowserView: View {
             if !event.isARepeat {
                 let vm = store.selected.viewModel
                 if session.source == .discover, query.isEmpty, !vm.isPlaying, session.discover.space() { return nil }
+                if let sounding = session.suggestions[session.source], sounding.playing != nil { sounding.hush(); return nil }
                 if vm.duration > 0 {
                     vm.togglePlay()
                 } else if !vm.isPreparingAudio, let url = session.selection, found?.hits.contains(where: { $0.url == url }) ?? tracks.contains(url) {
@@ -1556,8 +1547,8 @@ struct DJColumns {
 }
 
 struct DJBrowserTrackRow: View {
-    /// One line a track, so a set fits on the screen.
-    static let height: CGFloat = 26
+    /// One line a track, with room to breathe.
+    static let height: CGFloat = 32
     let url: URL
     let tags: [String]
     /// The genre that says most about it.
@@ -1652,7 +1643,7 @@ private struct DJBrowserTrackCells: View {
             }
             HStack(spacing: 9) {
                 HStack(spacing: 9) {
-                    DJAlbumCover(url: url, size: 20)
+                    DJAlbumCover(url: url, size: 24)
                     HStack(spacing: 5) {
                         if let player { DJPlayingMark(vm: player) }
                         Text(title).fontWeight(player == nil ? .regular : .semibold).lineLimit(1)
@@ -1697,7 +1688,7 @@ private struct DJBrowserTrackCells: View {
         .padding(.horizontal, 18)
         .frame(height: DJBrowserTrackRow.height)
         .background(DJRowGround(selected: selected, playing: player != nil))
-        .overlay(alignment: .bottom) { Divider().opacity(0.45) }
+        .overlay(alignment: .bottom) { Divider().opacity(0.3) }
         .contentShape(Rectangle())
     }
 }

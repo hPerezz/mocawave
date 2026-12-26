@@ -316,7 +316,8 @@ struct MocawaveRootView: View {
             if store.showingDJBrowser {
                 ZStack(alignment: .top) {
                     if !libraryReady {
-                        DJLibraryOutline(sidebar: browserSession.sidebarVisible, playing: store.selected.viewModel.loadedURL != nil).transition(.opacity)
+                        DJLibraryOutline(sidebar: browserSession.sidebarVisible, playing: store.selected.viewModel.loadedURL != nil,
+                                         bars: browserSession.source == .all || browserSession.source == .favorites).transition(.opacity)
                     } else {
                         DJBrowserView(store: store, session: browserSession, onAnalyze: { store.showingDJBrowser = false })
                             .accessibilityHidden(store.settings != nil)

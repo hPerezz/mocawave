@@ -20,20 +20,23 @@ enum MocaLanguage: String, CaseIterable {
 }
 
 /// The mark of a music service, in its own colour. rekordbox shows the icon of the app on this Mac.
-private struct MocaBrand: View {
+struct MocaBrand: View {
     let name, fallback: String
+    var size: CGFloat = 22
 
     var body: some View {
         Group {
             if let color = Self.colors[name] {
                 Image("Brand\(name.replacingOccurrences(of: " ", with: ""))").resizable().scaledToFit().foregroundStyle(color)
+            } else if name == "Deezer", let heart = DeezerMark.image {
+                Image(nsImage: heart).resizable().interpolation(.high).scaledToFit()
             } else if name == "rekordbox", let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.pioneerdj.rekordboxdj") {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().scaledToFit()
             } else {
                 Image(systemName: fallback).foregroundStyle(MocaTheme.suggested)
             }
         }
-        .frame(width: 22, height: 22).accessibilityHidden(true)
+        .frame(width: size, height: size).accessibilityHidden(true)
     }
 
     private static let colors: [String: Color] = [
@@ -354,18 +357,6 @@ struct DJSettings: View {
                 }
                 .frame(minHeight: 32).accessibilityElement(children: .combine)
             }
-        }
-        section("Moca") {
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(MocaTheme.suggested).frame(width: 22)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Suggested tracks")
-                    Text("Music from outside your library that fits each set").font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 12)
-                MocaSoon()
-            }
-            .accessibilityElement(children: .combine)
         }
     }
 

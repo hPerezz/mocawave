@@ -320,7 +320,7 @@ def save(given, cloud):
 
 def answer(given, cloud):
     done = save(given, cloud)
-    said = {"keep": "kept", "pass": "passed on", "have": "marked as already theirs", "not_now": "left for later", "undo": "forgotten", "unknown": "NOT SAVED: not found, send its artist and title"}
+    said = {"keep": "saved in the wishlist", "pass": "passed on", "have": "marked as already theirs", "not_now": "left for later", "undo": "forgotten", "unknown": "NOT SAVED: not found, send its artist and title"}
     return "\n".join(f"{song(d)}: {said[d['answer']]}" for d in done)
 
 
@@ -328,11 +328,18 @@ def all_kept(cloud):
     return cloud.ask("/rest/v1/discover_answers?select=artist,title,link,origin,reason,answered_at&answer=eq.keep&order=answered_at.desc&limit=200", headers={"Accept-Profile": "mocawave"}, timeout=20)
 
 
-def listed(given, cloud):
+def wished(cloud):
+    """What they kept and still do not have."""
     rows = all_kept(cloud)
+    there = rpc(cloud, "discover_check", {"songs": [{"artist": r["artist"], "title": r["title"]} for r in rows]}) if rows else []
+    return [r for r, t in zip(rows, there) if not t.get("have")]
+
+
+def listed(given, cloud):
+    rows = wished(cloud)
     if not rows:
-        return "Nothing kept yet."
-    return f"{len(rows)} kept, newest first. Nothing was bought or downloaded.\n" + "\n".join(
+        return "The wishlist is empty."
+    return f"{len(rows)} in the wishlist, newest first. Nothing was bought or downloaded.\n" + "\n".join(
         " | ".join(x for x in (song(r), r["answered_at"][:10], r.get("reason"), r.get("link")) if x) for r in rows)
 
 
@@ -350,7 +357,8 @@ DOES = {"discover_like": like, "propose_tracks": propose, "search_guide": guide,
 # The same, for the Discover screen of the app: names in, rows out
 
 def app_find(given, cloud):
-    """Starts from files of the library: {"tracks": [{"path", "artist", "title"}], "look", "new_artists"}."""
+    """Starts from files of the library: {"tracks": [{"path", "artist", "title"}], "look", "new_artists", "genres"}. The genres
+    are the style of a set or playlist: they help a short one and never lead."""
     known, ids, named = read(cloud.folder / "ids.json", {}), set(), []
     for t in given.get("tracks") or []:
         audio = (known.get(t["path"]) or [None] * 3)[2]
@@ -361,8 +369,25 @@ def app_find(given, cloud):
     look = given.get("look") if given.get("look") in ("vibe", "after", "artists") else "vibe"
     if not (ids or named):
         return {"known": 0, "found": []}
-    got = search(cloud, {"ids": sorted(ids), "songs": named, "look": look, "new_artists": given.get("new_artists") is True, "many": 40})
-    return {"known": got["start"]["in_sets"], "found": got["found"]}
+    body = {"look": look, "new_artists": given.get("new_artists") is True, "many": 40}
+    got = search(cloud, {"ids": sorted(ids), "songs": named, **body})
+    found, genres = got["found"], words(given, "genres", 3)
+    if genres:
+        try:
+            found = blend(found, search(cloud, {"genres": genres, **body})["found"])[:40]
+        except (Problem, Told):   # what the tracks themselves gave is enough
+            pass
+    return {"known": got["start"]["in_sets"], "found": found}
+
+
+def blend(first, second):
+    """One list out of two, by place. What fits both the tracks and their style comes first, then what fits the tracks."""
+    points, by = {}, {}
+    for weight, rows in ((1, first), (0.8, second)):
+        for place, row in enumerate(rows):
+            points[row["id"]] = points.get(row["id"], 0) + weight / (60 + place)
+            by.setdefault(row["id"], row)
+    return [by[i] for i in sorted(points, key=lambda i: -points[i])]
 
 
 def app_shop(given, cloud):
@@ -377,10 +402,7 @@ def app_shop(given, cloud):
 
 
 def app_kept(given, cloud):
-    """What they kept and still do not have."""
-    rows = all_kept(cloud)
-    there = rpc(cloud, "discover_check", {"songs": [{"artist": r["artist"], "title": r["title"]} for r in rows]}) if rows else []
-    return {"kept": [{"artist": r["artist"], "title": r["title"], "link": r.get("link")} for r, t in zip(rows, there) if not t.get("have")]}
+    return {"kept": [{"artist": r["artist"], "title": r["title"], "link": r.get("link")} for r in wished(cloud)]}
 
 
 APP = {"find": app_find, "shop": app_shop, "kept": app_kept, "answer": lambda given, cloud: {"saved": [d["answer"] != "unknown" for d in save(given, cloud)]}}

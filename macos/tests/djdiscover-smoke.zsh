@@ -21,7 +21,7 @@ class Moca(BaseHTTPRequestHandler):
         elif name == "answer":
             for t in body["tracks"]:
                 title = t.get("title") or "T" + t["id"][1:]
-                if t.get("id") != "d9": kept[:] = [{"artist": "A", "title": title}] * (t["answer"] == "keep") + [k for k in kept if k["title"] != title]
+                if t.get("id") != "d9": kept[:] = [{"artist": "A" + title[1:], "title": title}] * (t["answer"] == "keep") + [k for k in kept if k["title"] != title]
             answer = {"saved": [t.get("id") != "d9" for t in body["tracks"]]}
         data = json.dumps(answer).encode(); self.send_response(status); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Moca).serve_forever()
@@ -47,16 +47,23 @@ import Foundation
         discover.say(.keep, discover.rows[0])
         precondition(discover.visible[0].said == .keep && discover.kept.map(\.title) == ["T0", "One"])
         discover.say(.pass, discover.rows[1])
-        precondition(discover.visible.first?.id == "d1" && discover.visible[0].said == .pass && discover.visible.count == 20)
-        discover.say(.undo, discover.rows[0]); precondition(discover.rows[0].said == nil)
-        discover.say(.pass, discover.rows[0], why: "not my style"); discover.settle(discover.rows[0]); precondition(discover.rows[0].id == "d2")
+        // The favorite stays, beside twenty others.
+        precondition(discover.visible.map(\.said).prefix(3) == [.keep, .pass, nil] && discover.visible.count == 21)
+        discover.say(.undo, discover.rows[1]); precondition(discover.rows[1].said == nil)
+        discover.say(.pass, discover.rows[1], why: "not my style"); discover.settle(discover.rows[1]); precondition(discover.rows.prefix(2).map(\.id) == ["d0", "d2"])
         // What could not be saved comes back as it was, and says so.
         discover.say(.keep, discover.rows.first { $0.id == "d9" }!); await pause()
         precondition(discover.rows.first { $0.id == "d9" }?.said == nil && discover.problem != nil && !discover.kept.contains { $0.title == "T9" }, "\(discover.kept.map(\.title))")
 
         discover.showsKept = true
-        discover.say(.undo, discover.kept[0]); precondition(discover.visible.map(\.title) == ["One"])
+        discover.say(.undo, discover.kept[0]); precondition(discover.visible.map(\.title) == ["One"] && discover.rows[0].said == nil, "the heart goes out in both lists")
         await pause()
+
+        // Saved by the chat while the screen is open: it is in the favorites, and its heart is on.
+        discover.showsKept = false
+        guard try await DJSetAgent.say(["artist": "A5", "title": "T5", "answer": "keep"]) else { fatalError() }
+        discover.refresh(); await pause()
+        precondition(discover.kept.map(\.title) == ["T5", "One"] && discover.rows.first { $0.id == "d5" }?.said == .keep)
 
         // From one track, and what is said when nobody is signed in.
         discover.begin(.track(track)); await pause(); precondition(!discover.showsKept && discover.known == 1 && discover.start == .track(track))
@@ -78,7 +85,7 @@ python3 - "$temp/log" <<'PY'
 import json, sys
 calls = [json.loads(l) for l in open(sys.argv[1])]
 said = [c[1]["tracks"][0] for c in calls if c[0] == "answer"]
-assert [(s.get("id") or s["title"], s["answer"]) for s in said] == [("d0", "keep"), ("d1", "pass"), ("d1", "undo"), ("d1", "pass"), ("d9", "keep"), ("T0", "undo")], said
+assert [(s.get("id") or s["title"], s["answer"]) for s in said] == [("d0", "keep"), ("d1", "pass"), ("d1", "undo"), ("d1", "pass"), ("d9", "keep"), ("T0", "undo"), ("T5", "keep")], said
 assert said[0]["link"] == "https://shop.example/d0" and said[3]["reason"] == "not my style"
 finds = [c[1] for c in calls if c[0] == "find"]
 assert [len(f["tracks"]) for f in finds] == [2, 1, 1, 2] and [f["look"] for f in finds] == ["vibe", "vibe", "artists", "vibe"], finds

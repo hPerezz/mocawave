@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 
-/// The Discover screen: music the DJ does not have, from what DJs play around the music they do have. Moca searches the
+/// The Discover screen, and the Suggested part of each set and playlist: music the DJ does not have, from what DJs play around the music they do have. Moca searches the
 /// cloud (api/src/discover.py), so the chat and this screen share the same answers. Nothing is bought or downloaded.
 @MainActor
 final class DJDiscover: ObservableObject {
@@ -15,7 +15,7 @@ final class DJDiscover: ObservableObject {
 
     struct Row: Identifiable, Equatable {
         let id, artist, title: String
-        /// nil in the kept list, which can hold tracks that came from a chat.
+        /// nil in the favorites, which can hold tracks that came from a chat.
         var found: DJSetAgent.Fresh?
         var link: String?
         var said: Answer?
@@ -24,7 +24,8 @@ final class DJDiscover: ObservableObject {
     }
 
     /// As many as wait for an answer at a time.
-    static let shown = 20
+    @Published private(set) var shown: Int
+    init(shown: Int = 20) { self.shown = shown }
     /// Older than this, the list is asked for again when the screen opens.
     static let fresh: TimeInterval = 86400
 
@@ -47,6 +48,10 @@ final class DJDiscover: ObservableObject {
 
     /// The tracks a start stands for, from the library.
     var files: (Start) -> [[String: String]] = { _ in [] }
+    /// The style of a set or playlist.
+    var genres: (Start) -> [String] = { _ in [] }
+    /// The files the list was made from. nil until it was asked for.
+    @Published private(set) var basis: [String]?
     private var search: Task<Void, Never>?
     private var sending: Task<Void, Never>?
     private var loaded = Date.distantPast
@@ -54,9 +59,29 @@ final class DJDiscover: ObservableObject {
     private var ended: NSObjectProtocol?
     private var last: String?
 
-    var visible: [Row] { showsKept ? kept : Array(rows.prefix(Self.shown)) }
+    /// Favorites stay where they are and do not take the place of one that waits for an answer.
+    var visible: [Row] {
+        if showsKept { return kept }
+        var waiting = 0
+        return Array(rows.prefix { row in
+            if row.said != .keep { waiting += 1 }
+            return waiting <= shown
+        })
+    }
+
+    /// Nothing was asked for yet, so there is nothing to say about it.
+    var untouched: Bool { loaded == .distantPast && problem == nil }
 
     // MARK: Finding
+
+    func more() { shown += 10 }
+
+    /// Back to before it was asked for.
+    func clear() {
+        search?.cancel()
+        hush()
+        rows = []; opened = nil; problem = nil; busy = false; basis = nil
+    }
 
     func begin(_ start: Start) {
         if start != self.start { look = .vibe }
@@ -73,18 +98,35 @@ final class DJDiscover: ObservableObject {
 
     /// The screen came up: ask only when there is nothing recent.
     func appear() {
-        if !busy, !rows.contains(where: { $0.said == nil }) || problem != nil || Date().timeIntervalSince(loaded) > Self.fresh { load() }
+        if !busy, !rows.contains(where: { $0.said == nil }) || problem != nil || Date().timeIntervalSince(loaded) > Self.fresh { load() } else if !busy {
+            refresh()
+        }
+    }
+
+    /// Favorites also come from the chat, and from the suggestions of a set or playlist.
+    func refresh() {
+        guard !busy else { return }
+        Task {
+            await sending?.value
+            let before = sending
+            guard let list = try? await DJSetAgent.kept(), !busy, sending == before else { return }
+            show(list)
+            let loved = Set(kept.map(\.id))
+            for at in rows.indices where rows[at].said == nil && loved.contains(Self.key(rows[at].artist, rows[at].title)) { rows[at].said = .keep }
+        }
     }
 
     func load() {
         search?.cancel()
         hush()
         rows = []; opened = nil; problem = nil; known = nil; busy = true
-        search = Task { [start, look, newArtists] in
+        let files = files(start), genres = genres(start)
+        basis = files.compactMap { $0["path"] }
+        search = Task { [look, newArtists] in
             do {
                 // What was just said has to count before asking again.
                 await sending?.value
-                let answer = try await DJSetAgent.discover(files(start), look: look.rawValue, newArtists: newArtists)
+                let answer = try await DJSetAgent.discover(files, look: look.rawValue, newArtists: newArtists, genres: genres)
                 guard !Task.isCancelled else { return }
                 known = answer.known
                 rows = answer.found.map { Row(id: $0.id, artist: $0.artist, title: $0.title, found: $0) }
@@ -103,6 +145,10 @@ final class DJDiscover: ObservableObject {
     private func readKept() async throws {
         let list = try await DJSetAgent.kept()
         guard !Task.isCancelled else { return }
+        show(list)
+    }
+
+    private func show(_ list: [DJSetAgent.Kept]) {
         kept = list.map { Row(id: Self.key($0.artist, $0.title), artist: $0.artist, title: $0.title, link: $0.link) }
     }
 
@@ -173,14 +219,15 @@ final class DJDiscover: ObservableObject {
 
     // MARK: Answering
 
-    /// The row stays where it is, with the way back, until the next one is answered.
+    /// A favorite stays in the list. Any other answer stays, with the way back, until the next one.
     func say(_ answer: Answer, _ row: Row, why: String? = nil) {
         problem = nil
         if playing == row.id, answer != .undo, answer != .keep { hush() }
         if showsKept {
             kept.removeAll { $0.id == row.id }
+            for at in rows.indices where rows[at].said == .keep && Self.key(rows[at].artist, rows[at].title) == row.id { rows[at].said = nil }
         } else {
-            rows.removeAll { $0.said != nil && $0.id != row.id }
+            rows.removeAll { $0.said != nil && $0.said != .keep && $0.id != row.id }
             guard let at = rows.firstIndex(where: { $0.id == row.id }) else { return }
             rows[at].said = answer == .undo ? nil : answer
             let id = Self.key(row.artist, row.title)
@@ -207,6 +254,6 @@ final class DJDiscover: ObservableObject {
     /// The reason was given, or was not wanted: the row can go.
     func settle(_ row: Row) {
         rows.removeAll { $0.id == row.id && $0.said != nil }
-        if rows.isEmpty, !busy { load() }
+        if !busy, !rows.contains(where: { $0.said == nil }) { load() }
     }
 }
