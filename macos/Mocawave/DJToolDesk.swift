@@ -1,0 +1,419 @@
+import Foundation
+
+/// Does for the chats outside the app (Claude, ChatGPT, Codex) what they ask through Mocawave's connector. The names,
+/// words and arguments of the tools are in api/src/tools.py. The ones about one set are Moca's own, in DJSetTools.
+@MainActor
+final class DJToolDesk {
+    typealias Refusal = DJSetTools.Refusal
+
+    /// Work that takes minutes, told by get_stems and get_midi.
+    private enum Work { case going(String), failed(String) }
+
+    private let session: DJBrowserSession
+    private let store: TabStore
+    private var stems: [URL: Work] = [:]
+    private var midi: [URL: Work] = [:]
+    private var library: DJLiveSetStore { session.sets }
+
+    // Avoid the back-deployed isolated deinit trampoline on older macOS runtimes.
+    nonisolated deinit {}
+
+    init(session: DJBrowserSession, store: TabStore) {
+        self.session = session
+        self.store = store
+    }
+
+    /// Stays while the window is there.
+    func wait() async {
+        while !Task.isCancelled {
+            let came = await DJSetAgent.asked { call, name, input in
+                Task {
+                    let answer = await self.answer(name, input)
+                    try? await DJSetAgent.finish(call, text: answer.text, failed: answer.failed)
+                }
+            }
+            try? await Task.sleep(nanoseconds: came ? 1_000_000_000 : 5_000_000_000)
+        }
+    }
+
+    func answer(_ name: String, _ input: [String: Any]) async -> (text: String, failed: Bool) {
+        do { return (try await run(name, input), false) }
+        catch let refusal as Refusal { return (refusal.text, true) }
+        catch { return (error.localizedDescription, true) }
+    }
+
+    private func run(_ name: String, _ input: [String: Any]) async throws -> String {
+        switch name {
+        case "mocawave_status": return status
+        case "list_sets":
+            let sets = library.sets.map { "\(Self.id($0.id)) | \($0.name) | \($0.order.count) tracks | \($0.minutes) minutes\($0.archived == true ? " | archived" : "")" }
+            return sets.isEmpty ? "There are no sets yet. create_set makes one." : sets.joined(separator: "\n")
+        case "create_set": return try await create(input)
+        case "rename_set":
+            let set = try set(input), name = try word(input, "name")
+            guard library.edit(set.id, { $0.name = name }) else { throw Refusal(text: "That changed nothing.") }
+            return "Done. It was called \(set.name)."
+        case "archive_set":
+            let set = try set(input), archived = input["archived"] as? Bool ?? true
+            library.archive(set.id, archived)
+            return archived ? "Archived \(set.name). It is still in list_sets, and archive_set brings it back." : "\(set.name) is back among the sets."
+        case "copy_set":
+            guard let copy = library.duplicate(try set(input).id), let made = library.sets.first(where: { $0.id == copy }) else {
+                throw Refusal(text: "The set could not be copied.")
+            }
+            return "Made \(Self.id(copy)), called \(made.name)."
+        case "undo_set":
+            let set = try set(input)
+            guard library.canUndo(set.id) else { throw Refusal(text: "There is nothing to undo in this set since Mocawave opened.") }
+            library.undo(set.id)
+            return "Done.\n" + (try await tools(set.id).run("get_set", [:]).text)
+        case "export_set": return try await export(set(input))
+        case "export_playlist": return try await export(playlist: input)
+        case "list_playlists": return playlists
+        case "get_playlist": return try playlist(input)
+        case "add_to_playlist": return try addToPlaylist(input)
+        case "track_details": return try await details(track(input))
+        case "analyze_tracks": return try await analyze(input)
+        case "split_stems": return try await split(track(input))
+        case "get_stems": return try await stemFiles(track(input))
+        case "make_midi": return try await write(track(input))
+        case "get_midi": return try midiFiles(track(input))
+        case "offer_choices": throw Refusal(text: "Ask the person in your own chat.")
+        default:
+            // Tools about the library work without a set.
+            let free = ["search_tracks", "tag_tracks", "rate_tracks", "rate_mix", "avoid_tracks", "link_tracks", "find_similar", "play"].contains(name)
+            if input["not_in_set"] as? Bool == true, input["set"] == nil { throw Refusal(text: "Say which set.") }
+            let id = free && input["set"] == nil ? UUID() : try set(input).id
+            return try await tools(id).run(name, input.filter { $0.key != "set" }).text
+        }
+    }
+
+    // MARK: Sets
+
+    static func id(_ set: UUID) -> String { "s" + set.uuidString.prefix(8).lowercased() }
+
+    private func tools(_ id: UUID) -> DJSetTools {
+        DJSetTools(id: id, session: session, library: library, names: session.names) { [weak self] url, seconds in self?.play(url, at: seconds) }
+    }
+
+    private func set(_ input: [String: Any]) throws -> DJLiveSet {
+        guard let text = input["set"] as? String, let set = library.sets.first(where: { Self.id($0.id) == text }) else {
+            throw Refusal(text: "There is no set with the id \(input["set"] ?? "nothing"). See list_sets.")
+        }
+        return set
+    }
+
+    private func word(_ input: [String: Any], _ key: String) throws -> String {
+        let text = (input[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 200 else { throw Refusal(text: "\(key) must have 1 to 200 letters.") }
+        return text
+    }
+
+    private func create(_ input: [String: Any]) async throws -> String {
+        let name = try word(input, "name")
+        if let lists = input["playlists"] as? [Any], !lists.isEmpty {
+            guard input["tracks"] == nil, input["playlist"] == nil else { throw Refusal(text: "Give playlists alone, without tracks or playlist.") }
+            return try await create(name, from: lists.map { try source(["playlist": $0]) }, minutes: (input["minutes"] as? NSNumber)?.intValue)
+        }
+        var tracks: [URL] = []
+        if let list = input["tracks"] as? [Any], !list.isEmpty {
+            guard input["playlist"] == nil else { throw Refusal(text: "Give tracks or a playlist, not both.") }
+            tracks = try list.map { try track(["track": $0]) }
+        } else if input["playlist"] != nil {
+            tracks = try source(input).tracks
+            guard !tracks.isEmpty else { throw Refusal(text: "None of the tracks of this playlist can be played now.") }
+        }
+        let durations = session.queue.results.compactMapValues(\.duration)
+        let set = tracks.isEmpty ? DJLiveSet.make(name: name, tracks: [], durations: [:])
+            : DJLiveSet.following(name, tracks: tracks, durations: durations, taken: Set(library.sets.map(\.name)))
+        do { try library.save(set) } catch { throw Refusal(text: "The set could not be saved: \(error.localizedDescription)") }
+        session.queue.enqueue(set.order.filter { session.queue.results[$0] == nil })
+        return "Made \(Self.id(set.id)), called \(set.name), with \(set.order.count) tracks."
+    }
+
+    /// One or more playlists to choose from. With a length the app writes the first version, without one the chat plans it.
+    private func create(_ name: String, from sources: [DJSetSource], minutes: Int?) async throws -> String {
+        let tracks = session.music(in: sources).tracks
+        guard !tracks.isEmpty else { throw Refusal(text: "None of the tracks of these playlists can be played now.") }
+        let id: UUID
+        do {
+            if let minutes {
+                guard (15...480).contains(minutes) else { throw Refusal(text: "minutes must be between 15 and 480.") }
+                id = try await session.makeSet(name, from: sources, minutes: minutes)
+            } else {
+                var set = DJLiveSet.make(name: name, tracks: [], durations: [:])
+                set.bench = tracks
+                try library.save(set)
+                id = set.id
+            }
+        } catch let refusal as Refusal { throw refusal } catch { throw Refusal(text: "The set could not be saved: \(error.localizedDescription)") }
+        let set = library.sets.first { $0.id == id }
+        return minutes == nil ? "Made \(Self.id(id)), called \(name). It is empty, with \(tracks.count) tracks to choose from on its bench. Plan it with build_set."
+            : "Made \(Self.id(id)), called \(set?.name ?? name): a first version with \(set?.order.count ?? 0) of \(tracks.count) tracks, the rest on its bench. Look at it with get_set and mend what does not work."
+    }
+
+    private func export(playlist input: [String: Any]) async throws -> String {
+        guard case .folder(let list) = try source(input).id else { throw Refusal(text: "This playlist is already in rekordbox. Only playlists and folders of Mocawave are exported.") }
+        let saved = try await DJSetExport.run(.list(list), session: session, store: store, library: library, level: false) { _ in }
+        let order = DJTimedSetExport.playlistFile(in: saved.folder).map { " The plain playlist for other apps is \(Self.short($0))." } ?? ""
+        return """
+        Saved \(saved.tracks) tracks with \(saved.cues) cues in \(Self.short(saved.library)).\(saved.left > 0 ? " \(saved.left) were left out, their files were not found." : "")\(order)
+        \(Self.importing("playlist"))
+        """
+    }
+
+    private static func importing(_ what: String) -> String {
+        """
+        The rekordbox library was not touched. In rekordbox, the person opens rekordbox xml in the sidebar, refreshes it, picks the \(what) under \
+        Playlists › Mocawave, selects its tracks and chooses Import To Collection, then right-clicks the \(what) and chooses Import Playlist.
+        """
+    }
+
+    private func export(_ set: DJLiveSet) async throws -> String {
+        guard !set.order.isEmpty else { throw Refusal(text: "This set is empty.") }
+        let saved = try await DJSetExport.run(.set(set.id), session: session, store: store, library: library, level: false) { _ in }
+        return """
+        Saved \(saved.tracks) tracks with \(saved.cues) cues in \(Self.short(saved.library)).
+        \(Self.importing("set"))
+        """
+    }
+
+    // MARK: Playlists
+
+    private var playlists: String {
+        var lines = session.folders.keys.sorted { $0.path < $1.path }.map { "\(Self.id(folder: $0)) | Mocawave \(session.playlistURLs.contains($0) ? "playlist" : "folder") | \(session.listName($0)) | \(session.folders[$0]?.count ?? 0) tracks" }
+        if let book = session.rekordbox.book {
+            let names = Dictionary(book.playlists.map { ($0.id, $0.name) }) { first, _ in first }
+            lines += book.rows(open: Set(book.playlists.map(\.id))).map(\.playlist).filter { !$0.folder }.map { item in
+                "r\(item.id) | rekordbox | \(item.parent.flatMap { names[$0] }.map { $0 + " › " } ?? "")\(item.name) | \(item.tracks.count) tracks, \(session.rekordbox.ready(item)) can be played now"
+            }
+        } else {
+            lines.append("rekordbox was not read yet. The person does it once, in the sidebar of Mocawave.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func addToPlaylist(_ input: [String: Any]) throws -> String {
+        guard let ids = input["tracks"] as? [Any], !ids.isEmpty else { throw Refusal(text: "Give at least one track id.") }
+        let tracks = try ids.map { try track(["track": $0]) }
+        if input["playlist"] == nil {
+            let list = try session.makePlaylist(word(input, "new_name"), tracks)
+            return "Made \(Self.id(folder: list)), called \(list.deletingPathExtension().lastPathComponent), with \(tracks.count) tracks."
+        }
+        let id = input["playlist"] as? String ?? ""
+        guard let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else {
+            throw Refusal(text: "Only playlists of Mocawave take tracks, not folders and not rekordbox. See list_playlists, or give new_name to make one.")
+        }
+        session.addToPlaylist(tracks, list)
+        return "Done. \(list.deletingPathExtension().lastPathComponent) has \(session.folders[list]?.count ?? 0) tracks."
+    }
+
+    static func id(folder: URL) -> String { "f" + DJTrackNames.short(folder) }
+
+    private func source(_ input: [String: Any]) throws -> DJSetSource {
+        let id = input["playlist"] as? String ?? ""
+        if let folder = session.folders.keys.first(where: { Self.id(folder: $0) == id }) {
+            return DJSetSource(id: .folder(folder), name: session.listName(folder), tracks: session.folders[folder] ?? [])
+        }
+        if id.hasPrefix("r"), let item = session.rekordbox.playlist(String(id.dropFirst())), !item.folder {
+            return DJSetSource(id: .rekordbox(item.id), name: item.name, tracks: session.rekordboxTracks(item.id))
+        }
+        throw Refusal(text: "There is no playlist with the id \(id.isEmpty ? "nothing" : id). See list_playlists.")
+    }
+
+    private func playlist(_ input: [String: Any]) throws -> String {
+        let found = try source(input), left = session.outOfReach([found]), limit = min(500, max(1, (input["limit"] as? NSNumber)?.intValue ?? 100))
+        session.queue.enqueue(found.tracks.prefix(limit).filter { session.queue.results[$0] == nil })
+        let tools = tools(UUID())
+        return (["\(found.name): \(found.tracks.count) tracks" + (left > 0 ? ", and \(left) that cannot be played now" : "")]
+                + found.tracks.prefix(limit).map(tools.line)).joined(separator: "\n")
+    }
+
+    // MARK: One track
+
+    private func track(_ input: [String: Any]) throws -> URL {
+        guard let id = input["track"] as? String else { throw Refusal(text: "Give a track id.") }
+        if let url = session.names.track(id) { return url }
+        // Nobody asked for it since the app opened.
+        for url in session.allTracks + library.sets.flatMap({ $0.order + ($0.bench ?? []) }) { _ = session.names.id(of: url) }
+        guard let url = session.names.track(id) else { throw Refusal(text: "There is no track with the id \(id). Look it up with search_tracks or get_playlist.") }
+        return url
+    }
+
+    private func details(_ url: URL) async throws -> String {
+        let signals = session.signals
+        session.queue.enqueue(session.queue.results[url] == nil ? [url] : [])
+        var lines = [tools(UUID()).line(url)]
+        if let quality = signals.files[url] { lines.append("File: \(quality.format)\(quality.kbps.map { " \($0) kbps" } ?? "")\(quality.cut.map { ", nothing above \(Int($0)) kHz" } ?? "")") }
+        if let loud = signals.loudness[url] { lines.append(String(format: "Loudness: %.1f LUFS", loud.lufs)) }
+        let cues = await DJClosedAnalysis.lookupForExport([url], metadataDirectory: session.queue.cacheDirectory)[url]?.cues ?? []
+        lines.append(cues.isEmpty ? "Sections: open it in the player to find them."
+                     : "Sections: " + cues.sorted { $0.time < $1.time }.map { "\(DJSetClock.length($0.time)) \($0.kind.rawValue)\($0.label.map { " (\($0))" } ?? "")" }.joined(separator: ", "))
+        if let parts = signals.timeline(url) {
+            func said(_ spans: [DJTrackParts.Span]) -> String { spans.isEmpty ? "none" : spans.map { "\(DJSetClock.length($0.from))–\(DJSetClock.length($0.to))" }.joined(separator: ", ") }
+            if parts.found { lines.append("Voices: \(said(parts.voice)). Solos: \(said(parts.solo)).") }
+            if let kick = parts.kick { lines.append("Kick from \(DJSetClock.length(kick))") }
+        }
+        lines.append("Stems: " + (await StemStore.shared.cached(for: url) != nil ? "ready" : Self.said(stems[url]) ?? "not made on this Mac"))
+        lines.append("MIDI: " + (MidiClient.installed(sourcePath: url.path) != nil ? "ready" : Self.said(midi[url]) ?? "not made on this Mac"))
+        return lines.joined(separator: "\n")
+    }
+
+    /// Astra on a key is paid, so the first answer is only the price. 20 audio tokens a second, and three cents of thinking and writing.
+    private func analyze(_ input: [String: Any]) async throws -> String {
+        guard let ids = input["tracks"] as? [Any], !ids.isEmpty, ids.count <= 200 else { throw Refusal(text: "Give 1 to 200 track ids.") }
+        let tracks = try ids.map { try track(["track": $0]) }, signals = session.signals, metadata = session.queue.results
+        guard let state = await DJSetAgent.look() else { throw Refusal(text: "Moca is off.") }
+        let missing = tracks.filter { signals.heard[$0] == nil }, ready = missing.filter { metadata[$0] != nil }
+        session.queue.enqueue(missing.filter { metadata[$0] == nil })
+        guard !missing.isEmpty else { return "All \(tracks.count) were listened to before. See track_details." }
+        guard !ready.isEmpty else { return "Mocawave is still reading the tempo and key of these files. Ask again in a minute." }
+        if state.onPlan, input["accept_cost"] as? Bool != true {
+            throw Refusal(text: "Nothing started. Listening to \(ready.count) tracks uses the person's ChatGPT plan, and costs nothing else. Ask them, and only then call again with accept_cost true.")
+        }
+        if state.astra, input["accept_cost"] as? Bool != true {
+            let price = ready.reduce(0) { $0 + (metadata[$1]?.duration ?? 360) } * 20 * 8 / 1e6 + Double(ready.count) * 0.03
+            throw Refusal(text: String(format: "Nothing started. Listening to %d tracks costs about US$ %.2f on the person's OpenAI key. Ask them, and only then call again with accept_cost true.", ready.count, max(0.01, price)))
+        }
+        signals.retryHearing(ready, metadata: metadata)
+        return "Listening to \(ready.count) tracks, eight at a time, about a minute each round. track_details shows the notes as they come."
+            + (missing.count > ready.count ? " \(missing.count - ready.count) more are still being read: ask for them again later." : "")
+    }
+
+    private func play(_ url: URL, at seconds: Double?) {
+        for tab in store.tabs where tab.viewModel.isPlaying { tab.viewModel.pause() }
+        let player = store.open(url, autoplay: false).viewModel
+        Task {
+            for _ in 0..<200 where player.isPreparingAudio || player.duration <= 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard player.loadedURL?.standardizedFileURL == url.standardizedFileURL, player.duration > 0 else { return }
+            if let seconds { player.seek(to: min(max(0, seconds), player.duration)) }
+            if !player.isPlaying { player.play() }
+        }
+    }
+
+    // MARK: Stems and MIDI
+
+    private static func said(_ work: Work?) -> String? {
+        switch work {
+        case .going(let text): return "being made, \(text)"
+        case .failed(let text): return "failed: \(text)"
+        case nil: return nil
+        }
+    }
+
+    private static func isGoing(_ work: Work?) -> Bool { if case .going = work { return true } else { return false } }
+
+    private func split(_ url: URL) async throws -> String {
+        if await StemStore.shared.cached(for: url) != nil { return try await stemFiles(url) }
+        if !Self.isGoing(stems[url]) {
+            stems[url] = .going("starting")
+            Task {
+                switch await makeStems(url) {
+                case .success: stems[url] = nil; DJCloudCopy.shared.soon()
+                case .failure(.offline): stems[url] = .failed("the program that separates stems is not on this Mac or did not start")
+                case .failure(let error): stems[url] = .failed(error.message)
+                }
+            }
+        }
+        return "Started. It takes a few minutes. get_stems tells how it goes."
+    }
+
+    /// As in the player: what somebody already made comes from the cloud, Studio goes first, the older engine after it.
+    private func makeStems(_ url: URL) async -> Result<StemSet, StemError> {
+        let tell: @Sendable (StemsState) async -> Void = { [weak self] state in await self?.tell(url, state) }
+        if DJSetAgent.usesCloud, let set = await StemClient.cloud.existing(url, agentPath: url.path, progress: tell) { return .success(set) }
+        #if MOCA_LIVE_DEV
+        if await StudioStartup.shared.route(for: url.path) == .studio { return await StemClient(base: AgentAPI.studio).separate(url, agentPath: url.path, progress: tell) }
+        #endif
+        let first = await StemClient.shared.separate(url, agentPath: url.path, progress: tell)
+        guard case .failure(.offline) = first, LocalEngine.isInstalled, LocalEngine.requestStart(), await LocalEngine.waitUntilUp() else { return first }
+        return await StemClient.shared.separate(url, agentPath: url.path, progress: tell)
+    }
+
+    private func tell(_ url: URL, _ state: StemsState) {
+        guard Self.isGoing(stems[url]) else { return }
+        switch state {
+        case .separating(let progress, _, _): stems[url] = .going("\(Int(progress * 100))% separated")
+        case .downloading(let progress): stems[url] = .going("\(Int(progress * 100))% copied")
+        case .queued: stems[url] = .going("waiting its turn")
+        default: break
+        }
+    }
+
+    private func stemFiles(_ url: URL) async throws -> String {
+        guard let set = await StemStore.shared.cached(for: url) else {
+            return "Stems " + (Self.said(stems[url]) ?? "not made on this Mac. split_stems makes them, or brings them from the cloud.")
+        }
+        let offset = await StemStore.shared.alignment(for: set, source: url), bpm = session.queue.results[url]?.bpm.map(Double.init)
+        let name = url.deletingPathExtension().lastPathComponent
+        let requests = set.files.map { StemExport.Request(source: $0.url, kind: $0.kind, trackName: name, bpm: bpm, offsetFrames: offset) }
+        let files = try await Task.detached(priority: .userInitiated) { try requests.map { try StemExport.file(for: $0) } }.value
+        return "Ready, lined up with the track:\n" + files.map(Self.short).joined(separator: "\n")
+    }
+
+    private func write(_ url: URL) async throws -> String {
+        if MidiClient.installed(sourcePath: url.path) != nil { return try midiFiles(url) }
+        if !Self.isGoing(midi[url]) {
+            midi[url] = .going("starting")
+            Task {
+                switch await makeMidi(url) {
+                case .success: midi[url] = nil; DJCloudCopy.shared.soon()
+                case .failure(.offline): midi[url] = .failed("the program that writes MIDI is not running on this Mac")
+                case .failure(.needsStems): midi[url] = .failed("it needs the stems first, see split_stems")
+                case .failure(let error): midi[url] = .failed(error.message)
+                }
+            }
+        }
+        return "Started. It takes a few minutes. get_midi tells how it goes."
+    }
+
+    private func makeMidi(_ url: URL) async -> Result<MidiSet, MidiError> {
+        let path = url.path
+        let tell: @Sendable (MidiState) async -> Void = { [weak self] state in await self?.tell(url, state) }
+        #if MOCA_LIVE_DEV
+        if AgentAPI.isStudioPath(path) {
+            guard let tempo = session.queue.results[url]?.bpm.map(Double.init) else { return .failure(.agent("its tempo is not known yet, try again in a minute")) }
+            if DJSetAgent.usesCloud, let set = await MidiClient(api: .cloud(tempo: tempo)).existing(sourcePath: path, progress: tell) { return .success(set) }
+            if await StudioStartup.shared.route(for: path) == .studio {
+                return await MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo)).make(sourcePath: path, progress: tell)
+            }
+        }
+        #endif
+        if DJSetAgent.usesCloud, let set = await MidiClient(api: .cloud()).existing(sourcePath: path, progress: tell) { return .success(set) }
+        return await MidiClient.shared.make(sourcePath: path, progress: tell)
+    }
+
+    private func tell(_ url: URL, _ state: MidiState) {
+        guard Self.isGoing(midi[url]) else { return }
+        switch state {
+        case .working(let progress, _): midi[url] = .going("\(Int(progress * 100))% written")
+        case .downloading(let progress): midi[url] = .going("\(Int(progress * 100))% copied")
+        case .queued: midi[url] = .going("waiting its turn")
+        default: break
+        }
+    }
+
+    private func midiFiles(_ url: URL) throws -> String {
+        guard let set = MidiClient.installed(sourcePath: url.path) else {
+            return "MIDI " + (Self.said(midi[url]) ?? "not made on this Mac. make_midi writes it, from the stems.")
+        }
+        let files = (FileManager.default.enumerator(at: set.directory, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "mid" }
+        return "Ready in \(Self.short(set.directory)):\n" + files.map(\.lastPathComponent).sorted().joined(separator: "\n")
+    }
+
+    // MARK: Words
+
+    private var status: String {
+        let read = session.allTracks.filter { session.queue.results[$0]?.bpm != nil }.count
+        return ["\(session.allTracks.count) tracks in the library, \(read) with tempo and key, \(session.signals.heard.count) listened to.",
+                "\(library.sets.count) sets.",
+                "rekordbox: " + (session.rekordbox.book.map { "\($0.playlists.filter { !$0.folder }.count) playlists read" } ?? "not read yet")].joined(separator: "\n")
+    }
+
+    /// Files as the person finds them, without the name of their account.
+    static func short(_ url: URL) -> String {
+        let path = url.path
+        guard let range = path.range(of: "/Music/") else { return url.lastPathComponent }
+        return "~/Music/" + path[range.upperBound...]
+    }
+}

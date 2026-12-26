@@ -1,0 +1,20 @@
+MOCAWAVE 1.6
+
+1. Arraste o Mocawave 1.6 para a pasta Applications.
+2. Abra por lá. Na primeira vez o macOS avisa que não conhece o desenvolvedor. Feche o aviso.
+3. Abra Ajustes do Sistema › Privacidade e Segurança, desça até o fim e clique em Abrir Mesmo Assim.
+
+No macOS 14 ou anterior, em vez do passo 3: clique com o botão direito no app, Abrir, e Abrir de novo.
+
+BPM, tom, energia, sets e exportação já funcionam. Para usar com o Claude ou o ChatGPT, siga Ajustes › IA no app.
+
+Guia: github.com/hPerezz/mocawave/blob/mocawave-1.5/docs/mocawave-1.6.md
+
+
+ENGLISH
+
+1. Drag Mocawave 1.6 to the Applications folder.
+2. Open it there. The first time, macOS says it does not know the developer. Close the message.
+3. Open System Settings › Privacy & Security, scroll to the end and click Open Anyway.
+
+On macOS 14 or earlier, instead of step 3: right-click the app, Open, and Open again.
