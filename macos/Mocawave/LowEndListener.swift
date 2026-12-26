@@ -6,6 +6,8 @@ import Foundation
 ///
 /// Thread-safe: `process` runs on the audio tap thread, `rise()` / `reset()` on the main actor.
 final class LowEndListener {
+    nonisolated deinit {}
+
     private let lock = NSLock()
     private let alpha: Float
     private let blockSize: Int

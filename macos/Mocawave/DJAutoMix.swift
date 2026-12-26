@@ -118,6 +118,7 @@ final class DJAutoMixer: ObservableObject {
 
     /// What listening to both tracks found: seconds the next one has to move. Heard in the background.
     private final class Ear {
+        nonisolated deinit {}
         var gap: Double?
         var isDone = false
     }

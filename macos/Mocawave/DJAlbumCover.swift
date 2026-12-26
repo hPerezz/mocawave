@@ -45,6 +45,7 @@ nonisolated enum DJAlbumArtworkReader {
 private final class DJAlbumArtworkCache {
     static let shared = DJAlbumArtworkCache()
     private final class Entry {
+        nonisolated deinit {}
         let image: CGImage?
         init(_ image: CGImage?) { self.image = image }
     }
