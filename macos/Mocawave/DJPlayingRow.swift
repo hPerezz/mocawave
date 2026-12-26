@@ -34,12 +34,12 @@ struct DJRowWaveform: View {
     }
 
     private struct Moving: View {
-        @ObservedObject var vm: AudioPlayerViewModel
+        let vm: AudioPlayerViewModel
         let queue: DJWaveformQueue
         let url: URL
 
         var body: some View {
-            DJWaveformThumbnail(queue: queue, url: url, progress: vm.duration > 0 ? vm.currentTime / vm.duration : nil, playhead: .accentColor)
+            Ticking(vm) { DJWaveformThumbnail(queue: queue, url: url, progress: vm.duration > 0 ? vm.currentTime / vm.duration : nil, playhead: .accentColor) }
         }
     }
 }

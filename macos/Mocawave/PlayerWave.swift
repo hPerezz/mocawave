@@ -45,14 +45,14 @@ struct PlayerWave: View {
                 .environment(\.waveUnderMix, shared)
                 .overlay {
                     if let tail, let shared {
-                        DJMixTailWave(tail: tail, stretch: shared, progress: vm.progress, look: look).transition(.opacity)
+                        Ticking(vm) { DJMixTailWave(tail: tail, stretch: shared, progress: vm.progress, look: look) }.transition(.opacity)
                     }
                 }
                 .animation(.easeOut(duration: 0.18), value: tail)
             // Its place is kept from the start, so finding the sections moves nothing.
             ZStack {
                 if sections.isEmpty { Rectangle().fill(Color.ink.opacity(0.05)).transition(.opacity).accessibilityHidden(true) }
-                else { SectionStrip(sections: sections, progress: vm.progress) { vm.seekToFraction($0) }.transition(.opacity) }
+                else { Ticking(vm) { SectionStrip(sections: sections, at: vm.progress) { vm.seekToFraction($0) }.equatable() }.transition(.opacity) }
             }
             .frame(height: Self.strip)
             .animation(.easeOut(duration: 0.18), value: sections.isEmpty)
@@ -74,22 +74,26 @@ private struct PlayerWaveBody: View {
         let fine = !columns.isEmpty && !vm.waveformSamples.isEmpty
         ZStack {
             if look == .plain {
-                WaveformView(samples: plain, progress: vm.progress, onSeek: vm.seekToFraction)
+                plainWave
             } else if fine {
-                ColoredWaveformView(samples: vm.waveformSamples, columns: columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction)
+                Ticking(vm) { [samples = vm.waveformSamples] in ColoredWaveformView(samples: samples, columns: columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction) }
                     .transition(.opacity)
             } else if let early, early.hasBands {
-                ColoredWaveformView(samples: early.levels, columns: early.columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction)
+                Ticking(vm) { [columns = early.columns] in ColoredWaveformView(samples: early.levels, columns: columns, look: look, progress: vm.progress, onSeek: vm.seekToFraction) }
                     .transition(.opacity)
             } else {
                 // Nobody has read this one yet: quiet, so the colours come in instead of replacing white.
-                WaveformView(samples: plain, progress: vm.progress, onSeek: vm.seekToFraction).opacity(0.3).transition(.opacity)
+                plainWave.opacity(0.3).transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: fine)
         .scaleEffect(x: 1, y: risen || MocaMotion.reduceMotion ? 1 : 0.2)
         .opacity(risen ? 1 : 0)
         .onAppear { withAnimation(.easeOut(duration: MocaMotion.reduceMotion ? 0.1 : 0.18)) { risen = true } }
+    }
+
+    private var plainWave: some View {
+        Ticking(vm) { [samples = plain] in WaveformView(samples: samples, progress: vm.progress, onSeek: vm.seekToFraction) }
     }
 
     private var plain: [Float] {
@@ -141,17 +145,27 @@ struct MocaTint: View {
 
 /// The sections of the track, by colour and name, as quiet as over the stems: a tint with a line where each one starts,
 /// stronger on the one that plays. A click goes to the start of one.
-struct SectionStrip: View {
+struct SectionStrip: View, Equatable {
     let sections: [WaveformSection]
-    let progress: Double
+    /// The one being heard.
+    let current: Int?
     let go: (Double) -> Void
+
+    init(sections: [WaveformSection], at progress: Double, go: @escaping (Double) -> Void) {
+        self.sections = sections
+        current = progress < 1 ? sections.lastIndex { $0.start <= progress } : nil
+        self.go = go
+    }
+
+    /// While the music stays in the same section there is nothing to draw again.
+    nonisolated static func == (one: Self, other: Self) -> Bool { one.current == other.current && one.sections == other.sections }
 
     var body: some View {
         GeometryReader { box in
             ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
                 let end = index + 1 < sections.count ? sections[index + 1].start : 1
                 let width = max(1, box.size.width * CGFloat(end - section.start) - 1.5)
-                let current = progress >= section.start && progress < end
+                let current = index == self.current
                 Button { go(section.start) } label: {
                     ZStack(alignment: .leading) {
                         MocaTint(color: section.color, strong: current)

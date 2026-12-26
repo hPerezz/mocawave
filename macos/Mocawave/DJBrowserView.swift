@@ -88,12 +88,8 @@ final class DJBrowserSession: ObservableObject {
         discover.files = { [weak self] in self?.discoverFiles($0) ?? [] }
         discover.genres = { [weak self] in self?.discoverGenres($0) ?? [] }
         discover.brief = { [weak self] in self?.discoverBrief($0) ?? ("", []) }
-        queueObservation = queue.objectWillChange.sink { [weak self] _ in
-            self?.objectWillChange.send()
-        }
-        signalObservation = signals.objectWillChange.sink { [weak self] _ in
-            self?.objectWillChange.send()
-        }
+        queueObservation = queue.objectWillChange.sink { [weak self] _ in self?.changed() }
+        signalObservation = signals.objectWillChange.sink { [weak self] _ in self?.changed() }
         rekordboxObservation = rekordbox.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
@@ -103,10 +99,28 @@ final class DJBrowserSession: ObservableObject {
         shelf.onArrival = { [weak self] in self?.refreshPlaylists() }
     }
 
+    private var told = Date.distantPast, owes = false
+    private static let together = 0.25
+
+    /// What is read in the background arrives a track at a time, and each one would draw the whole window again. The first
+    /// shows at once, so a click never waits, and the ones right behind it come together.
+    private func changed() {
+        guard !owes else { return }
+        let wait = Self.together - Date().timeIntervalSince(told)
+        guard wait > 0 else { told = Date(); return objectWillChange.send() }
+        owes = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self else { return }
+            owes = false
+            told = Date()
+            objectWillChange.send()
+        }
+    }
+
     /// Asks for the tags of everything in the library, a track at a time in the background.
     func tagLibrary() {
         let read = allTracks.filter { queue.results[$0] != nil }
-        signals.request(read, shapes: false) { queue.results[$0]?.bpm }
+        signals.request(read, shapes: false, quietly: true) { queue.results[$0]?.bpm }
         signals.hearLibrary(allTracks, metadata: queue.results)
     }
 
@@ -2075,7 +2089,7 @@ private struct DJBrowserPlayer: View {
                     Spacer(minLength: 0)
                     DJOpinionControl(url: url.standardizedFileURL)
                     HStack(spacing: 5) {
-                        Text(vm.formattedCurrentTime)
+                        Ticking(vm) { Text(vm.formattedCurrentTime) }
                         Text("/ " + vm.formattedDuration).foregroundColor(.secondary)
                     }
                     .font(.system(size: 12, weight: .medium, design: .monospaced)).fixedSize()
@@ -2092,7 +2106,7 @@ private struct DJBrowserPlayer: View {
                 PlayerWave(vm: vm)
                     .frame(maxWidth: .infinity).frame(height: 76)
                     .overlay { if showsMixes { mixes } }
-                if showsMixes { mixLabels.padding(.top, -6) }
+                if showsMixes { Ticking(vm) { mixLabels }.padding(.top, -6) }
             } else {
                 HStack {
                     Text("Double-click a track to play").foregroundColor(.secondary)

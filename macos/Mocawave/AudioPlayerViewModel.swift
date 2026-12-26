@@ -36,12 +36,7 @@ final class PlayerVolume: ObservableObject {
 @MainActor
 final class AudioPlayerViewModel: ObservableObject {
 
-    private struct PlaybackTelemetry: Equatable {
-        var currentTime: TimeInterval = 0
-        var realtimeLUFS: Float? = nil
-        var realtimeAmplitudeDB: Float? = nil
-        var faceExpression: Double = 0
-    }
+    private typealias PlaybackTelemetry = PlaybackClock.Reading
 
     @Published private(set) var studioLoop: Range<Double>? = nil
     private var loopFrames: Range<Int64>?
@@ -179,7 +174,9 @@ final class AudioPlayerViewModel: ObservableObject {
     @Published var audioQuality: WaveformAnalyzer.AudioQualityResult? = nil
     @Published var isAnalyzingQuality: Bool = false
     @Published var debugLog: [String] = []
-    @Published private var playbackTelemetry = PlaybackTelemetry()
+    /// The time and the levels. Views that show them follow it inside `Ticking`: this model does not announce them.
+    let clock = PlaybackClock()
+    private var playbackTelemetry: PlaybackTelemetry { clock.reading }
 
     private let supportedExtensions: Set<String> = ["mp3", "wav", "aac", "m4a", "flac", "aif", "aiff"]
     private let faceAttackAlpha: Double = 0.30
@@ -448,8 +445,7 @@ final class AudioPlayerViewModel: ObservableObject {
     private func updatePlaybackTelemetry(_ mutation: (inout PlaybackTelemetry) -> Void) {
         var nextTelemetry = playbackTelemetry
         mutation(&nextTelemetry)
-        guard nextTelemetry != playbackTelemetry else { return }
-        playbackTelemetry = nextTelemetry
+        clock.set(nextTelemetry)
     }
 
     private func resetPlaybackTelemetry() {
@@ -1493,9 +1489,7 @@ final class AudioPlayerViewModel: ObservableObject {
                     nextTelemetry.realtimeAmplitudeDB = nil
                 }
                 self.updateFaceExpression(for: &nextTelemetry)
-                if nextTelemetry != self.playbackTelemetry {
-                    self.playbackTelemetry = nextTelemetry
-                }
+                self.clock.set(nextTelemetry)
                 try? await Task.sleep(nanoseconds: self.playbackLoopIntervalNanoseconds)
             }
             if !Task.isCancelled {

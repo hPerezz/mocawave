@@ -309,24 +309,26 @@ private struct DJReplacePreview: View {
     let url: URL
 
     var body: some View {
-        if player.loadedURL?.standardizedFileURL == url, player.duration > 0 {
-            HStack(spacing: MocaSpace.s) {
-                Text(DJSetClock.length(player.currentTime)).frame(width: 36, alignment: .trailing)
-                GeometryReader { box in
-                    DJWaveformThumbnail(queue: waveforms, url: url, progress: player.currentTime / player.duration, playhead: .accentColor)
-                        .contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onEnded { drag in
-                            player.seek(to: player.duration * min(max(drag.location.x / max(1, box.size.width), 0), 1))
-                        })
-                }
-                .frame(height: 26)
-                Text(DJSetClock.length(player.duration)).frame(width: 36, alignment: .leading)
+        if player.loadedURL?.standardizedFileURL == url, player.duration > 0 { Ticking(player) { row } }
+    }
+
+    private var row: some View {
+        HStack(spacing: MocaSpace.s) {
+            Text(DJSetClock.length(player.currentTime)).frame(width: 36, alignment: .trailing)
+            GeometryReader { box in
+                DJWaveformThumbnail(queue: waveforms, url: url, progress: player.currentTime / player.duration, playhead: .accentColor)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onEnded { drag in
+                        player.seek(to: player.duration * min(max(drag.location.x / max(1, box.size.width), 0), 1))
+                    })
             }
-            .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
-            .padding(.horizontal, MocaSpace.l).padding(.bottom, 6)
-            .help("Click to jump")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Playing, \(DJSetClock.length(player.currentTime)) of \(DJSetClock.length(player.duration))")
+            .frame(height: 26)
+            Text(DJSetClock.length(player.duration)).frame(width: 36, alignment: .leading)
         }
+        .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
+        .padding(.horizontal, MocaSpace.l).padding(.bottom, 6)
+        .help("Click to jump")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playing, \(DJSetClock.length(player.currentTime)) of \(DJSetClock.length(player.duration))")
     }
 }

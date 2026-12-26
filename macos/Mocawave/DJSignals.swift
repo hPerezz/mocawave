@@ -98,7 +98,14 @@ final class DJSignalQueue: ObservableObject {
     private var askedHear = Set<URL>(), unlabelled = Set<URL>()
     private var hearing = 0, earsKnown = false
 
-    init(file: URL? = nil) {
+    /// What a set or a click asked for: it goes first, and does not stop with the rest.
+    private var wanted = Set<URL>()
+    private var unmeasured: [URL] = []
+    let rest: DJRest
+    private var resting: AnyCancellable?
+
+    init(file: URL? = nil, rest: DJRest? = nil) {
+        self.rest = rest ?? .shared
         self.file = file ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Mocawave-1.6/DJSignals.json")
         if let data = try? Data(contentsOf: self.file), let saved = try? JSONDecoder().decode([String: Labels].self, from: data) {
@@ -122,6 +129,11 @@ final class DJSignalQueue: ObservableObject {
         stored = NotificationCenter.default.publisher(for: .cuesStored).compactMap { $0.object as? URL }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] url in Task { @MainActor in await self?.reread(url) } }
+        // Told before it changes, so it looks right after.
+        resting = self.rest.$reason.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+            self?.goOn()
+        }
     }
 
     private var stored: AnyCancellable?
@@ -401,6 +413,23 @@ final class DJSignalQueue: ObservableObject {
         }
     }
 
+    /// The next ones to work on, and whether nobody is waiting for them. None while it rests.
+    private func take(_ count: Int, from work: inout [URL]) -> (batch: [URL], quiet: Bool) {
+        let first = work.lazy.filter(wanted.contains).prefix(count)
+        let quiet = first.isEmpty, batch = quiet ? (rest.reason == nil ? Array(work.prefix(count)) : []) : Array(first)
+        let gone = Set(batch)
+        work.removeAll(where: gone.contains)
+        return (batch, quiet)
+    }
+
+    private func goOn() {
+        nextLoudness()
+        nextQuality()
+        nextLabel()
+        nextHear()
+        measure(unmeasured)
+    }
+
     var waiting: Int { max(labelWork.count + (labelling ? 1 : 0), hearWork.count + hearing) }
 
     // MARK: Listening
@@ -408,6 +437,8 @@ final class DJSignalQueue: ObservableObject {
     /// Listens to the tracks nobody has listened to yet. `again` also takes the ones only this Mac measured.
     func hear(_ tracks: [URL], again: Bool = false, metadata: [URL: DJTrackMetadata]) {
         guard FeatureFlags.trackInfo, hearProblem == nil else { return }
+        // A few by hand are being waited for. A whole library is not, whoever asked.
+        if again, tracks.count <= 12 { wanted.formUnion(tracks) }
         for url in tracks where heard[url] == nil || again && heard[url]?.by != "astra" {
             // Not read yet: it comes back here once it is, so it does not count as asked.
             guard let info = metadata[url], askedHear.insert(url).inserted || again && !hearWork.contains(where: { $0.url == url }) else { continue }
@@ -443,11 +474,14 @@ final class DJSignalQueue: ObservableObject {
         guard !missing.isEmpty else { return }
         measureTask = Task {
             for start in stride(from: 0, to: missing.count, by: 4) {
+                unmeasured = Array(missing[start...])
+                guard rest.reason == nil else { break }
                 let batch = Array(missing[start..<min(start + 4, missing.count)])
                 // The helper is off or cannot measure: a later visit asks again.
-                guard let found = try? await DJSetAgent.measure(batch.enumerated().map { ["id": "t\($0.offset + 1)", "path": $0.element.path] }) else { break }
+                guard let found = try? await DJSetAgent.measure(batch.enumerated().map { ["id": "t\($0.offset + 1)", "path": $0.element.path] }, quiet: true) else { break }
                 askedMeasure.formUnion(batch)
                 keep(found, of: batch)
+                unmeasured.removeFirst(batch.count)
             }
             measureTask = nil
         }
@@ -477,12 +511,16 @@ final class DJSignalQueue: ObservableObject {
         hearProblem = nil
     }
 
-    /// Eight at a time, once the stores have said what they know about them.
+    /// Eight at a time, once the stores have said what they know about them. Four when nobody waits, so a pause is soon a pause.
     private func nextHear() {
         guard hearing == 0, !hearWork.isEmpty else { return }
-        let size = 8, labelsRun = labelling || !labelWork.isEmpty
-        let ready = hearWork.indices.filter { labels[hearWork[$0].url]?.votes != nil || unlabelled.contains(hearWork[$0].url) || !labelsRun }.prefix(size)
-        guard ready.count == min(size, hearWork.count) || !labelsRun else { return }
+        var open = hearWork.indices.filter { wanted.contains(hearWork[$0].url) }
+        let quiet = open.isEmpty
+        if quiet, rest.reason == nil { open = Array(hearWork.indices) }
+        guard !open.isEmpty else { return }
+        let size = quiet ? 4 : 8, labelsRun = labelling || (rest.reason == nil ? !labelWork.isEmpty : labelWork.contains(where: wanted.contains))
+        let ready = open.filter { labels[hearWork[$0].url]?.votes != nil || unlabelled.contains(hearWork[$0].url) || !labelsRun }.prefix(size)
+        guard ready.count == min(size, open.count) || !labelsRun else { return }
         let batch = ready.map { hearWork[$0] }
         for index in ready.reversed() { hearWork.remove(at: index) }
         hearing = batch.count
@@ -493,7 +531,7 @@ final class DJSignalQueue: ObservableObject {
                     row["id"] = "t\(index + 1)"
                     row["energy"] = labels[item.url]?.energy
                     return row
-                })
+                }, quiet: quiet)
                 var next = heard
                 for (index, item) in batch.enumerated() { if let notes = found.notes["t\(index + 1)"] { next[item.url] = notes } }
                 next = shared(next)
@@ -519,7 +557,9 @@ final class DJSignalQueue: ObservableObject {
     }
 
     /// `shapes` also finds the sections, which takes longer and only sets need.
-    func request(_ tracks: [URL], shapes: Bool = true, bpm: (URL) -> Int?) {
+    /// `quietly` is for the library, which can wait for the charger.
+    func request(_ tracks: [URL], shapes: Bool = true, quietly: Bool = false, bpm: (URL) -> Int?) {
+        if !quietly { wanted.formUnion(tracks) }
         for url in tracks {
             if FeatureFlags.trackInfo, labels[url]?.votes == nil, askedLabels.insert(url).inserted { labelWork.append(url) }
             if shapes, askedShapes.insert(url).inserted { shapeWork.append((url, bpm(url))) }
@@ -535,10 +575,10 @@ final class DJSignalQueue: ObservableObject {
     private func nextQuality() {
         guard qualityTask == nil, !qualityWork.isEmpty else { return }
         qualityTask = Task {
-            while !qualityWork.isEmpty {
-                let batch = Array(qualityWork.prefix(8)), known = files
-                qualityWork.removeFirst(batch.count)
-                let found = await Task.detached(priority: .utility) { () -> [URL: DJFileQuality] in
+            while true {
+                let (batch, quiet) = take(8, from: &qualityWork), known = files
+                guard !batch.isEmpty else { break }
+                let found = await Task.detached(priority: quiet ? .background : .utility) { () -> [URL: DJFileQuality] in
                     var found: [URL: DJFileQuality] = [:]
                     for url in batch {
                         if let old = known[url], let now = DJFileQuality.stamp(url), now == (old.bytes, old.modified) { continue }
@@ -557,10 +597,10 @@ final class DJSignalQueue: ObservableObject {
     private func nextLoudness() {
         guard loudTask == nil, !loudWork.isEmpty else { return }
         loudTask = Task {
-            while !loudWork.isEmpty {
-                let batch = Array(loudWork.prefix(6)), known = loudness
-                loudWork.removeFirst(batch.count)
-                let found = await Task.detached(priority: .utility) { () -> [URL: DJLoudness] in
+            while true {
+                let (batch, quiet) = take(6, from: &loudWork), known = loudness
+                guard !batch.isEmpty else { break }
+                let found = await Task.detached(priority: quiet ? .background : .utility) { () -> [URL: DJLoudness] in
                     var found: [URL: DJLoudness] = [:]
                     for url in batch {
                         if let old = known[url], let now = DJFileQuality.stamp(url), now == (old.bytes, old.modified) { continue }
@@ -598,9 +638,8 @@ final class DJSignalQueue: ObservableObject {
     }
 
     private func nextLabel() {
-        guard !labelling, !labelWork.isEmpty else { return }
+        guard !labelling, let url = take(1, from: &labelWork).batch.first else { return }
         labelling = true
-        let url = labelWork.removeFirst()
         Task {
             let state = await TrackInfoClient.shared.fetch(url) { _ in }
             labelling = false

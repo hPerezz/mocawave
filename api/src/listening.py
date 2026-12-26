@@ -68,17 +68,18 @@ def seconds(path):
 hearing = threading.Lock()   # one set of ears: two would fight for the processor
 
 
-def hear(paths):
-    """{path: measurements}. Files that cannot be heard are left out."""
+def hear(paths, quiet=False):
+    """{path: measurements}. Files that cannot be heard are left out. `quiet` is for work nobody waits for: it stays on the
+    cores that spend little, takes about four times as long and leaves the others to the music."""
     python = EARS / ".venv/bin/python"
     if not has_ears():
         raise Failure("no_ears", "To hear your tracks, choose Astra in Settings, or add the local models: zsh scripts/setup-ears.zsh")
     with hearing:
         try:
-            done = subprocess.run(["nice", "-n", "10", str(python), "-B", str(Path(__file__).with_name("listen.py"))],
+            done = subprocess.run([*(("/usr/sbin/taskpolicy", "-b") if quiet else ("nice", "-n", "10")), str(python), "-B", str(Path(__file__).with_name("listen.py"))],
                                   input="".join(json.dumps({"path": path}) + "\n" for path in paths), text=True,
                                   env={**environment(), "MOCA_EARS": str(EARS), "TF_CPP_MIN_LOG_LEVEL": "3"},
-                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60 + 40 * len(paths))
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60 + (60 if quiet else 40) * len(paths))
         except subprocess.TimeoutExpired:
             raise Failure("timeout", "Listening took too long. Try again.")
     heard = {}
@@ -277,7 +278,7 @@ def measured(body, alone=False):
     paths = {t["id"]: t["path"] for t in tracks if Path(t["path"]).suffix.lower() in AUDIO and Path(t["path"]).is_file()}
     if alone and not has_ears():
         return tracks, paths, {path: {"seconds": length} for path in paths.values() if (length := seconds(path))}
-    return tracks, paths, hear(list(paths.values())) if paths else {}
+    return tracks, paths, hear(list(paths.values()), body.get("quiet") is True) if paths else {}
 
 
 def sounds(paths, heard):

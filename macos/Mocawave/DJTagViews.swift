@@ -46,7 +46,22 @@ struct DJListening: View {
                         signals.retryHearing(session.allTracks, metadata: session.queue.results)
                     }
             } else if signals.waiting > 0 {
-                Text("Listening to \(signals.waiting) more…").foregroundColor(.secondary)
+                HStack(spacing: 6) {
+                    Group {
+                        switch signals.rest.reason {
+                        case .paused: Text("Paused · \(signals.waiting) left")
+                        case .battery: Text("On battery · \(signals.waiting) left")
+                        case nil: Text("Listening to \(signals.waiting) more…")
+                        }
+                    }
+                    .foregroundColor(.secondary)
+                    Spacer(minLength: 0)
+                    let rests = signals.rest.reason != nil, label: LocalizedStringKey = rests ? "Go on listening" : "Pause listening"
+                    Button { rests ? signals.rest.goOn() : signals.rest.pause() } label: {
+                        Image(systemName: rests ? "play.fill" : "pause.fill").font(.system(size: 9)).frame(width: 20, height: 20).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundColor(.secondary).help(label).accessibilityLabel(label)
+                }
             } else if signals.parting != nil {
                 DJPartsButton(session: session, signals: signals, tracks: [])
             } else if signals.astra, !quick.isEmpty {

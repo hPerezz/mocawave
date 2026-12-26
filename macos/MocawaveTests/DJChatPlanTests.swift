@@ -32,12 +32,14 @@ final class DJChatPlanTests: XCTestCase {
     override func tearDown() async throws { URLProtocol.unregisterClass(FakeMoca.self); try? FileManager.default.removeItem(at: folder) }
     nonisolated deinit {}
 
+    private let awake = DJRest(settings: UserDefaults(suiteName: "DJChatPlanTests")!, onBattery: { false })
+
     private func settled(_ signals: DJSignalQueue) async throws {
         for _ in 0..<100 where signals.waiting > 0 { try await Task.sleep(nanoseconds: 20_000_000) }
     }
 
     func testWhatWasHeardBeforeTheLimitStaysAndTheRestCanBeAskedAgain() async throws {
-        let signals = DJSignalQueue(file: folder.appendingPathComponent("DJSignals.json"))
+        let signals = DJSignalQueue(file: folder.appendingPathComponent("DJSignals.json"), rest: awake)
         let songs = ["One", "Two"].map { URL(fileURLWithPath: "/Music/\($0).mp3") }
         let metadata = Dictionary(uniqueKeysWithValues: songs.map { ($0, DJTrackMetadata(title: $0.lastPathComponent, artist: nil, duration: 300, bpm: 120, key: nil, traits: nil)) })
         func note(_ id: String) -> String { #"{"id": "\#(id)", "about": "Calm.", "vocals": "none", "by": "astra", "traits": [], "genres": [], "moods": [], "moments": [], "sounds": []}"# }
@@ -111,5 +113,28 @@ final class DJChatPlanTests: XCTestCase {
         // A helper from before the invitations.
         let old = try JSONDecoder().decode(DJSetAgent.Cloud.self, from: Data(#"{"ready": true, "email": "a@example.com", "busy": false, "done": 0, "total": 0}"#.utf8))
         XCTAssertNil(old.host)
+    }
+
+    func testOnTheBatteryOnlyWhatTheArtistAskedForIsHeard() async throws {
+        var battery = true
+        let rest = DJRest(settings: UserDefaults(suiteName: UUID().uuidString)!, onBattery: { battery })
+        let signals = DJSignalQueue(file: folder.appendingPathComponent("DJSignals.json"), rest: rest)
+        let songs = (1...6).map { URL(fileURLWithPath: "/Music/\($0).mp3") }
+        let metadata = Dictionary(uniqueKeysWithValues: songs.map { ($0, DJTrackMetadata(title: $0.lastPathComponent, artist: nil, duration: 300, bpm: 120, key: nil, traits: nil)) })
+        FakeMoca.answers["listen"] = (200, #"{"tracks": [], "unheard": [], "sounds": {}, "problem": null}"#)
+        signals.hear(songs, metadata: metadata)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(FakeMoca.asked, [])
+        XCTAssertEqual(signals.waiting, 6)
+        signals.hear([songs[3]], again: true, metadata: metadata)
+        for _ in 0..<100 where signals.waiting > 5 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(FakeMoca.asked, ["listen"])
+        XCTAssertEqual(signals.waiting, 5)
+        // The charger is back: the rest goes, four at a time.
+        battery = false
+        rest.look()
+        try await settled(signals)
+        XCTAssertEqual(signals.waiting, 0)
+        XCTAssertEqual(FakeMoca.asked, ["listen", "listen", "listen"])
     }
 }

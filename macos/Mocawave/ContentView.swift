@@ -717,7 +717,7 @@ struct TopBarValueCell: View {
 private struct OutputMeter<Cup: View>: View {
     @ViewBuilder let cup: () -> Cup
     let showDetails: Bool
-    @ObservedObject var model: AudioPlayerViewModel
+    let model: AudioPlayerViewModel
     @ObservedObject private var volume = PlayerVolume.shared
     @State private var hovering = false
     @State private var dragging = false
@@ -908,13 +908,15 @@ struct ContentView: View {
     private var mixControls: some View {
         ZStack {
             if viewModel.showSpectrogram {
-                SpectrogramView(
-                    image: viewModel.spectrogramImage,
-                    progress: viewModel.progress,
-                    onSeek: { fraction in
-                        viewModel.seekToFraction(fraction)
-                    }
-                )
+                Ticking(viewModel) {
+                    SpectrogramView(
+                        image: viewModel.spectrogramImage,
+                        progress: viewModel.progress,
+                        onSeek: { fraction in
+                            viewModel.seekToFraction(fraction)
+                        }
+                    )
+                }
                 if viewModel.spectrogramImage == nil && viewModel.isAnalyzingSpectrogram {
                     LoadingWaveformView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -926,12 +928,14 @@ struct ContentView: View {
                 if !showsWave {
                     if viewModel.duration > 0 {
                         ZStack {
-                            PendingWaveformView(
-                                progress: viewModel.progress,
-                                onSeek: { fraction in
-                                    viewModel.seekToFraction(fraction)
-                                }
-                            )
+                            Ticking(viewModel) {
+                                PendingWaveformView(
+                                    progress: viewModel.progress,
+                                    onSeek: { fraction in
+                                        viewModel.seekToFraction(fraction)
+                                    }
+                                )
+                            }
 
                             LoadingWaveformView()
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -979,7 +983,7 @@ struct ContentView: View {
                     .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             }
         }
-        .contextMenu { waveformOptions }
+        .contextMenu { Ticking(viewModel) { waveformOptions } }
         .padding(.horizontal, 10)
         .padding(.vertical, 20)
     }
@@ -1352,7 +1356,7 @@ struct ContentView: View {
                         .padding(.trailing, 6)
                 } else {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(viewModel.formattedCurrentTime)
+                        Ticking(viewModel) { Text(viewModel.formattedCurrentTime) }
                         Text(viewModel.formattedDuration).foregroundColor(MocaTheme.secondaryText)
                     }
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
@@ -1367,7 +1371,7 @@ struct ContentView: View {
                         modeSelector.frame(width: tight ? 148 : 186)
                     }
                 }
-                OutputMeter(cup: { animatedCup }, showDetails: adjustment == nil, model: viewModel)
+                Ticking(viewModel) { OutputMeter(cup: { animatedCup }, showDetails: adjustment == nil, model: viewModel) }
                     .padding(.leading, tight ? 6 : 14)
                     .zIndex(1)
             }
@@ -1466,10 +1470,10 @@ struct ContentView: View {
                 )
                 if viewModel.stemsState == .ready {
                     Spacer(minLength: 0)
-                    timelineTools()
+                    Ticking(viewModel) { timelineTools() }
                 }
             } content: {
-                StemLanesView(
+                Ticking(viewModel) { StemLanesView(
                     state: viewModel.stemsState,
                     lanes: viewModel.visibleStemLanes,
                     progress: viewModel.progress,
@@ -1534,7 +1538,7 @@ struct ContentView: View {
                                      center: selection.map { ($0.lowerBound + $0.upperBound) / 2 } ?? viewModel.progress)
                             .padding(6)
                     }
-                }
+                } }
             }
         }
     }
@@ -1787,7 +1791,7 @@ struct ContentView: View {
         let title = midiViewer == nil ? "Spectrum" : (spectrum ? label + " + Spectrum" : label)
         return FloatingInspector(available: available, title: title, close: closeInspector) { height in
             HStack(spacing: 8) {
-                if let kind = midiViewer, let set = displayedMidi.set {
+                if let kind = midiViewer, let set = displayedMidi.set { Ticking(viewModel) {
                     if kind == .vocals {
                         VocalViewer24(url: set.directory.appendingPathComponent("vocals.json"),
                                       time: viewModel.currentTime, panelHeight: height)
@@ -1824,7 +1828,7 @@ struct ContentView: View {
                         MidiViewerPanel(kind: kind, set: set, time: viewModel.currentTime, panelHeight: height)
                         #endif
                     }
-                }
+                } }
                 if spectrum {
                     AnalyzerPanel(panelHeight: height, targets: viewModel.analyzerTargets, feed: viewModel.analyzerFeed,
                                   headerWidth: Self.stemColumns.leading - StemLaneMetrics.headerGap,

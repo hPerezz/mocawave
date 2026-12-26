@@ -180,6 +180,29 @@ struct WaveformSection: Equatable {
     var name: String? = nil
 }
 
+/// A stretch of a drawing, from one point to another across it.
+struct WavePart: Shape {
+    let from: CGFloat, to: CGFloat
+    func path(in rect: CGRect) -> Path { Path(CGRect(x: rect.minX + from, y: rect.minY, width: max(0, to - from), height: rect.height)) }
+}
+
+/// A wave that does not move, drawn twice: as played and as still to come. The music only uncovers one and covers the
+/// other, so nothing is drawn again while it plays.
+struct WaveProgress<Still: View>: View {
+    let progress: Double
+    let width: CGFloat
+    @ViewBuilder let still: (_ played: Bool) -> Still
+
+    var body: some View {
+        let played = width * CGFloat(min(max(progress.isFinite ? progress : 0, 0), 1))
+        ZStack(alignment: .topLeading) {
+            still(true).clipShape(WavePart(from: 0, to: played))
+            still(false).clipShape(WavePart(from: played, to: width))
+            if played > 0, played < width { MocaTheme.wavePlayed.frame(width: 1.5).offset(x: played - 0.75) }
+        }
+    }
+}
+
 struct WaveformView: View {
     let samples: [Float]
     let progress: Double
@@ -193,34 +216,15 @@ struct WaveformView: View {
             let size = proxy.size
 
             ZStack {
-                Canvas { context, size in
-                    guard !samples.isEmpty else { return }
-
-                    let barWidth: CGFloat = 1.5
-                    let barSpacing: CGFloat = 0.65
-                    let barCount = max(1, Int((size.width + barSpacing) / (barWidth + barSpacing)))
-                    let renderSamples = WaveformResampler.resample(samples, to: barCount)
-                    let clampedProgress = min(max(progress, 0), 1)
-                    let progressIndex = min(Int(Double(barCount) * clampedProgress), barCount - 1)
-
-                    for index in 0..<barCount {
-                        let sample = CGFloat(renderSamples[index])
-                        let barHeight = max(1, sample * size.height)
-                        let x = CGFloat(index) * (barWidth + barSpacing)
-                        let y = (size.height - barHeight) / 2
-                        let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                        let fraction = (Double(index) + 0.5) / Double(barCount)
-                        let color = fraction <= clampedProgress ? MocaTheme.wavePlayed : MocaTheme.waveRemaining
-                        let faint = underMix?.contains(fraction) == true ? WavePaint.underMix : 1
-                        context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color.opacity(faint)))
-                    }
-
-                    if clampedProgress > 0 && clampedProgress < 1 {
-                        let x = size.width * CGFloat(clampedProgress)
-                        context.fill(Path(CGRect(x: x - 0.75, y: 0, width: 1.5, height: size.height)),
-                                     with: .color(MocaTheme.wavePlayed))
-                    }
-                    if let hx = hoverX, hx >= 0 {
+                WaveProgress(progress: progress, width: size.width) { played in
+                    StillPlainWave(samples: samples, underMix: underMix, played: played).equatable()
+                }
+                if let hx = hoverX, hx >= 0, !samples.isEmpty {
+                    Canvas { context, size in
+                        let barWidth = StillPlainWave.bar, barSpacing = StillPlainWave.space
+                        let barCount = StillPlainWave.count(size.width)
+                        let renderSamples = WaveformResampler.resample(samples, to: barCount)
+                        let progressIndex = min(Int(Double(barCount) * min(max(progress, 0), 1)), barCount - 1)
                         let hoverIndex = min(Int(hx / (barWidth + barSpacing)), barCount - 1)
 
                         if hoverIndex > progressIndex {
@@ -275,6 +279,49 @@ struct WaveformView: View {
 }
 
 /// The sound in colour. What was already played is dimmed, like on DJ players, so what is coming stands out.
+private struct StillPlainWave: View, Equatable {
+    static let bar: CGFloat = 1.5, space: CGFloat = 0.65
+    static func count(_ width: CGFloat) -> Int { max(1, Int((width + space) / (bar + space))) }
+    let samples: [Float]
+    let underMix: ClosedRange<Double>?
+    let played: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            guard !samples.isEmpty else { return }
+            let count = Self.count(size.width), color = played ? MocaTheme.wavePlayed : MocaTheme.waveRemaining
+            for (index, level) in WaveformResampler.resample(samples, to: count).enumerated() {
+                let height = max(1, CGFloat(level) * size.height)
+                let rect = CGRect(x: CGFloat(index) * (Self.bar + Self.space), y: (size.height - height) / 2, width: Self.bar, height: height)
+                let faint = underMix?.contains((Double(index) + 0.5) / Double(count)) == true ? WavePaint.underMix : 1
+                context.fill(Path(roundedRect: rect, cornerRadius: Self.bar / 2), with: .color(color.opacity(faint)))
+            }
+        }
+    }
+}
+
+private struct StillWave: View, Equatable {
+    let samples: [Float]
+    let columns: [WaveformAnalyzer.ColoredWaveformData.Column]
+    let look: WaveLook
+    let underMix: ClosedRange<Double>?
+    let played: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let done = played ? size.width : 0
+            guard let underMix else { return WavePaint.draw(context, size, levels: samples, columns: columns, look: look, played: done) }
+            let from = size.width * CGFloat(underMix.lowerBound), to = size.width * CGFloat(underMix.upperBound)
+            for (left, right, opacity) in [(0, from, 1), (from, to, WavePaint.underMix), (to, size.width, 1)] where right > left {
+                var part = context
+                part.clip(to: Path(CGRect(x: left, y: 0, width: right - left, height: size.height)))
+                part.opacity = opacity
+                WavePaint.draw(part, size, levels: samples, columns: columns, look: look, played: done)
+            }
+        }
+    }
+}
+
 struct ColoredWaveformView: View {
     let samples: [Float]
     let columns: [WaveformAnalyzer.ColoredWaveformData.Column]
@@ -288,25 +335,11 @@ struct ColoredWaveformView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Canvas { context, size in
-                    let played = size.width * CGFloat(min(max(progress, 0), 1))
-                    if let underMix {
-                        let from = size.width * CGFloat(underMix.lowerBound), to = size.width * CGFloat(underMix.upperBound)
-                        for (left, right, opacity) in [(0, from, 1), (from, to, WavePaint.underMix), (to, size.width, 1)] where right > left {
-                            var part = context
-                            part.clip(to: Path(CGRect(x: left, y: 0, width: right - left, height: size.height)))
-                            part.opacity = opacity
-                            WavePaint.draw(part, size, levels: samples, columns: columns, look: look, played: played)
-                        }
-                    } else {
-                        WavePaint.draw(context, size, levels: samples, columns: columns, look: look, played: played)
-                    }
-                    if played > 0, played < size.width {
-                        context.fill(Path(CGRect(x: played - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(MocaTheme.wavePlayed))
-                    }
-                    if let hoverX {
-                        context.fill(Path(CGRect(x: hoverX - 0.5, y: 0, width: 1, height: size.height)), with: .color(Color.ink.opacity(0.35)))
-                    }
+                WaveProgress(progress: progress, width: proxy.size.width) { played in
+                    StillWave(samples: samples, columns: columns, look: look, underMix: underMix, played: played).equatable()
+                }
+                if let hoverX {
+                    Color.ink.opacity(0.35).frame(width: 1).offset(x: hoverX - 0.5).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 MouseTrackingView(onMove: { hoverX = min(max($0, 0), proxy.size.width) }, onExit: { hoverX = nil })
             }

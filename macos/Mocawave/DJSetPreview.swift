@@ -269,7 +269,9 @@ private struct DJSetPlayhead: View {
         marker ?? loaded.flatMap { vm.duration > 0 ? $0.start + min(vm.currentTime, $0.duration) : nil }
     }
 
-    var body: some View {
+    var body: some View { Ticking(vm) { line } }
+
+    private var line: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if let time {

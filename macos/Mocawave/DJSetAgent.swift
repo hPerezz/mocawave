@@ -108,14 +108,14 @@ nonisolated enum DJSetAgent {
 
     /// Tracks listened to from start to end. This one names the files, for the helper on this Mac to open.
     /// `problem` is what stopped it halfway: what was heard until then is still good.
-    static func listen(_ tracks: [[String: Any]]) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound], problem: Problem?) {
+    static func listen(_ tracks: [[String: Any]], quiet: Bool = false) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound], problem: Problem?) {
         struct Answer: Decodable {
             struct Row: Decodable { let id, about, vocals, by: String; let recipe, at: String?; let traits, genres, moods, moments, sounds: [String] }
             let tracks: [Row]
             let sounds: [String: DJSound]?
             let problem: Said?
         }
-        let answer: Answer = try await ask("listen", ["tracks": tracks, "vocabulary": vocabulary, "cloud": usesCloud])
+        let answer: Answer = try await ask("listen", ["tracks": tracks, "vocabulary": vocabulary, "cloud": usesCloud, "quiet": quiet])
         let notes = Dictionary(answer.tracks.map { row in
             var seen = Set<String>()
             let traits = row.traits.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(32)) }
@@ -127,9 +127,9 @@ nonisolated enum DJSetAgent {
     }
 
     /// Only the measurements, made on this Mac. Nothing is sent anywhere, so nothing is paid.
-    static func measure(_ tracks: [[String: Any]]) async throws -> [String: DJSound] {
+    static func measure(_ tracks: [[String: Any]], quiet: Bool = false) async throws -> [String: DJSound] {
         struct Answer: Decodable { let sounds: [String: DJSound] }
-        let answer: Answer = try await ask("measure", ["tracks": tracks, "cloud": usesCloud])
+        let answer: Answer = try await ask("measure", ["tracks": tracks, "cloud": usesCloud, "quiet": quiet])
         return answer.sounds
     }
 

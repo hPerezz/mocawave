@@ -32,7 +32,7 @@ trap 'rm -rf -- "$scratch"' EXIT
     var book = Book()
     var asked: [URL] = []
     var copies: [URL: URL] = [:]
-    func request(_ tracks: [URL], shapes: Bool, bpm: (URL) -> Int?) { asked += tracks }
+    func request(_ tracks: [URL], shapes: Bool, quietly: Bool = false, bpm: (URL) -> Int?) { asked += tracks }
     func tags(_ url: URL, _ metadata: DJTrackMetadata?) -> Tags { Tags() }
     struct Opinion { var stars: Int?; var isFavorite: Bool { (stars ?? 0) >= 4 } }
     var opinions: [String: Opinion] = [:]

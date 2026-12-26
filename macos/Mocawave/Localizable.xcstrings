@@ -8944,6 +8944,46 @@
           }
         }
       }
+    },
+    "Paused · %lld left": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausado · faltam %lld"
+          }
+        }
+      }
+    },
+    "On battery · %lld left": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na bateria · faltam %lld"
+          }
+        }
+      }
+    },
+    "Go on listening": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar a escuta"
+          }
+        }
+      }
+    },
+    "Pause listening": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausar a escuta"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
