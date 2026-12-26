@@ -169,12 +169,12 @@ final class DJBrowserSession: ObservableObject {
         return list
     }
 
-    func removeFromPlaylist(_ track: URL, _ playlist: URL) {
-        let back = shelf.remove(track, from: playlist)
+    func removeFromPlaylist(_ tracks: [URL], _ playlist: URL) {
+        let back = tracks.map { shelf.remove($0, from: playlist) }
         refreshPlaylists()
         importFeedback = String(localized: "Removed from “\(playlist.deletingPathExtension().lastPathComponent)”")
         takeBack = { [weak self] in
-            back()
+            back.reversed().forEach { $0() }
             self?.refreshPlaylists()
             self?.importFeedback = nil
         }
@@ -1356,7 +1356,7 @@ struct DJBrowserView: View {
     /// The one after it is selected, so the next Delete goes on from there.
     private func remove(_ url: URL, from list: URL) {
         let shown = found.map { ordered($0.hits.map(\.url), for: "found") } ?? tracks, place = shown.firstIndex(of: url)
-        session.removeFromPlaylist(url, list)
+        session.removeFromPlaylist([url], list)
         guard session.selection == url, let place else { return }
         session.selection = shown.indices.contains(place + 1) ? shown[place + 1] : place > 0 ? shown[place - 1] : nil
     }

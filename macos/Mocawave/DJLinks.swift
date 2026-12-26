@@ -288,15 +288,17 @@ extension DJBrowserSession {
     }
 
     fileprivate func makeGroup(_ name: String, _ new: DJNewList) throws {
-        if let old = new.old {
-            let name = try shelf.renameGroup(old, name)
-            objectWillChange.send()
-            if source == .group(old) { source = .group(name) }
-            return
-        }
+        if let old = new.old { _ = try renameGroup(old, name); return }
         let group = try shelf.makeGroup(name)
         objectWillChange.send()
         if let list = new.list { shelf.put([list], in: group) } else { open(.group(group)) }
+    }
+
+    func renameGroup(_ old: String, _ name: String) throws -> String {
+        let name = try shelf.renameGroup(old, name)
+        objectWillChange.send()
+        if source == .group(old) { source = .group(name) }
+        return name
     }
 
     func put(_ lists: [URL], in group: String?) {

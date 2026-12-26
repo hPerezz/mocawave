@@ -149,8 +149,40 @@ final class DJSetFromListsTests: XCTestCase {
         let out = await desk.answer("organize_playlists", ["playlists": ids])
         XCTAssertFalse(out.failed, out.text)
         XCTAssertEqual(session.playlists(in: "Lists chat folder"), [])
-        let wrong = await desk.answer("organize_playlists", ["playlists": ["f0"], "folder": "x"])
-        XCTAssertTrue(wrong.failed)
+        // An empty one, another name, and gone with its playlists still there.
+        let empty = await desk.answer("organize_playlists", ["folder": "Lists chat empty"])
+        XCTAssertFalse(empty.failed, empty.text)
+        defer { ["Lists chat empty", "Lists chat new"].forEach(session.shelf.removeGroup) }
+        _ = await desk.answer("organize_playlists", ["playlists": ids, "folder": DJToolDesk.id(group: "Lists chat empty")])
+        session.source = .group("Lists chat empty")
+        let renamed = await desk.answer("edit_playlist_folder", ["folder": "lists chat empty", "new_name": "Lists chat new"])
+        XCTAssertFalse(renamed.failed, renamed.text)
+        XCTAssertEqual(session.source, .group("Lists chat new"))
+        XCTAssertEqual(session.playlists(in: "Lists chat new").count, 2)
+        let gone = await desk.answer("edit_playlist_folder", ["folder": DJToolDesk.id(group: "Lists chat new"), "remove": true])
+        XCTAssertFalse(gone.failed, gone.text)
+        XCTAssertFalse(session.playlistGroups.contains { $0.name == "Lists chat new" })
+        XCTAssertEqual(session.loosePlaylists.filter { ids.contains(DJToolDesk.id(folder: $0)) }.count, 2)
+        for (tool, input) in [("organize_playlists", ["playlists": ["f0"], "folder": "x"]), ("organize_playlists", [:]), ("edit_playlist_folder", ["folder": "nowhere", "remove": true]),
+                              ("edit_playlist_folder", ["folder": "Lists chat folder"]), ("edit_playlist_folder", ["folder": "Lists chat folder", "new_name": "y", "remove": true])] as [(String, [String: Any])] {
+            let wrong = await desk.answer(tool, input)
+            XCTAssertTrue(wrong.failed, tool)
+        }
+    }
+
+    func testAChatTakesTracksOutOfAPlaylistAndTheyComeBackInPlace() async throws {
+        let desk = DJToolDesk(session: session, store: TabStore()), lists = try sources()
+        guard case .folder(let a) = lists[0].id, case .folder(let b) = lists[1].id else { return XCTFail("not playlists") }
+        func id(_ url: URL) -> String { session.names.id(of: url) }
+        let before = session.folders[b]
+        let other = await desk.answer("remove_from_playlist", ["playlist": DJToolDesk.id(folder: a), "tracks": [id(songs[0]), id(songs[1])]])
+        XCTAssertTrue(other.failed, "one of them is not there")
+        XCTAssertEqual(session.folders[a], [songs[2], songs[0]])
+        let out = await desk.answer("remove_from_playlist", ["playlist": DJToolDesk.id(folder: b), "tracks": [id(songs[0]), id(songs[3])]])
+        XCTAssertFalse(out.failed, out.text)
+        XCTAssertEqual(session.folders[b], [songs[1]])
+        session.takeBack?()
+        XCTAssertEqual(session.folders[b], before)
     }
 
     func testAChatGathersAndThenMakesTheSet() async throws {

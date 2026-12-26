@@ -72,7 +72,9 @@ final class DJToolDesk {
         case "list_playlists": return playlists
         case "get_playlist": return try playlist(input)
         case "add_to_playlist": return try addToPlaylist(input)
+        case "remove_from_playlist": return try removeFromPlaylist(input)
         case "organize_playlists": return try organize(input)
+        case "edit_playlist_folder": return try editFolder(input)
         case "track_details": return try await details(track(input))
         case "analyze_tracks": return try await analyze(input)
         case "split_stems": return try await split(track(input))
@@ -222,9 +224,27 @@ final class DJToolDesk {
         return "Done. \(list.deletingPathExtension().lastPathComponent) has \(session.folders[list]?.count ?? 0) tracks."
     }
 
-    /// Puts playlists in a folder, which is made when there is none with this name, or takes them out.
+    private func removeFromPlaylist(_ input: [String: Any]) throws -> String {
+        let id = input["playlist"] as? String ?? ""
+        guard let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else {
+            throw Refusal(text: "Tracks only leave playlists of Mocawave, not folders and not rekordbox. See list_playlists.")
+        }
+        guard let ids = input["tracks"] as? [Any], !ids.isEmpty else { throw Refusal(text: "Give at least one track id.") }
+        let inside = Set(session.folders[list] ?? []), tracks = try ids.map { try track(["track": $0]) }
+        guard tracks.allSatisfy(inside.contains) else { throw Refusal(text: "Not every one of these tracks is in \(session.listName(list)). Nothing changed. See get_playlist.") }
+        session.removeFromPlaylist(tracks, list)
+        return "Done. \(session.listName(list)) has \(session.folders[list]?.count ?? 0) tracks. The songs stay in the library."
+    }
+
+    /// A folder of playlists, by its id or its name.
+    private func group(_ name: String) -> String? {
+        session.playlistGroups.map(\.name).first { Self.id(group: $0) == name || $0.caseInsensitiveCompare(DJPlaylist.clean(name)) == .orderedSame }
+    }
+
+    /// Puts playlists in a folder, which is made when there is none with this name, or takes them out. Without playlists it only makes the folder.
     private func organize(_ input: [String: Any]) throws -> String {
-        guard let ids = input["playlists"] as? [Any], !ids.isEmpty else { throw Refusal(text: "Give at least one playlist id.") }
+        let ids = input["playlists"] as? [Any] ?? []
+        guard !ids.isEmpty || input["folder"] != nil else { throw Refusal(text: "Give playlist ids, the name of a folder, or both.") }
         let lists = try ids.map { id -> URL in
             guard let id = id as? String, let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else {
                 throw Refusal(text: "There is no playlist of Mocawave with the id \(id). Folders of the Mac and rekordbox stay as they are. See list_playlists.")
@@ -235,11 +255,22 @@ final class DJToolDesk {
             session.put(lists, in: nil)
             return "Done. \(lists.count) playlists are in no folder now."
         }
-        let name = try word(input, "folder")
-        let known = session.playlistGroups.map(\.name).first { Self.id(group: $0) == name || $0.caseInsensitiveCompare(DJPlaylist.clean(name)) == .orderedSame }
-        let group = try known ?? session.shelf.makeGroup(name)
+        let name = try word(input, "folder"), group = try group(name) ?? session.shelf.makeGroup(name)
         session.put(lists, in: group)
         return "Done. The folder \(group) is \(Self.id(group: group)) and has \(session.playlists(in: group).count) playlists."
+    }
+
+    private func editFolder(_ input: [String: Any]) throws -> String {
+        guard let old = group(try word(input, "folder")) else { throw Refusal(text: "There is no folder of playlists with this name or id. See list_playlists.") }
+        let remove = input["remove"] as? Bool == true
+        guard remove != (input["new_name"] != nil) else { throw Refusal(text: "Give new_name or remove, one of them.") }
+        if remove {
+            let count = session.playlists(in: old).count
+            session.removeGroup(old)
+            return "Done. The folder \(old) is gone and its \(count) playlists are in the list, in no folder."
+        }
+        let name = try session.renameGroup(old, word(input, "new_name"))
+        return "Done. \(old) is called \(name) now, and its id is \(Self.id(group: name))."
     }
 
     static func id(group: String) -> String { "g" + DJTrackNames.short(URL(fileURLWithPath: "/Mocawave/Folders/" + group)) }
