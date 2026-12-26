@@ -13,6 +13,8 @@ final class DJBrowserSession: ObservableObject {
         case opened
         case pending
         case folder(URL)
+        /// A folder of playlists, by name.
+        case group(String)
         case liveSet(UUID)
         case smart(UUID)
         case tag(String)
@@ -205,7 +207,7 @@ final class DJBrowserSession: ObservableObject {
                 if !allTracks.contains(selection) { self.selection = nil }
             case .favorites:
                 if !favorites.contains(selection) { self.selection = nil }
-            case .opened, .pending, .liveSet, .smart, .tag, .rekordbox, .discover: break
+            case .opened, .pending, .liveSet, .group, .smart, .tag, .rekordbox, .discover: break
             }
         }
     }
@@ -459,11 +461,14 @@ final class DJBrowserSession: ObservableObject {
         if case .rekordbox(let id) = source { readRekordbox(id) }
     }
 
+    var isGroup: Bool { if case .group = source { return true } else { return false } }
+
     /// Sets, folders and playlists may be gone, and the page on screen is not a step.
     private func exists(_ page: Page) -> Bool {
         guard page.source != source else { return false }
         switch page.source {
         case .folder(let url): return folders[url] != nil
+        case .group(let name): return shelf.groups(of: playlistURLs).contains(name)
         case .liveSet(let id): return sets.sets.contains { $0.id == id }
         case .smart(let id): return signals.book.folders.contains { $0.id == id }
         case .rekordbox(let id): return rekordbox.playlist(id) != nil
@@ -496,6 +501,9 @@ struct DJBrowserView: View {
     @State private var windowRef: NSWindow?
     @FocusState private var searchFocused: Bool
     @State private var draggedTrack: URL?
+    @State private var draggedList: URL?
+    /// Folders of playlists that are closed. A line each: a name never has one.
+    @AppStorage("DJSidebar.closedGroups") private var closedGroups = ""
     @State private var insertion: PlaylistInsertion?
     @State private var lastFound: DJSearchFound?
     /// Not observed here: only the card follows the pointer.
@@ -585,6 +593,8 @@ struct DJBrowserView: View {
             DJTableFooter(summary: summary) {
                 if case .folder(let list) = session.source {
                     DJExportButton(session: session, store: store, item: .list(list)).id(list)
+                } else if case .group(let group) = session.source {
+                    DJExportButton(session: session, store: store, item: .group(group)).id(group)
                 }
                 if let start = setStart {
                     DJMakeSetButton(session: session, start: start) { set, left in open(set: set, left: left) }.id(session.source)
@@ -604,7 +614,7 @@ struct DJBrowserView: View {
     /// The page as the start of a set, when it is a list somebody chose.
     private var setStart: DJSetSource? {
         switch session.source {
-        case .all, .folder, .rekordbox, .smart, .favorites, .tag:
+        case .all, .folder, .group, .rekordbox, .smart, .favorites, .tag:
             let tracks = plainTracks
             return tracks.isEmpty ? nil : DJSetSource(id: session.source, name: libraryTitle, tracks: tracks)
         case .opened, .pending, .liveSet, .discover: return nil
@@ -629,6 +639,7 @@ struct DJBrowserView: View {
         case .pending: return String(localized: "Metadata queue")
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): return tag
+        case .group(let name): return name
         case .rekordbox(let id): return session.rekordbox.playlist(id)?.name ?? "rekordbox"
         case .folder(let url):
             return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
@@ -667,6 +678,7 @@ struct DJBrowserView: View {
         case .opened: urls = Set(openTracks)
         case .pending: return session.queue.pending
         case .folder(let url): return session.folders[url] ?? []
+        case .group(let name): return session.tracks(in: name)
         case .liveSet(let id): return liveSets.sets.first { $0.id == id }?.order ?? []
         case .tag(let tag): return session.tracks(tagged: tag)
         case .rekordbox(let id): return session.rekordboxTracks(id)
@@ -879,10 +891,15 @@ struct DJBrowserView: View {
                 if showsSets { setRows }
             }
             DJSidebarSection(title: "Folders & playlists", open: $showsFolders) {
-                Button { session.making = .init(kind: .playlist) } label: { Image(systemName: "plus").frame(width: 20, height: 18).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .help("New playlist").accessibilityLabel("New playlist")
+                Menu {
+                    Button("New Playlist…") { session.making = .init(kind: .playlist) }
+                    Button("New Playlist Folder…") { session.making = .init(kind: .group) }
+                } label: { Image(systemName: "plus") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 20, height: 18)
+                    .help("New playlist or folder").accessibilityLabel("New playlist or folder")
             }
+            // Dropped on the title, a playlist leaves its folder.
+            .takesTrack($draggedList) { session.put([$0], in: nil) }
             if showsFolders {
             if session.folderStore.unavailableCount > 0 {
                 Text("Some saved folders are unavailable. Reconnect them or add them again.")
@@ -907,35 +924,12 @@ struct DJBrowserView: View {
                     .padding(.horizontal, 10)
             }
                 VStack(alignment: .leading, spacing: 1) {
-                    ForEach(session.folders.keys.sorted { $0.path < $1.path }, id: \.self) { folder in
-                        sourceRow(session.playlistURLs.contains(folder) ? folder.deletingPathExtension().lastPathComponent : folder.lastPathComponent,
-                                  icon: session.playlistURLs.contains(folder) ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
-                                  source: .folder(folder), tint: .secondary)
-                            .help(session.shelf.owns(folder) ? folder.deletingPathExtension().lastPathComponent : folder.path)
-                            .takesTrack($draggedTrack) { track in
-                                if session.playlistURLs.contains(folder) { session.add([track], toPlaylist: folder) } else { session.add(track, toFolder: folder) }
-                            }
-                            .contextMenu {
-                                if !session.playlistURLs.contains(folder) {
-                                    Button("Rescan Folder") { addFolders([folder], remember: false) }
-                                        .disabled(session.scanning.contains(folder))
-                                } else if session.shelf.owns(folder) {
-                                    Button("Delete Playlist…") { playlistToDelete = folder }
-                                }
-                            }
-                        if session.scanFailures.contains(folder) {
-                            Text("Could not scan folder. Rescan to retry.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .padding(.leading, 34)
-                        }
-                        if let status = session.playlistStatus[folder] {
-                            Text(status)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .padding(.leading, 34)
-                        }
+                    ForEach(session.playlistGroups) { group in
+                        groupRow(group)
+                        if !isClosed(group.name) { ForEach(group.lists, id: \.self) { folderRow($0, depth: 1) } }
                     }
+                    ForEach(session.loosePlaylists, id: \.self) { folderRow($0) }
+                    ForEach(session.diskFolders, id: \.self) { folderRow($0) }
                 }
             }
             DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
@@ -984,6 +978,69 @@ struct DJBrowserView: View {
         }
         .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func isClosed(_ group: String) -> Bool { closedGroups.components(separatedBy: "\n").contains(group) }
+
+    private func fold(_ group: String) {
+        let closed = closedGroups.components(separatedBy: "\n").filter { !$0.isEmpty }
+        withAnimation(MocaMotion.state) { closedGroups = (closed.contains(group) ? closed.filter { $0 != group } : closed + [group]).joined(separator: "\n") }
+    }
+
+    /// Opens all its playlists as one page. The arrow shows them under it.
+    private func groupRow(_ group: DJPlaylistGroup) -> some View {
+        DJSidebarRow(title: group.name, icon: "folder.fill", tint: .secondary, selected: session.source == .group(group.name),
+                     expanded: !isClosed(group.name), fold: { fold(group.name) }) { session.open(.group(group.name)) }
+            .help("\(group.name) · \(group.lists.count) playlists")
+            .takesTrack($draggedList) { list in
+                session.put([list], in: group.name)
+                if isClosed(group.name) { fold(group.name) }
+            }
+            .contextMenu {
+                Button("Rename Folder…") { session.making = .init(kind: .group, old: group.name) }
+                Button("Remove Folder") { session.removeGroup(group.name) }
+            }
+    }
+
+    @ViewBuilder private func folderRow(_ folder: URL, depth: Int = 0) -> some View {
+        let isList = session.playlistURLs.contains(folder)
+        sourceRow(session.listName(folder), icon: isList ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
+                  source: .folder(folder), tint: .secondary, depth: depth, carry: isList ? { carry(list: folder) } : nil)
+            .help(session.shelf.owns(folder) ? session.listName(folder) : folder.path)
+            .takesTrack($draggedTrack) { track in
+                if isList { session.add([track], toPlaylist: folder) } else { session.add(track, toFolder: folder) }
+            }
+            .contextMenu {
+                if isList {
+                    let current = session.shelf.group(of: folder)
+                    Menu("Move to Folder") {
+                        ForEach(session.playlistGroups) { group in
+                            Button((group.name == current ? "✓ " : "") + group.name) { session.put([folder], in: group.name) }.disabled(group.name == current)
+                        }
+                        Button("New Playlist Folder…") { session.making = .init(kind: .group, list: folder) }
+                    }
+                    if current != nil { Button("Take Out of the Folder") { session.put([folder], in: nil) } }
+                    if session.shelf.owns(folder) {
+                        Divider()
+                        Button("Delete Playlist…") { playlistToDelete = folder }
+                    }
+                } else {
+                    Button("Rescan Folder") { addFolders([folder], remember: false) }
+                        .disabled(session.scanning.contains(folder))
+                }
+            }
+        if session.scanFailures.contains(folder) { note(Text("Could not scan folder. Rescan to retry."), depth) }
+        if let status = session.playlistStatus[folder] { note(Text(verbatim: status), depth) }
+    }
+
+    private func note(_ text: Text, _ depth: Int) -> some View {
+        text.font(.caption).foregroundColor(.secondary).padding(.leading, 34 + CGFloat(depth) * 14)
+    }
+
+    private func carry(list: URL) -> NSItemProvider {
+        let provider = carry(list)
+        (draggedTrack, draggedList) = (nil, list)
+        return provider
     }
 
     private var setRows: some View {
@@ -1079,11 +1136,12 @@ struct DJBrowserView: View {
         .accessibilityLabel(label)
     }
 
-    private func sourceRow(_ title: String, icon: String, count: Int?, source target: DJBrowserSession.Source, tint: Color = .accentColor) -> some View {
+    private func sourceRow(_ title: String, icon: String, count: Int?, source target: DJBrowserSession.Source, tint: Color = .accentColor,
+                           depth: Int = 0, carry: (() -> NSItemProvider)? = nil) -> some View {
         var working = false
         if case .folder(let url) = target { working = session.scanning.contains(url) }
         return DJSidebarRow(title: title, icon: icon, tint: tint, count: count.map(String.init),
-                            selected: session.source == target || target == .all && session.source == .favorites, working: working) { session.open(target) }
+                            selected: session.source == target || target == .all && session.source == .favorites, depth: depth, working: working, carry: carry) { session.open(target) }
     }
 
     /// At the right end of the header, on every page.
@@ -1146,7 +1204,7 @@ struct DJBrowserView: View {
                         .foregroundColor(.secondary)
                     Text("No tracks")
                         .font(.headline)
-                    Text(session.source == .pending ? "No tracks waiting for metadata." : session.source == .favorites ? "Tracks with 4 and 5 stars show up here." : "Drop the folder containing your audio files to load tracks.")
+                    Text(session.source == .pending ? "No tracks waiting for metadata." : session.source == .favorites ? "Tracks with 4 and 5 stars show up here." : session.isGroup ? "Drag playlists onto this folder in the left menu." : "Drop the folder containing your audio files to load tracks.")
                         .foregroundColor(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1236,7 +1294,7 @@ struct DJBrowserView: View {
 
     /// To another place in the list, or to a set, playlist or folder in the left menu.
     private func carry(_ url: URL) -> NSItemProvider {
-        draggedTrack = url
+        (draggedTrack, draggedList) = (url, nil)
         insertion = nil
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: DJCarried.type.identifier, visibility: .ownProcess) { completion in

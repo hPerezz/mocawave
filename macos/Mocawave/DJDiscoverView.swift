@@ -85,6 +85,7 @@ extension DJBrowserSession {
         case .liveSet(let id): return sets.sets.first { $0.id == id }?.name ?? ""
         case .smart(let id): return signals.book.folders.first { $0.id == id }?.name ?? ""
         case .tag(let tag): return tag
+        case .group(let name): return name
         case .rekordbox(let id): return rekordbox.playlist(id)?.name ?? ""
         default: return ""
         }

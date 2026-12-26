@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 extension DJBrowserSession {
@@ -238,6 +239,9 @@ extension DJBrowserSession {
             case .playlist:
                 let list = try makePlaylist(name, tracks)
                 if tracks.isEmpty { open(.folder(list)) }
+            case .group:
+                try makeGroup(name, new)
+                return nil
             case .folder:
                 // The copy tells how it went by itself.
                 try makeFolder(name, new.track)
@@ -249,6 +253,69 @@ extension DJBrowserSession {
         } catch { return error.localizedDescription }
         importFeedback = tracks.isEmpty ? nil : String(localized: "Added to “\(name)”")
         return nil
+    }
+}
+
+/// A folder with playlists in it, which leaves for rekordbox in one go.
+struct DJPlaylistGroup: Identifiable, Equatable {
+    let name: String
+    let lists: [URL]
+    var id: String { name }
+}
+
+extension DJBrowserSession {
+    private func byName(_ lists: some Sequence<URL>) -> [URL] {
+        lists.sorted { a, b in
+            let order = listName(a).localizedStandardCompare(listName(b))
+            return order == .orderedSame ? a.path < b.path : order == .orderedAscending
+        }
+    }
+
+    var playlistGroups: [DJPlaylistGroup] {
+        let inside = Dictionary(grouping: playlistURLs) { shelf.group(of: $0) }
+        return shelf.groups(of: playlistURLs).map { .init(name: $0, lists: byName(inside[$0] ?? [])) }
+    }
+
+    /// Playlists in no folder, by name.
+    var loosePlaylists: [URL] { byName(playlistURLs.filter { shelf.group(of: $0) == nil }) }
+
+    func playlists(in group: String) -> [URL] { byName(playlistURLs.filter { shelf.group(of: $0) == group }) }
+
+    /// One playlist after the other, each song once.
+    func tracks(in group: String) -> [URL] {
+        var seen = Set<URL>()
+        return playlists(in: group).flatMap { folders[$0] ?? [] }.filter { seen.insert($0).inserted }
+    }
+
+    fileprivate func makeGroup(_ name: String, _ new: DJNewList) throws {
+        if let old = new.old {
+            let name = try shelf.renameGroup(old, name)
+            objectWillChange.send()
+            if source == .group(old) { source = .group(name) }
+            return
+        }
+        let group = try shelf.makeGroup(name)
+        objectWillChange.send()
+        if let list = new.list { shelf.put([list], in: group) } else { open(.group(group)) }
+    }
+
+    func put(_ lists: [URL], in group: String?) {
+        shelf.put(lists, in: group)
+        objectWillChange.send()
+    }
+
+    /// The playlists stay in the menu, and one click puts them back.
+    func removeGroup(_ group: String) {
+        let lists = playlists(in: group)
+        shelf.removeGroup(group)
+        objectWillChange.send()
+        if source == .group(group) { source = .all }
+        importFeedback = String(localized: "“\(group)” is gone, its playlists stay")
+        takeBack = { [weak self] in
+            guard let self, let name = try? self.shelf.makeGroup(group) else { return }
+            self.put(lists, in: name)
+            self.importFeedback = nil
+        }
     }
 }
 
@@ -271,7 +338,7 @@ struct DJNewListSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(new.kind == .set ? "New set" : new.kind == .folder ? "New folder" : "New playlist").font(.system(size: 13, weight: .semibold))
+            Text(new.old != nil ? "Rename folder" : new.kind == .set ? "New set" : new.kind == .playlist ? "New playlist" : new.kind == .group ? "New playlist folder" : "New folder").font(.system(size: 13, weight: .semibold))
             TextField("Name", text: $name).textFieldStyle(.roundedBorder).focused($focused).onSubmit(save)
             if new.kind == .playlist, problem == nil {
                 Label(cloud.reaches ? "Goes to your cloud account" : "Stays in Mocawave until you use the cloud, in Settings", systemImage: cloud.reaches ? "icloud" : "icloud.slash")
@@ -284,10 +351,10 @@ struct DJNewListSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Create", action: save).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(new.old == nil ? "Create" : "Rename", action: save).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(16).frame(width: 300)
-        .onAppear { focused = true }
+        .onAppear { name = new.old ?? ""; focused = true }
     }
 }

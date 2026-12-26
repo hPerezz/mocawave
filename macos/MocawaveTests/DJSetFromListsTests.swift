@@ -93,6 +93,66 @@ final class DJSetFromListsTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: third.library, encoding: .utf8).contains("Name=\"Lists B\""))
     }
 
+    func testAFolderOfPlaylistsGoesWholeAndKeepsItsPlaceLater() async throws {
+        let lists = try sources(), music = root.appendingPathComponent("Music", isDirectory: true), store = TabStore()
+        guard case .folder(let a) = lists[0].id, case .folder(let b) = lists[1].id else { return XCTFail("not playlists") }
+        let empty = try session.makePlaylist("Lists empty", []), name = "Lists night"
+        XCTAssertNil(session.make(.init(kind: .group, list: a), called: name))
+        session.put([b, empty], in: name)
+        defer { session.shelf.removeGroup(name); session.discardPlaylist(empty) }
+        XCTAssertEqual(session.playlists(in: name), [a, b, empty])
+        XCTAssertFalse(session.loosePlaylists.contains(a))
+        let whole = try await DJSetExport.run(.group(name), session: session, store: store, library: session.sets, level: false, music: music) { _ in }
+        XCTAssertEqual([whole.lists, whole.tracks, whole.left], [2, session.tracks(in: name).count, 0])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: whole.folder.path).sorted(), ["Lists A.m3u8", "Lists B.m3u8"])
+        func tree(_ file: URL) throws -> [String] {
+            try XMLDocument(contentsOf: file).nodes(forXPath: "/DJ_PLAYLISTS/PLAYLISTS//NODE[@Type='1']").compactMap { node in
+                var names: [String] = [], at: XMLNode? = node
+                while let element = at as? XMLElement, let name = element.attribute(forName: "Name")?.stringValue { names.insert(name, at: 0); at = element.parent }
+                return names.joined(separator: "/")
+            }
+        }
+        let paths = ["ROOT/Mocawave/Lists night/Lists A", "ROOT/Mocawave/Lists night/Lists B"]
+        XCTAssertEqual(try tree(whole.library).filter { $0.contains("Lists") }, paths)
+        let folder = try XMLDocument(contentsOf: whole.library).nodes(forXPath: "//NODE[@Name='Lists night']/@Count").first?.stringValue
+        XCTAssertEqual(folder, "2")
+        // One of them alone, later: both are still in their folder.
+        let one = try await DJSetExport.run(.list(b), session: session, store: store, library: session.sets, level: false, music: music) { _ in }
+        XCTAssertEqual(Set(try tree(one.library).filter { $0.contains("Lists") }), Set(paths))
+        // Taken away and back again.
+        session.source = .group(name)
+        session.removeGroup(name)
+        XCTAssertEqual(session.source, .all)
+        XCTAssertTrue(session.loosePlaylists.contains(a))
+        session.takeBack?()
+        XCTAssertEqual(session.playlists(in: name), [a, b, empty])
+    }
+
+    func testNothingInRekordboxSharesANameInOneFolder() {
+        func url(_ n: Int) -> URL { URL(fileURLWithPath: "/tmp/lists/\(n).m3u8") }
+        let names = DJSetExport.names([(url(2), "Rio", nil), (url(1), "rio", "Night"), (url(3), "Rio", "Night"), (url(4), "Rio", "Rio")], sets: ["Rio"])
+        XCTAssertEqual((1...4).map { names[url($0)]!.list }, ["rio", "Rio (playlist)", "Rio (playlist)", "Rio"])
+        XCTAssertEqual((1...4).map { names[url($0)]!.group }, ["Night", nil, "Night", "Rio (playlists)"])
+    }
+
+    func testAChatPutsPlaylistsInAFolderAndTakesThemOut() async throws {
+        let desk = DJToolDesk(session: session, store: TabStore()), ids = try sources().compactMap { source -> String? in
+            if case .folder(let list) = source.id { return DJToolDesk.id(folder: list) } else { return nil }
+        }
+        let made = await desk.answer("organize_playlists", ["playlists": ids, "folder": "Lists chat folder"])
+        XCTAssertFalse(made.failed, made.text)
+        defer { session.shelf.removeGroup("Lists chat folder") }
+        let group = DJToolDesk.id(group: "Lists chat folder"), listed = await desk.answer("list_playlists", [:])
+        XCTAssertTrue(listed.text.contains("\(group) | Mocawave folder of playlists | Lists chat folder | 2 playlists") && listed.text.contains("Lists chat folder › Lists A"), listed.text)
+        let all = await desk.answer("get_playlist", ["playlist": group])
+        XCTAssertFalse(all.failed, all.text)
+        let out = await desk.answer("organize_playlists", ["playlists": ids])
+        XCTAssertFalse(out.failed, out.text)
+        XCTAssertEqual(session.playlists(in: "Lists chat folder"), [])
+        let wrong = await desk.answer("organize_playlists", ["playlists": ["f0"], "folder": "x"])
+        XCTAssertTrue(wrong.failed)
+    }
+
     func testAChatGathersAndThenMakesTheSet() async throws {
         let desk = DJToolDesk(session: session, store: TabStore()), ids = try sources().compactMap { source -> String? in
             if case .folder(let list) = source.id { return DJToolDesk.id(folder: list) } else { return nil }

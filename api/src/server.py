@@ -25,7 +25,7 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/invite      {} -> {"code"}, from whoever may invite
     POST /cloud/leave       {} -> the state
     POST /cloud/look        {"root", "files": {name: [size, changed]}} -> {"want": [names]}, the app's own files to hand over
-    POST /cloud/playlists   {} -> {"playlists": [{"id", "name", "tracks": [paths], "changed", "gone"}]}, the ones made in Mocawave
+    POST /cloud/playlists   {} -> {"playlists": [{"id", "name", "tracks": [paths], "changed", "gone", "folder"}]}, the ones made in Mocawave
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
     POST /discover/find     {"tracks": [{"path", "artist", "title", "genres", "stars"}], "look", "new_artists", "wishlist", "alike", "page", "skip"} -> {"known", "found": [...], "next"}, new music, see discover.py

@@ -205,7 +205,7 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
         # A track of another Mac keeps the name the cloud gave it.
         tracks = [t[6:] if t.startswith("cloud:") else row(t) for t in p["tracks"]]
         left["playlist entries whose file is gone"] += tracks.count(None)
-        out["playlists"].append({"id": p["id"].lower(), "name": p["name"], "tracks": [t for t in tracks if t], "changed": p["changed"], "gone": bool(p.get("gone"))})
+        out["playlists"].append({"id": p["id"].lower(), "name": p["name"], "tracks": [t for t in tracks if t], "changed": p["changed"], "gone": bool(p.get("gone")), "folder": p.get("folder")})
     for f in store["DJTags"].get("folders", []):
         out["folders"].append({"id": f["id"].lower(), "name": f["name"], "why": f.get("why"), "tracks": list(dict.fromkeys(t for p in f["paths"] if (t := row(p))))})
     return dict(out), {k: v for k, v in left.items() if v}

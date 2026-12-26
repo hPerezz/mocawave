@@ -40,9 +40,9 @@ nonisolated enum DJTimedSetExport {
         return file
     }
 
-    /// The order alone, for any other player. A list exported again replaces its own file.
-    static func saveList(name: String, paths: [String], musicRoot: URL) throws -> URL {
-        let base = safeName(name), folder = musicRoot.appendingPathComponent("Mocawave/Exports/\(base)", isDirectory: true)
+    /// The order alone, for any other player. A list exported again replaces its own file. The lists of one folder go together.
+    static func saveList(name: String, paths: [String], group: String? = nil, musicRoot: URL) throws -> URL {
+        let base = safeName(name), folder = musicRoot.appendingPathComponent("Mocawave/Exports/\(group.map(safeName) ?? base)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data((paths.joined(separator: "\n") + "\n").utf8).write(to: folder.appendingPathComponent("\(base).m3u8"), options: .atomic)
         return folder

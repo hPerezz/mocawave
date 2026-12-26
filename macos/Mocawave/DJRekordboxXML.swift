@@ -17,6 +17,8 @@ nonisolated enum DJRekordboxXML {
     struct Playlist {
         let name: String
         let tracks: [Track]
+        /// The folder it is in, inside the one of the document.
+        var folder: String? = nil
     }
 
     enum EncodingError: Error {
@@ -46,7 +48,8 @@ nonisolated enum DJRekordboxXML {
     static func encode(playlists: [Playlist], folder: String?) throws -> Report {
         var identifiers: [String: Int] = [:]
         var collection: [String] = []
-        var nodes: [String] = []
+        // A folder stands where its first playlist is.
+        var branches: [(folder: String?, lists: [[String]])] = []
         var markCount = 0
         var entryCount = 0
         var withoutCues: [URL] = []
@@ -114,13 +117,17 @@ nonisolated enum DJRekordboxXML {
                 collection.append("  </TRACK>")
             }
             entryCount += references.count
-            nodes.append("    <NODE Type=\"1\" Name=\"\(playlistName)\" KeyType=\"0\" Entries=\"\(references.count)\">")
-            nodes += references
-            nodes.append("    </NODE>")
+            let node = ["    <NODE Type=\"1\" Name=\"\(playlistName)\" KeyType=\"0\" Entries=\"\(references.count)\">"] + references + ["    </NODE>"]
+            if let folder = playlist.folder, let branch = branches.firstIndex(where: { $0.folder == folder }) { branches[branch].lists.append(node) }
+            else { branches.append((playlist.folder, [node])) }
+        }
+        var nodes = try branches.flatMap { branch -> [String] in
+            guard let folder = branch.folder else { return branch.lists.flatMap { $0 } }
+            return ["    <NODE Type=\"0\" Name=\"\(try attribute(folder))\" Count=\"\(branch.lists.count)\">"] + branch.lists.flatMap { $0 } + ["    </NODE>"]
         }
 
         if let folder {
-            nodes = ["    <NODE Type=\"0\" Name=\"\(try attribute(folder))\" Count=\"\(playlists.count)\">"]
+            nodes = ["    <NODE Type=\"0\" Name=\"\(try attribute(folder))\" Count=\"\(branches.count)\">"]
                 + nodes + ["    </NODE>"]
         }
         let lines = [
@@ -131,7 +138,7 @@ nonisolated enum DJRekordboxXML {
         ] + collection + [
             "</COLLECTION>",
             "<PLAYLISTS>",
-            "  <NODE Type=\"0\" Name=\"ROOT\" Count=\"\(folder == nil ? playlists.count : 1)\">"
+            "  <NODE Type=\"0\" Name=\"ROOT\" Count=\"\(folder == nil ? branches.count : 1)\">"
         ] + nodes + [
             "  </NODE>",
             "</PLAYLISTS>",

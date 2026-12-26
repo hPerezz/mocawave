@@ -288,7 +288,7 @@ class Cloud:
         user = (self.session() or {}).get("user")
         if not user:
             raise Problem("signed_out", "Sign in to use the cloud.")
-        rows = self.ask(f"/rest/v1/playlists?select=id,name,tracks,changed,gone&owner=eq.{user}", headers={"Accept-Profile": "mocawave"})
+        rows = self.ask(f"/rest/v1/playlists?select=id,name,tracks,changed,gone,folder&owner=eq.{user}", headers={"Accept-Profile": "mocawave"})
         here = {}
         for path, known_as in sorted(read(self.folder / "ids.json", {}).items(), key=lambda item: (not os.path.isfile(item[0]), item[0])):
             if known_as[2]:

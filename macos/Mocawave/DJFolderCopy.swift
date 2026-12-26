@@ -121,9 +121,10 @@ private struct DJTakesTrack: ViewModifier {
 /// What follows the mouse.
 struct DJCarriedLabel: View {
     let title: String
+    var icon = "music.note"
 
     var body: some View {
-        Label { Text(verbatim: title).lineLimit(1) } icon: { Image(systemName: "music.note") }
+        Label { Text(verbatim: title).lineLimit(1) } icon: { Image(systemName: icon) }
             .font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
             .padding(.horizontal, 10).frame(height: 26).frame(maxWidth: 240).fixedSize(horizontal: true, vertical: false)
             .background(Color.accentColor, in: Capsule())

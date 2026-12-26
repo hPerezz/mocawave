@@ -1,10 +1,13 @@
 import Foundation
 
-/// A set, playlist or folder waiting for its name, with the track it starts with if there is one.
+/// A set, playlist or folder waiting for its name, with the track it starts with if there is one. A group is a folder of playlists.
 struct DJNewList: Equatable {
-    enum Kind { case set, playlist, folder }
+    enum Kind { case set, playlist, folder, group }
     let kind: Kind
     var track: URL?
+    /// The playlist that goes in the new group, and the name of a group that is getting another.
+    var list: URL?
+    var old: String?
 }
 
 /// Playlists made in Mocawave, and the tracks added to or taken out of playlists that came from somewhere else. Those files
@@ -21,6 +24,11 @@ struct DJNewList: Equatable {
     /// By the path of the playlist, what was taken out of it here.
     private var left: [String: [String]]
     private(set) var mine: [DJPlaylist]
+    private let guestsKey = "DJPlaylistShelf.guestGroups.v1", vacantKey = "DJPlaylistShelf.vacantGroups.v1"
+    /// The group of each playlist that came from somewhere else, by its path. One made here says its own.
+    private var guests: [String: String]
+    /// Groups with no playlist in them yet, or no longer.
+    private var vacant: [String]
     /// The artist changed something here, and something new came from the cloud.
     var onChange: () -> Void = {}
     var onArrival: () -> Void = {}
@@ -31,6 +39,8 @@ struct DJNewList: Equatable {
         self.defaults = defaults
         added = defaults.dictionary(forKey: key) as? [String: [String]] ?? [:]
         left = defaults.dictionary(forKey: leftKey) as? [String: [String]] ?? [:]
+        guests = defaults.dictionary(forKey: guestsKey) as? [String: String] ?? [:]
+        vacant = defaults.stringArray(forKey: vacantKey) ?? []
         mine = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([DJPlaylist].self, from: $0) } ?? []
         bringFiles(root)
     }
@@ -151,7 +161,77 @@ struct DJNewList: Equatable {
         guard let index = index(playlist) else { return }
         mine[index].gone = true
         mine[index].changed = Date().timeIntervalSince1970
+        if let group = mine[index].folder { keepVacant(group); keepGroups() }
         changed()
+    }
+
+    // MARK: Folders of playlists
+
+    func group(of playlist: URL) -> String? { index(playlist).map { mine[$0].folder } ?? guests[playlist.path] }
+
+    /// The groups these playlists are in, and the ones still waiting for a playlist.
+    func groups(of playlists: Set<URL>) -> [String] {
+        Set(playlists.compactMap(group) + vacant).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func used(_ group: String) -> Bool { mine.contains { $0.gone != true && $0.folder == group } || guests.values.contains(group) }
+
+    private func keepVacant(_ group: String) { if !used(group), !vacant.contains(group) { vacant.append(group) } }
+
+    private func freeGroup(_ name: String, except old: String? = nil) throws -> String {
+        let clean = DJPlaylist.clean(name)
+        guard !clean.isEmpty else { throw Problem(errorDescription: String(localized: "Give it a name.")) }
+        let taken = Set(mine.filter { $0.gone != true }.compactMap(\.folder) + guests.values + vacant)
+        guard !taken.contains(where: { $0 != old && $0.caseInsensitiveCompare(clean) == .orderedSame }) else {
+            throw Problem(errorDescription: String(localized: "There is already a folder called “\(clean)”."))
+        }
+        return clean
+    }
+
+    func makeGroup(_ name: String) throws -> String {
+        let name = try freeGroup(name)
+        vacant.append(name)
+        keepGroups()
+        return name
+    }
+
+    /// Only the list moves. nil takes it out of the group it is in.
+    func put(_ playlists: [URL], in group: String?) {
+        let now = Date().timeIntervalSince1970
+        var left = Set<String>()
+        for playlist in playlists where self.group(of: playlist) != group {
+            if let old = self.group(of: playlist) { left.insert(old) }
+            if let index = index(playlist) { mine[index].folder = group; mine[index].changed = now } else { guests[playlist.path] = group }
+        }
+        left.sorted().forEach(keepVacant)
+        if let group, used(group) { vacant.removeAll { $0 == group } }
+        keepGroups()
+        changed()
+    }
+
+    func renameGroup(_ old: String, _ name: String) throws -> String {
+        let name = try freeGroup(name, except: old)
+        guard name != old else { return old }
+        for index in mine.indices where mine[index].folder == old && mine[index].gone != true { mine[index].folder = name; mine[index].changed = Date().timeIntervalSince1970 }
+        guests = guests.mapValues { $0 == old ? name : $0 }
+        vacant = vacant.map { $0 == old ? name : $0 }
+        keepGroups()
+        changed()
+        return name
+    }
+
+    /// The playlists stay, outside.
+    func removeGroup(_ group: String) {
+        for index in mine.indices where mine[index].folder == group && mine[index].gone != true { mine[index].folder = nil; mine[index].changed = Date().timeIntervalSince1970 }
+        guests = guests.filter { $0.value != group }
+        vacant.removeAll { $0 == group }
+        keepGroups()
+        changed()
+    }
+
+    private func keepGroups() {
+        defaults.set(guests, forKey: guestsKey)
+        defaults.set(vacant, forKey: vacantKey)
     }
 
     /// Lists of any origin that went to rekordbox, by their address. Later exports keep them in the shared file.
@@ -186,6 +266,7 @@ struct DJNewList: Equatable {
         var next = mine
         for var item in cloud {
             item.name = DJPlaylist.clean(item.name)
+            item.folder = item.folder.map(DJPlaylist.clean).flatMap { $0.isEmpty ? nil : $0 }
             guard !item.name.isEmpty else { continue }
             if let index = next.firstIndex(where: { $0.id == item.id }) {
                 if item.changed > next[index].changed || item.changed == next[index].changed && away(item) < away(next[index]) { next[index] = item }

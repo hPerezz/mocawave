@@ -197,10 +197,10 @@ try:
     assert find("stems", two) is None and raw("stems/file?key=x&name=drums") == 404 and ask("stems?path=" + urllib.parse.quote(one), headers={})["error"] == "forbidden"
     # Playlists live up there: they come back with the files of this Mac, and what is not here keeps its place.
     ids = {r["title"]: r["id"] for r in T["tracks"].values()}; pid = "c" * 8 + "-0000-4000-8000-000000000000"
-    put("playlists.json", [{"id": pid.upper(), "name": "Sunset", "tracks": [two, "cloud:" + "d" * 8 + "-0000-4000-8000-000000000000", one, "/gone.wav"], "changed": 1700000000.25}])
+    put("playlists.json", [{"id": pid.upper(), "name": "Sunset", "tracks": [two, "cloud:" + "d" * 8 + "-0000-4000-8000-000000000000", one, "/gone.wav"], "changed": 1700000000.25, "folder": "Rio 27"}])
     _, wrote, _ = backup(); row_ = next(iter(T["playlists"].values()))
     assert wrote == ["playlists"] and row_["owner"] == "me" and row_["tracks"][0] == ids["330"] and len(row_["tracks"]) == 3 and row_["tracks"][2] == next(r["track_id"] for r in T["track_files"].values() if r["path"] == "~/Music/220.wav"), (wrote, row_)
-    back = ask("cloud/playlists", {})["playlists"]; assert len(back) == 1 and back[0]["tracks"][0] == two and back[0]["tracks"][1] == "cloud:" + "d" * 8 + "-0000-4000-8000-000000000000" and back[0]["tracks"][2] == one, back
+    back = ask("cloud/playlists", {})["playlists"]; assert len(back) == 1 and back[0]["folder"] == "Rio 27" and back[0]["tracks"][0] == two and back[0]["tracks"][1] == "cloud:" + "d" * 8 + "-0000-4000-8000-000000000000" and back[0]["tracks"][2] == one, back
     assert (back[0]["id"], back[0]["changed"], back[0]["gone"]) == (pid, 1700000000.25, False) and backup()[:2] == ([], [])
     assert ask("cloud/playlists", {}, headers={})["error"] == "forbidden"
     # Somebody else made it first: the files stay here and the row points at theirs.

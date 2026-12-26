@@ -16,18 +16,20 @@ struct DJSetExportView: View {
     @State private var open: DJSetExportReady.Part?
     @AppStorage(DJLevelCopy.key) private var level = false
 
-    private var isList: Bool { if case .list = item { return true } else { return false } }
+    private var isList: Bool { if case .set = item { return false } else { return true } }
+    private var isGroup: Bool { if case .group = item { return true } else { return false } }
     private var tracks: [URL] {
         switch item {
         case .set(let id): return library.sets.first { $0.id == id }?.order ?? []
         case .list(let list): return session.folders[list] ?? []
+        case .group(let group): return session.tracks(in: group)
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let result {
-                DJSetExportReady(result: result, cues: DJTimedSetExport.Cues.chosen, isList: isList, open: $open)
+                DJSetExportReady(result: result, cues: DJTimedSetExport.Cues.chosen, isList: isList, isGroup: isGroup, open: $open)
             } else {
                 Text("Export to rekordbox").font(.headline)
                 if let problem {
@@ -41,7 +43,7 @@ struct DJSetExportView: View {
                     ProgressView(value: Double(reading.done), total: Double(max(1, reading.total))) { Text("Reading the tracks · \(reading.done) of \(reading.total)") }
                         .controlSize(.small)
                 } else {
-                    ProgressView(isList ? "Writing the playlist…" : "Writing the set…").controlSize(.small)
+                    ProgressView(isGroup ? "Writing the playlists…" : isList ? "Writing the playlist…" : "Writing the set…").controlSize(.small)
                 }
             }
             if DJTimedSetExport.Cues.chosen == .all, open == .cues || signals.parting != nil {
@@ -89,6 +91,7 @@ struct DJSetExportReady: View {
     let result: DJSetExport.Saved
     let cues: DJTimedSetExport.Cues
     var isList = false
+    var isGroup = false
     @Binding var open: Part?
     @State private var first = false
 
@@ -97,7 +100,7 @@ struct DJSetExportReady: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.green).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Ready for rekordbox").font(.headline)
-                Text("\(result.tracks) tracks, \(result.cues) cues").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(isGroup ? "\(result.lists) playlists, \(result.tracks) tracks, \(result.cues) cues" : "\(result.tracks) tracks, \(result.cues) cues").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             more
@@ -111,8 +114,15 @@ struct DJSetExportReady: View {
             VStack(alignment: .leading, spacing: 7) {
                 step(1, "Refresh **rekordbox xml** and open Playlists › Mocawave")
                 // Import Playlist alone leaves the cues of tracks already in the collection as they were.
-                step(2, "Select all, right-click › **Import To Collection**", cues == .none ? nil : "Replaces the cues these tracks had")
-                step(3, isList ? "Right-click the playlist › **Import Playlist**" : "Right-click the set › **Import Playlist**")
+                if isGroup {
+                    step(2, "Right-click the folder › **Import Playlist**. All its playlists come in")
+                    if cues != .none {
+                        step(3, "Tracks rekordbox already had: open each playlist, select all, right-click › **Import To Collection**", "Replaces the cues these tracks had")
+                    }
+                } else {
+                    step(2, "Select all, right-click › **Import To Collection**", cues == .none ? nil : "Replaces the cues these tracks had")
+                    step(3, isList ? "Right-click the playlist › **Import Playlist**" : "Right-click the set › **Import Playlist**")
+                }
                 DisclosureGroup("First time? Turn on rekordbox xml", isExpanded: $first) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("Preferences › View › Layout: **rekordbox xml**")
@@ -153,7 +163,7 @@ struct DJSetExportReady: View {
         }
     }
 
-    private func showOrder() { NSWorkspace.shared.activateFileViewerSelecting([DJTimedSetExport.playlistFile(in: result.folder) ?? result.folder]) }
+    private func showOrder() { NSWorkspace.shared.activateFileViewerSelecting([(isGroup ? nil : DJTimedSetExport.playlistFile(in: result.folder)) ?? result.folder]) }
 
     /// The pads read the same on every track. A playlist has no mixes yet, so no way out either.
     private var pads: [DJCueCode] { (cues == .all ? DJCueCode.allCases : [.enter, .leave]).filter { !isList || $0 != .leave } }

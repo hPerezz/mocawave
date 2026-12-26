@@ -4,9 +4,9 @@ import Foundation
 /// itself is never touched. The popover and the chats outside the app both come here.
 @MainActor
 enum DJSetExport {
-    /// A playlist or folder is known by its address in the library.
-    enum Item: Hashable { case set(UUID), list(URL) }
-    struct Saved: Sendable { let folder, library: URL; let tracks, cues: Int; var left = 0 }
+    /// A playlist or folder is known by its address in the library, a folder of playlists by its name.
+    enum Item: Hashable { case set(UUID), list(URL), group(String) }
+    struct Saved: Sendable { let folder, library: URL; let tracks, cues: Int; var left = 0, lists = 1 }
     enum Step { case reading(Int, Int), copying(Int, Int), writing }
     struct Problem: LocalizedError { let errorDescription: String? }
 
@@ -16,6 +16,7 @@ enum DJSetExport {
         let anchor: URL?
         let impact: Double
         var timed = true
+        var group: String? = nil
     }
 
     static func run(_ item: Item, session: DJBrowserSession, store: TabStore, library: DJLiveSetStore, level: Bool,
@@ -26,7 +27,9 @@ enum DJSetExport {
         }
         // What was exported before stays in the shared file, so opening it in rekordbox never loses anything.
         var sets = library.sets.filter { $0.exported == true && item != .set($0.id) }
-        var lists = session.folders.keys.filter { session.shelf.exported.contains($0.path) && item != .list($0) }.sorted { $0.path < $1.path }
+        let before = session.folders.keys.filter { session.shelf.exported.contains($0.path) }.sorted { $0.path < $1.path }
+        // What this export is about, and all its tracks.
+        var chosen: [URL] = []
         let own: [URL]
         switch item {
         case .set(let id):
@@ -34,12 +37,18 @@ enum DJSetExport {
             sets.insert(set, at: 0)
             own = set.order
         case .list(let list):
-            lists.insert(list, at: 0)
+            chosen = [list]
             own = session.folders[list] ?? []
+        case .group(let group):
+            // An empty playlist, or one with all its files away, does not keep the others from going.
+            chosen = session.playlists(in: group).filter { session.folders[$0]?.contains { FileManager.default.isReadableFile(atPath: $0.path) } == true }
+            own = session.tracks(in: group)
+            if chosen.isEmpty { throw Problem(errorDescription: String(localized: "There is nothing to export here yet.")) }
         }
         guard !own.isEmpty else { throw Problem(errorDescription: String(localized: "There is nothing to export here yet.")) }
         // A set needs all its files. A playlist goes without the ones that are away.
-        let playable = lists.map { list in (name: session.listName(list), tracks: (session.folders[list] ?? []).filter { FileManager.default.isReadableFile(atPath: $0.path) }) }
+        let lists = chosen + before.filter { !chosen.contains($0) }, names = Self.names(lists.map { ($0, session.listName($0), session.shelf.group(of: $0)) }, sets: sets.map(\.name))
+        let playable = lists.map { list in (name: names[list]!, tracks: (session.folders[list] ?? []).filter { FileManager.default.isReadableFile(atPath: $0.path) }) }
         let everything = Array(Set(sets.flatMap(\.order) + playable.flatMap(\.tracks)))
         var open: [URL: DJRekordboxPlan.Source] = [:]
         for tab in store.tabs {
@@ -63,13 +72,11 @@ enum DJSetExport {
             let schedule = DJSetSchedule(set, durations: durations, bars: bars)
             return Job(name: set.name, entries: schedule.entries, anchor: set.anchor, impact: schedule.landing ?? 0)
         } + playable.map { list in
-            // A set made from a playlist often has its name.
-            Job(name: sets.contains { $0.name == list.name } ? list.name + " (playlist)" : list.name, entries: list.tracks.map { url in
+            Job(name: list.name.list, entries: list.tracks.map { url in
                 .init(url: url, start: 0, duration: max(0, durations[url] ?? 0), overlap: 0, cueIn: bars[url]?.time(0) ?? 0, sureIn: bars[url]?.sure ?? false)
-            }, anchor: nil, impact: 0, timed: false)
+            }, anchor: nil, impact: 0, timed: false, group: list.name.group)
         }
-        let mine: Int
-        if case .list = item { mine = sets.count } else { mine = 0 }
+        let mine = chosen.isEmpty ? 0..<1 : sets.count..<(sets.count + chosen.count)
         let cues = sources.mapValues(\.cues), include = DJTimedSetExport.Cues.chosen
         let loudness = await signals.loudness(for: everything)
         let parts = Dictionary(everything.compactMap { url in signals.timeline(url, bars: bars).map { (url.standardizedFileURL, $0) } }) { first, _ in first }
@@ -85,7 +92,8 @@ enum DJSetExport {
             for url in everything {
                 if let known = loudness[url], case let copy = DJLevelCopy.place(url, known, music: music), FileManager.default.fileExists(atPath: copy.path) { copies[url.standardizedFileURL] = copy }
             }
-            let missing = jobs[mine].entries.map(\.url).filter { copies[$0.standardizedFileURL] == nil }
+            var seen = Set<URL>()
+            let missing = jobs[mine].flatMap(\.entries).map(\.url).filter { copies[$0.standardizedFileURL] == nil && seen.insert($0).inserted }
             var made = 0
             step(.copying(0, missing.count))
             // Two at a time: a whole track is in memory while it is written.
@@ -109,28 +117,53 @@ enum DJSetExport {
             step(.writing)
         }
         let files = copies
+        let whole: Bool
+        if case .group = item { whole = true } else { whole = false }
         let saved = try await Task.detached(priority: .userInitiated) { () -> Saved in
             func prepare(_ job: Job) throws -> (tracks: [DJRekordboxXML.Track], playlist: [String], schedule: [String]) {
                 try DJTimedSetExport.prepare(entries: job.entries, metadata: metadata, cues: cues, parts: parts, anchor: job.anchor, impact: job.impact,
                                              include: include, copies: files, timed: job.timed)
             }
-            let job = jobs[mine], ready = try prepare(job)
-            let folder = job.timed ? try DJTimedSetExport.save(name: job.name, entries: job.entries, metadata: metadata, cues: cues, parts: parts,
+            var ready: [Int: [DJRekordboxXML.Track]] = [:], folder = music
+            for index in mine {
+                let job = jobs[index], made = try prepare(job)
+                ready[index] = made.tracks
+                folder = job.timed ? try DJTimedSetExport.save(name: job.name, entries: job.entries, metadata: metadata, cues: cues, parts: parts,
                                                                anchor: job.anchor, impact: job.impact, musicRoot: music, include: include, copies: files)
-                : try DJTimedSetExport.saveList(name: job.name, paths: ready.playlist, musicRoot: music)
+                    : try DJTimedSetExport.saveList(name: job.name, paths: made.playlist, group: whole ? job.group : nil, musicRoot: music)
+            }
             let playlists = try jobs.enumerated().compactMap { index, job -> DJRekordboxXML.Playlist? in
-                if index == mine { return .init(name: job.name, tracks: ready.tracks) }
-                do { return .init(name: job.name, tracks: try prepare(job).tracks) }
+                if let tracks = ready[index] { return .init(name: job.name, tracks: tracks, folder: job.group) }
+                do { return .init(name: job.name, tracks: try prepare(job).tracks, folder: job.group) }
                 catch is DJTimedSetExport.ExportError { return nil }   // an older one with a moved file must not block this one
             }
+            // A track in two playlists is one file for rekordbox.
+            var seen = Set<URL>()
+            let went = ready.sorted { $0.key < $1.key }.flatMap(\.value).filter { !whole || seen.insert($0.url).inserted }
             return Saved(folder: folder, library: try DJTimedSetExport.saveLibrary(playlists, musicRoot: music),
-                         tracks: ready.tracks.count, cues: ready.tracks.reduce(0) { $0 + $1.cues.count }, left: own.count - ready.tracks.count)
+                         tracks: went.count, cues: went.reduce(0) { $0 + $1.cues.count }, left: own.count - went.count, lists: mine.count)
         }.value
         try Task.checkCancellation()
         switch item {
         case .set(let id): if library.sets.first(where: { $0.id == id })?.exported != true { library.markExported(id) }
-        case .list(let list): session.shelf.markExported(list)
+        case .list, .group: chosen.forEach(session.shelf.markExported)
         }
         return saved
+    }
+
+    /// rekordbox takes no two things with one name in the same folder, and a set made from a playlist often has its name.
+    /// The same lists always get the same names, whichever is exported now.
+    static func names(_ lists: [(url: URL, name: String, group: String?)], sets: [String]) -> [URL: (list: String, group: String?)] {
+        var used = ["": Set(sets.map { $0.lowercased() })]
+        func free(_ name: String, _ kind: String, in place: String) -> String {
+            let options = [name, "\(name) (\(kind))"] + (2...999).map { "\(name) (\(kind) \($0))" }
+            let pick = options.first { used[place]?.contains($0.lowercased()) != true } ?? name
+            used[place, default: []].insert(pick.lowercased())
+            return pick
+        }
+        let groups = Dictionary(uniqueKeysWithValues: Set(lists.compactMap(\.group)).sorted().map { ($0, free($0, "playlists", in: "")) })
+        return Dictionary(uniqueKeysWithValues: lists.sorted { $0.url.path < $1.url.path }.map { list in
+            (list.url, (free(list.name, "playlist", in: list.group.map { "/" + $0 } ?? ""), list.group.flatMap { groups[$0] }))
+        })
     }
 }

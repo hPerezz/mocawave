@@ -65,6 +65,41 @@ final class DJShelfTests: XCTestCase {
         XCTAssertEqual(shelf.playlists.map(\.lastPathComponent), ["From the other Mac.m3u8"])
     }
 
+    func testFoldersHoldPlaylistsOfAnyOriginAndNeverDeleteThem() throws {
+        let shelf = DJPlaylistShelf(defaults: defaults, root: nil), file = URL(fileURLWithPath: "/tmp/shelf/From a file.m3u8")
+        let a = try shelf.make("A", [songs[0]]), b = try shelf.make("B", [])
+        let all: Set<URL> = [a, b, file]
+        let night = try shelf.makeGroup(" New/Year ")
+        XCTAssertEqual(night, "New Year")
+        XCTAssertEqual(shelf.groups(of: all), ["New Year"], "an empty one is still there")
+        XCTAssertThrowsError(try shelf.makeGroup("new year"))
+        XCTAssertThrowsError(try shelf.makeGroup(" . "))
+        shelf.put([a, file], in: night)
+        let again = DJPlaylistShelf(defaults: defaults, root: nil)
+        XCTAssertEqual([a, b, file].map(again.group), [night, nil, night])
+        XCTAssertEqual(again.mine.first { $0.name == "A" }?.folder, night, "it goes to the cloud with the playlist")
+        let beach = try again.renameGroup(night, "Beach")
+        XCTAssertEqual([a, b, file].map(again.group), [beach, nil, beach])
+        XCTAssertEqual(again.groups(of: all), ["Beach"])
+        again.put([a, file], in: nil)
+        XCTAssertEqual(again.groups(of: all), ["Beach"], "it stays when the last one leaves")
+        again.put([a, b], in: beach)
+        again.removeGroup(beach)
+        XCTAssertEqual(again.groups(of: all), [])
+        XCTAssertEqual(Set(again.playlists), [a, b])
+        XCTAssertEqual(again.entries(a), [songs[0].path])
+    }
+
+    func testAPlaylistFromBeforeFoldersStillOpensAndOneFromTheCloudBringsItsFolder() throws {
+        let old = try JSONDecoder().decode(DJPlaylist.self, from: Data(#"{"id":"\#(UUID().uuidString)","name":"Old","tracks":[],"changed":1}"#.utf8))
+        XCTAssertNil(old.folder)
+        let shelf = DJPlaylistShelf(defaults: defaults, root: nil)
+        var item = DJPlaylist(name: "Cloud", tracks: [], changed: 5)
+        item.folder = "Rio/27"
+        shelf.merge([item, old])
+        XCTAssertEqual(shelf.groups(of: Set(shelf.playlists)), ["Rio 27"])
+    }
+
     func testFilesOfTheOldBuildsComeOnceAndStayWhereTheyAre() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), file = root.appendingPathComponent("Old.m3u8")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

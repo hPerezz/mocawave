@@ -72,6 +72,7 @@ final class DJToolDesk {
         case "list_playlists": return playlists
         case "get_playlist": return try playlist(input)
         case "add_to_playlist": return try addToPlaylist(input)
+        case "organize_playlists": return try organize(input)
         case "track_details": return try await details(track(input))
         case "analyze_tracks": return try await analyze(input)
         case "split_stems": return try await split(track(input))
@@ -153,8 +154,20 @@ final class DJToolDesk {
     }
 
     private func export(playlist input: [String: Any]) async throws -> String {
-        guard case .folder(let list) = try source(input).id else { throw Refusal(text: "This playlist is already in rekordbox. Only playlists and folders of Mocawave are exported.") }
-        let saved = try await DJSetExport.run(.list(list), session: session, store: store, library: library, level: false) { _ in }
+        let item: DJSetExport.Item
+        switch try source(input).id {
+        case .folder(let list): item = .list(list)
+        case .group(let group): item = .group(group)
+        default: throw Refusal(text: "This playlist is already in rekordbox. Only playlists and folders of Mocawave are exported.")
+        }
+        let saved = try await DJSetExport.run(item, session: session, store: store, library: library, level: false) { _ in }
+        if case .group(let group) = item {
+            return """
+            Saved the folder \(group): \(saved.lists) playlists, \(saved.tracks) tracks with \(saved.cues) cues in \(Self.short(saved.library)).\(saved.left > 0 ? " \(saved.left) tracks were left out, their files were not found." : "") The plain playlists for other apps are in \(Self.short(saved.folder)).
+            The rekordbox library was not touched. In rekordbox, the person opens rekordbox xml in the sidebar, refreshes it, right-clicks the folder under Playlists › Mocawave and chooses Import Playlist. \
+            For new cues on tracks rekordbox already had, they also open each playlist there, select its tracks and choose Import To Collection.
+            """
+        }
         let order = DJTimedSetExport.playlistFile(in: saved.folder).map { " The plain playlist for other apps is \(Self.short($0))." } ?? ""
         return """
         Saved \(saved.tracks) tracks with \(saved.cues) cues in \(Self.short(saved.library)).\(saved.left > 0 ? " \(saved.left) were left out, their files were not found." : "")\(order)
@@ -181,7 +194,8 @@ final class DJToolDesk {
     // MARK: Playlists
 
     private var playlists: String {
-        var lines = session.folders.keys.sorted { $0.path < $1.path }.map { "\(Self.id(folder: $0)) | Mocawave \(session.playlistURLs.contains($0) ? "playlist" : "folder") | \(session.listName($0)) | \(session.folders[$0]?.count ?? 0) tracks" }
+        var lines = session.playlistGroups.map { "\(Self.id(group: $0.name)) | Mocawave folder of playlists | \($0.name) | \($0.lists.count) playlists, \(session.tracks(in: $0.name).count) tracks" }
+        lines += (session.playlistGroups.flatMap(\.lists) + session.loosePlaylists + session.diskFolders).map { "\(Self.id(folder: $0)) | Mocawave \(session.playlistURLs.contains($0) ? "playlist" : "folder") | \(session.shelf.group(of: $0).map { $0 + " › " } ?? "")\(session.listName($0)) | \(session.folders[$0]?.count ?? 0) tracks" }
         if let book = session.rekordbox.book {
             let names = Dictionary(book.playlists.map { ($0.id, $0.name) }) { first, _ in first }
             lines += book.rows(open: Set(book.playlists.map(\.id))).map(\.playlist).filter { !$0.folder }.map { item in
@@ -208,12 +222,36 @@ final class DJToolDesk {
         return "Done. \(list.deletingPathExtension().lastPathComponent) has \(session.folders[list]?.count ?? 0) tracks."
     }
 
+    /// Puts playlists in a folder, which is made when there is none with this name, or takes them out.
+    private func organize(_ input: [String: Any]) throws -> String {
+        guard let ids = input["playlists"] as? [Any], !ids.isEmpty else { throw Refusal(text: "Give at least one playlist id.") }
+        let lists = try ids.map { id -> URL in
+            guard let id = id as? String, let list = session.playlistURLs.first(where: { Self.id(folder: $0) == id }) else {
+                throw Refusal(text: "There is no playlist of Mocawave with the id \(id). Folders of the Mac and rekordbox stay as they are. See list_playlists.")
+            }
+            return list
+        }
+        guard input["folder"] != nil else {
+            session.put(lists, in: nil)
+            return "Done. \(lists.count) playlists are in no folder now."
+        }
+        let name = try word(input, "folder")
+        let known = session.playlistGroups.map(\.name).first { Self.id(group: $0) == name || $0.caseInsensitiveCompare(DJPlaylist.clean(name)) == .orderedSame }
+        let group = try known ?? session.shelf.makeGroup(name)
+        session.put(lists, in: group)
+        return "Done. The folder \(group) is \(Self.id(group: group)) and has \(session.playlists(in: group).count) playlists."
+    }
+
+    static func id(group: String) -> String { "g" + DJTrackNames.short(URL(fileURLWithPath: "/Mocawave/Folders/" + group)) }
     static func id(folder: URL) -> String { "f" + DJTrackNames.short(folder) }
 
     private func source(_ input: [String: Any]) throws -> DJSetSource {
         let id = input["playlist"] as? String ?? ""
         if let folder = session.folders.keys.first(where: { Self.id(folder: $0) == id }) {
             return DJSetSource(id: .folder(folder), name: session.listName(folder), tracks: session.folders[folder] ?? [])
+        }
+        if let group = session.playlistGroups.map(\.name).first(where: { Self.id(group: $0) == id }) {
+            return DJSetSource(id: .group(group), name: group, tracks: session.tracks(in: group))
         }
         if id.hasPrefix("r"), let item = session.rekordbox.playlist(String(id.dropFirst())), !item.folder {
             return DJSetSource(id: .rekordbox(item.id), name: item.name, tracks: session.rekordboxTracks(item.id))

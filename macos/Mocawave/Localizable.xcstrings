@@ -7874,6 +7874,166 @@
           }
         }
       }
+    },
+    "New Playlist Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova pasta de playlists…"
+          }
+        }
+      }
+    },
+    "New playlist folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova pasta de playlists"
+          }
+        }
+      }
+    },
+    "New playlist or folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova playlist ou pasta"
+          }
+        }
+      }
+    },
+    "Rename folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear pasta"
+          }
+        }
+      }
+    },
+    "Rename Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear pasta…"
+          }
+        }
+      }
+    },
+    "Move to Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover para a pasta"
+          }
+        }
+      }
+    },
+    "Take Out of the Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar da pasta"
+          }
+        }
+      }
+    },
+    "Open folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir pasta"
+          }
+        }
+      }
+    },
+    "Close folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar pasta"
+          }
+        }
+      }
+    },
+    "“%@” is gone, its playlists stay": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” saiu, as playlists ficaram"
+          }
+        }
+      }
+    },
+    "%@ · %lld playlists": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld playlists"
+          }
+        }
+      }
+    },
+    "Drag playlists onto this folder in the left menu.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste playlists para esta pasta no menu da esquerda."
+          }
+        }
+      }
+    },
+    "Writing the playlists…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando as playlists…"
+          }
+        }
+      }
+    },
+    "%lld playlists, %lld tracks, %lld cues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld playlists, %2$lld faixas, %3$lld cues"
+          }
+        }
+      }
+    },
+    "Right-click the folder › **Import Playlist**. All its playlists come in": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Botão direito na pasta › **Import Playlist**. Entram todas as playlists dela"
+          }
+        }
+      }
+    },
+    "Tracks rekordbox already had: open each playlist, select all, right-click › **Import To Collection**": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faixas que o rekordbox já tinha: abra cada playlist, selecione tudo, botão direito › **Import To Collection**"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

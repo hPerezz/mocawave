@@ -12,33 +12,56 @@ struct DJSidebarRow: View {
     /// nil for a line that is not a folder.
     var expanded: Bool?
     var working = false
+    /// The arrow is a button of its own when the line opens a page too.
+    var fold: (() -> Void)?
+    /// Lets the line be dragged.
+    var carry: (() -> NSItemProvider)?
     let open: () -> Void
     @State private var hovering = false
     static let height: CGFloat = 28
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 13)).foregroundStyle(tint).frame(width: 20)
-                Text(verbatim: title).lineLimit(1)
-                Spacer(minLength: 4)
-                if working {
-                    ProgressView().controlSize(.small)
-                } else if let expanded {
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary).rotationEffect(.degrees(expanded ? 90 : 0))
-                } else if let count, selected || hovering {
-                    Text(verbatim: count).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                }
+        Group {
+            if let carry {
+                // A button would keep the mouse for itself.
+                line.onTapGesture(perform: open).onDrag(carry) { DJCarriedLabel(title: title, icon: icon) }
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityAction { open() }
+            } else {
+                Button(action: open) { line }.buttonStyle(.plain)
             }
-            .font(.system(size: 13))
-            .padding(.leading, 10 + CGFloat(min(depth, 4)) * 14).padding(.trailing, 10).frame(height: Self.height)
-            .background(selected ? Color.primary.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if let fold {
+                Button(action: fold) { arrow.frame(width: 28, height: Self.height).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel(expanded == true ? "Close folder" : "Open folder")
+            }
+        }
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(expanded.map { Text($0 ? "Expanded" : "Collapsed") } ?? Text(verbatim: count ?? ""))
+    }
+
+    private var arrow: some View {
+        Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary).rotationEffect(.degrees(expanded == true ? 90 : 0))
+    }
+
+    private var line: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(tint).frame(width: 20)
+            Text(verbatim: title).lineLimit(1)
+            Spacer(minLength: 4)
+            if working {
+                ProgressView().controlSize(.small)
+            } else if expanded != nil {
+                arrow.opacity(fold == nil ? 1 : 0)
+            } else if let count, selected || hovering {
+                Text(verbatim: count).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.leading, 10 + CGFloat(min(depth, 4)) * 14).padding(.trailing, 10).frame(height: Self.height)
+        .background(selected ? Color.primary.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
     }
 }
 

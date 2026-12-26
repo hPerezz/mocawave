@@ -9,6 +9,8 @@ nonisolated struct DJPlaylist: Codable, Identifiable, Equatable, Sendable {
     /// Seconds since 1970. The later one wins when two Macs disagree.
     var changed: Double
     var gone: Bool? = nil
+    /// The folder of playlists it is in, by name.
+    var folder: String? = nil
 
     static let away = "cloud:"
 
