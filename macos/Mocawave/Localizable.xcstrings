@@ -3485,6 +3485,16 @@
         }
       }
     },
+    "Removed from “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saiu de “%@”"
+          }
+        }
+      }
+    },
     "Removed the moment %@": {
       "localizations": {
         "pt-BR": {

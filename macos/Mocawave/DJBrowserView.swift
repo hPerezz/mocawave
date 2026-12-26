@@ -27,7 +27,9 @@ final class DJBrowserSession: ObservableObject {
     private var discoveredPlaylists: [URL: Set<URL>] = [:]
     @Published private(set) var playlistURLs = Set<URL>()
     @Published private(set) var playlistStatus: [URL: String] = [:]
-    @Published var importFeedback: String?
+    @Published var importFeedback: String? { didSet { takeBack = nil } }
+    /// Undoes what `importFeedback` says, when that can be undone.
+    @Published var takeBack: (() -> Void)?
     @Published var importsInProgress = 0
     let playlistOrder = DJPlaylistOrder()
     let shelf = DJPlaylistShelf()
@@ -158,9 +160,21 @@ final class DJBrowserSession: ObservableObject {
         return playlist
     }
 
+    /// The playlist on screen, when the track is in it. The files of a folder and what rekordbox keeps stay as they are.
+    func playlist(holding track: URL?) -> URL? {
+        guard let track, case .folder(let list) = source, playlistURLs.contains(list), folders[list]?.contains(track) == true else { return nil }
+        return list
+    }
+
     func removeFromPlaylist(_ track: URL, _ playlist: URL) {
-        shelf.remove(track, from: playlist)
+        let back = shelf.remove(track, from: playlist)
         refreshPlaylists()
+        importFeedback = String(localized: "Removed from “\(playlist.deletingPathExtension().lastPathComponent)”")
+        takeBack = { [weak self] in
+            back()
+            self?.refreshPlaylists()
+            self?.importFeedback = nil
+        }
     }
 
     func discardPlaylist(_ playlist: URL) {
@@ -243,8 +257,9 @@ final class DJBrowserSession: ObservableObject {
             }
             do {
                 let report = try DJPlaylistFile.readReport(playlist, authorized: authorized, reachable: reachable)
-                let listed = Set(report.tracks)
-                let tracks = report.tracks + shelf.extras(playlist).filter { !listed.contains($0) && (collectionURLs.contains($0) || FileManager.default.isReadableFile(atPath: $0.path)) }
+                let listed = Set(report.tracks), taken = shelf.taken(playlist)
+                let tracks = (report.tracks + shelf.extras(playlist).filter { !listed.contains($0) && (collectionURLs.contains($0) || FileManager.default.isReadableFile(atPath: $0.path)) })
+                    .filter { !taken.contains($0.path) }
                 queue.enqueue(tracks.filter { !collectionURLs.contains($0) && queue.results[$0] == nil })
                 updatedFolders[playlist] = playlistOrder.restore(playlist: playlist, scanned: tracks)
                 note(playlist, missing: report.unresolvedCount, empty: tracks.isEmpty)
@@ -691,6 +706,7 @@ struct DJBrowserView: View {
                             ProgressView().controlSize(.small)
                         } else if let feedback = session.importFeedback {
                             Text(feedback).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            if let back = session.takeBack { Button("Undo", action: back).controlSize(.small) }
                         }
                     }
                     Spacer()
@@ -939,6 +955,7 @@ struct DJBrowserView: View {
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("libraryImportFeedback")
+                if let back = session.takeBack { Button("Undo", action: back).controlSize(.small) }
             }
             if session.allTracks.isEmpty {
                 Button(action: pickFilesAndFolders) {
@@ -1252,8 +1269,8 @@ struct DJBrowserView: View {
                 Button("Open in Analyze") { open(url) }
                 Divider()
                 DJAddMenu(session: session, sets: liveSets, url: url)
-                if case .folder(let list) = session.source, query.isEmpty, session.shelf.canRemove(url, from: list) {
-                    Button("Remove from Playlist") { session.removeFromPlaylist(url, list) }
+                if let list = session.playlist(holding: url) {
+                    Button("Remove from Playlist") { remove(url, from: list) }
                 }
                 DJLinkMenu(session: session, url: url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL) { playTrack($0) }
                 Button("Find New Music Like This") { session.discoverFrom(.track(session.shown(url))) }
@@ -1277,9 +1294,22 @@ struct DJBrowserView: View {
             }
     }
 
+    /// The one after it is selected, so the next Delete goes on from there.
+    private func remove(_ url: URL, from list: URL) {
+        let shown = found.map { ordered($0.hits.map(\.url), for: "found") } ?? tracks, place = shown.firstIndex(of: url)
+        session.removeFromPlaylist(url, list)
+        guard session.selection == url, let place else { return }
+        session.selection = shown.indices.contains(place + 1) ? shown[place + 1] : place > 0 ? shown[place - 1] : nil
+    }
+
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            // Delete takes the selected track out of the playlist on screen, and ⌘Z brings it back.
+            if store.showingDJBrowser, !event.isARepeat, let key = PlaybackSpaceShortcut.edits(event, in: windowRef) {
+                if key == .delete, let url = session.selection, let list = session.playlist(holding: url) { remove(url, from: list); return nil }
+                if key == .undo, case .folder = session.source, let back = session.takeBack { back(); return nil }
+            }
             guard store.showingDJBrowser,
                   PlaybackSpaceShortcut.accepts(event, in: windowRef) else { return event }
             if !event.isARepeat {
@@ -1608,8 +1638,9 @@ private struct DJBrowserLoadedRow: View {
 
     var body: some View {
         DJBrowserTrackCells(url: url, tags: tags, main: main, partners: partners, title: vm.embeddedTitle ?? metadata?.title ?? url.deletingPathExtension().lastPathComponent,
-                            artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, bpm: vm.bpm ?? vm.analyzedBPM ?? metadata?.bpm,
-                            key: vm.analyzedCamelot ?? metadata?.key ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: playing ? vm : nil, peek: peek, grip: grip, play: play)
+                            artist: vm.embeddedArtist ?? metadata?.artist, duration: vm.duration > 0 ? vm.duration : metadata?.duration, // What the list and the sets go by. Playing a track must not change it: some files carry a tempo of 0.
+                            bpm: metadata?.bpm ?? vm.displayBPM,
+                            key: metadata?.key ?? vm.analyzedCamelot ?? vm.analyzedKey, genre: metadata?.fileGenre, profile: metadata?.profile, waveformQueue: waveformQueue, columns: columns, selected: selected, player: playing ? vm : nil, peek: peek, grip: grip, play: play)
     }
 }
 

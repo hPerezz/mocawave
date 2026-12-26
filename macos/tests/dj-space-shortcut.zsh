@@ -10,6 +10,9 @@ struct Flags: OptionSet {
     static let deviceIndependentFlagsMask = Flags(rawValue: 0xff)
     static let shift = Flags(rawValue: 1)
     static let capsLock = Flags(rawValue: 2)
+    static let command = Flags(rawValue: 4)
+    static let function = Flags(rawValue: 8)
+    static let numericPad = Flags(rawValue: 16)
 }
 class NSWindow {
     var isKeyWindow = true
@@ -20,9 +23,11 @@ class NSPanel: NSWindow {}
 class NSTextView {}
 class NSTextField {}
 struct NSEvent {
+    typealias ModifierFlags = Flags
     var keyCode: Int = 49
     var modifierFlags: Flags = []
     var window: NSWindow?
+    var charactersIgnoringModifiers: String?
 }
 class Application { var modalWindow: NSWindow? }
 let NSApp = Application()
@@ -35,6 +40,13 @@ cat >> "$fixture" <<'SWIFT'
         PlaybackSpaceShortcut.accepts(event, in: window)
     }
     assert(accepts(NSEvent(window: window)))
+    func edits(_ event: NSEvent) -> PlaybackSpaceShortcut.Edit? { PlaybackSpaceShortcut.edits(event, in: window) }
+    assert(edits(NSEvent(keyCode: 51, window: window)) == .delete && edits(NSEvent(keyCode: 117, modifierFlags: [.function], window: window)) == .delete)
+    assert(edits(NSEvent(keyCode: 6, modifierFlags: [.command], window: window, charactersIgnoringModifiers: "z")) == .undo)
+    assert(edits(NSEvent(keyCode: 51, modifierFlags: [.command], window: window)) == nil && edits(NSEvent(window: window)) == nil)
+    window.firstResponder = NSTextView()
+    assert(edits(NSEvent(keyCode: 51, window: window)) == nil)
+    window.firstResponder = nil
     assert(accepts(NSEvent(modifierFlags: [.capsLock], window: window)))
     assert(!accepts(NSEvent(keyCode: 123, window: window)))
     assert(!accepts(NSEvent(modifierFlags: [.shift], window: window)))

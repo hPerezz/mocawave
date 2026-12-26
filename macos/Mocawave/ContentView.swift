@@ -792,9 +792,25 @@ private struct OutputMeter<Cup: View>: View {
 @MainActor
 enum PlaybackSpaceShortcut {
     static func accepts(_ event: NSEvent, in window: NSWindow?) -> Bool {
-        guard event.keyCode == 49,
-              event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock).isEmpty,
-              let window, event.window === window, window.isKeyWindow,
+        event.keyCode == 49 && flags(event).isEmpty && isFree(window, for: event)
+    }
+
+    enum Edit { case delete, undo }
+
+    /// Delete or ⌘Z meant for the list, not for a text being edited.
+    static func edits(_ event: NSEvent, in window: NSWindow?) -> Edit? {
+        let flags = flags(event).subtracting([.function, .numericPad])
+        let edit: Edit? = flags.isEmpty && [51, 117].contains(event.keyCode) ? .delete
+            : flags == .command && event.charactersIgnoringModifiers?.lowercased() == "z" ? .undo : nil
+        return edit != nil && isFree(window, for: event) ? edit : nil
+    }
+
+    private static func flags(_ event: NSEvent) -> NSEvent.ModifierFlags {
+        event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+    }
+
+    private static func isFree(_ window: NSWindow?, for event: NSEvent) -> Bool {
+        guard let window, event.window === window, window.isKeyWindow,
               !((window is NSPanel) || window.attachedSheet != nil || NSApp.modalWindow != nil),
               !(window.firstResponder is NSTextView),
               !(window.firstResponder is NSTextField) else { return false }

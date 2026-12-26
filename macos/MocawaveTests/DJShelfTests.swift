@@ -29,7 +29,7 @@ final class DJShelfTests: XCTestCase {
         shelf.add([songs[0], songs[1]], to: list)
         shelf.add([songs[1], songs[2]], to: list)
         shelf.move(songs[2], to: songs[0], after: false, in: list)
-        shelf.remove(songs[1], from: list)
+        _ = shelf.remove(songs[1], from: list)
         XCTAssertEqual(told, 5)
         let again = DJPlaylistShelf(defaults: defaults, root: nil)
         XCTAssertEqual(again.playlists, [list])

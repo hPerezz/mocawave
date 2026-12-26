@@ -7,8 +7,8 @@ struct DJNewList: Equatable {
     var track: URL?
 }
 
-/// Playlists made in Mocawave, and the tracks added here to playlists that came from somewhere else. Those files are never
-/// written to: what was added stays beside them.
+/// Playlists made in Mocawave, and the tracks added to or taken out of playlists that came from somewhere else. Those files
+/// are never written to: what changed here stays beside them.
 @MainActor final class DJPlaylistShelf {
     struct Problem: LocalizedError { let errorDescription: String? }
 
@@ -17,6 +17,9 @@ struct DJNewList: Equatable {
     nonisolated static let storageKey = "DJPlaylistShelf.mine.v1"
     /// By the path of the playlist, in the order they were added.
     private var added: [String: [String]]
+    private let leftKey = "DJPlaylistShelf.left.v1"
+    /// By the path of the playlist, what was taken out of it here.
+    private var left: [String: [String]]
     private(set) var mine: [DJPlaylist]
     /// The artist changed something here, and something new came from the cloud.
     var onChange: () -> Void = {}
@@ -27,6 +30,7 @@ struct DJNewList: Equatable {
     init(defaults: UserDefaults, root: URL?) {
         self.defaults = defaults
         added = defaults.dictionary(forKey: key) as? [String: [String]] ?? [:]
+        left = defaults.dictionary(forKey: leftKey) as? [String: [String]] ?? [:]
         mine = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([DJPlaylist].self, from: $0) } ?? []
         bringFiles(root)
     }
@@ -75,7 +79,8 @@ struct DJNewList: Equatable {
     /// Tracks added here to a playlist that came from somewhere else.
     func extras(_ playlist: URL) -> [URL] { (added[playlist.path] ?? []).map { URL(fileURLWithPath: $0) } }
 
-    func canRemove(_ track: URL, from playlist: URL) -> Bool { owns(playlist) || added[playlist.path]?.contains(track.path) == true }
+    /// Paths taken out here of a playlist that came from somewhere else.
+    func taken(_ playlist: URL) -> Set<String> { Set(left[playlist.path] ?? []) }
 
     func make(_ name: String, _ tracks: [URL]) throws -> URL {
         let clean = DJPlaylist.clean(name)
@@ -96,15 +101,41 @@ struct DJNewList: Equatable {
         } else {
             let old = added[playlist.path] ?? []
             added[playlist.path] = old + tracks.map(\.path).filter { !old.contains($0) }
-            defaults.set(added, forKey: key)
+            let back = Set(tracks.map(\.path))
+            left[playlist.path]?.removeAll(where: back.contains)
+            keepGuests()
         }
     }
 
-    func remove(_ track: URL, from playlist: URL) {
-        if let index = index(playlist) { return edit(index) { $0.removeAll { $0 == track.path } } }
-        added[playlist.path] = added[playlist.path]?.filter { $0 != track.path }
-        if added[playlist.path]?.isEmpty == true { added[playlist.path] = nil }
+    /// Only the list changes, never the track. The answer puts it back where it was.
+    func remove(_ track: URL, from playlist: URL) -> () -> Void {
+        let path = track.path
+        func insert(_ place: Int?, _ list: inout [String]) { if let place, !list.contains(path) { list.insert(path, at: min(place, list.count)) } }
+        if let index = index(playlist) {
+            let place = mine[index].tracks.firstIndex(of: path)
+            edit(index) { $0.removeAll { $0 == path } }
+            return { [weak self] in
+                guard let self, let index = self.index(playlist) else { return }
+                self.edit(index) { insert(place, &$0) }
+            }
+        }
+        let place = added[playlist.path]?.firstIndex(of: path)
+        added[playlist.path]?.removeAll { $0 == path }
+        if left[playlist.path]?.contains(path) != true { left[playlist.path, default: []].append(path) }
+        keepGuests()
+        return { [weak self] in
+            guard let self else { return }
+            insert(place, &self.added[playlist.path, default: []])
+            self.left[playlist.path]?.removeAll { $0 == path }
+            self.keepGuests()
+        }
+    }
+
+    private func keepGuests() {
+        added = added.filter { !$0.value.isEmpty }
+        left = left.filter { !$0.value.isEmpty }
         defaults.set(added, forKey: key)
+        defaults.set(left, forKey: leftKey)
     }
 
     func move(_ track: URL, to target: URL, after: Bool, in playlist: URL) {
