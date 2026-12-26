@@ -48,41 +48,23 @@ extension DJBrowserSession {
     var disksStamp: [Int] { [allTracks.count, queue.results.count, rekordbox.book?.tracks.count ?? 0] + disks.indexes.sorted { $0.key < $1.key }.map(\.value.songs.count) }
 }
 
-/// The disks in the left menu: the ones plugged in, and the ones that were.
-struct DJDiskSection: View {
+/// The disks, in the menu of the plus: the ones plugged in, and the ones that were.
+struct DJDiskMenu: View {
+    @ObservedObject var session: DJBrowserSession
     @ObservedObject var disks: DJDisks
-    let selected: String?
-    let open: (DJDisk) -> Void
-    let add: () -> Void
-    @AppStorage("DJSidebar.disks") private var showsDisks = true
 
     var body: some View {
-        DJSidebarSection(title: "Disks", open: $showsDisks) {
-            Button(action: add) { Image(systemName: "plus").frame(width: 20, height: 18).contentShape(Rectangle()) }
-                .buttonStyle(.plain).help("Look through another folder, such as the one of a cloud drive").accessibilityLabel("Look through another folder")
-        }
-        if showsDisks {
-            VStack(alignment: .leading, spacing: 1) { ForEach(disks.disks, content: row) }
-        }
-    }
-
-    private func row(_ disk: DJDisk) -> some View {
-        let count = disks.indexes[disk.root]?.songs.count
-        return DJSidebarRow(title: disk.name, icon: disk.icon, tint: .secondary, count: count.map { $0.formatted() }, selected: disks.isInside(selected, disk),
-                            working: disks.reading.contains(disk.root) && count == nil) { open(disk) }
-            .opacity(disk.connected ? 1 : 0.5)
-            .help(!disk.connected ? Text("Not connected. You still see what is on it.") : disk.free.map { Text("\(disk.name) · \($0.inBytes) free") } ?? Text(verbatim: disk.name))
-            .contextMenu {
-                if disk.granted {
-                    Button("Read Again") { disks.readAgain(disk) }.disabled(!disk.connected || disks.reading.contains(disk.root))
-                    Button(disk.connected ? "Stop Looking Through It" : "Forget This Disk") { disks.forget(disk) }
-                }
+        Menu("Look Through a Disk") {
+            ForEach(disks.disks) { disk in
+                Button {
+                    session.open(.disk(disk.root))
+                    if disk.connected, !disk.granted { session.openDisk(disk) }
+                } label: { Label(disk.connected ? disk.name : String(localized: "\(disk.name) (not connected)"), systemImage: disk.icon) }
             }
+            if !disks.disks.isEmpty { Divider() }
+            Button("Another Folder…") { session.openDisk(nil) }
+        }
     }
-}
-
-extension DJDisks {
-    func isInside(_ path: String?, _ disk: DJDisk) -> Bool { path.map { self.disk(holding: $0)?.root == disk.root } ?? false }
 }
 
 /// A disk by its folders, or all its music in one list. Nothing enters the library or is analyzed before the artist asks.
@@ -151,6 +133,11 @@ struct DJDiskView<Menu: View>: View {
                     Image(systemName: "list.bullet").tag(true).help("All tracks in here, each song once")
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
+                SwiftUI.Menu {
+                    Button("Read Again") { disks.readAgain(disk) }.disabled(!disk.connected || disks.reading.contains(disk.root))
+                    Button(disk.connected ? "Stop Looking Through It" : "Forget This Disk") { disks.forget(disk) }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22).help("More").accessibilityLabel("More")
             }
             .padding(.horizontal, 18).frame(height: 36)
             Divider()

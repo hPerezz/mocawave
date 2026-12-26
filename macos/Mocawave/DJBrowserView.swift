@@ -937,9 +937,11 @@ struct DJBrowserView: View {
                 Menu {
                     Button("New Playlist…") { session.making = .init(kind: .playlist) }
                     Button("New Playlist Folder…") { session.making = .init(kind: .group) }
+                    Divider()
+                    DJDiskMenu(session: session, disks: session.disks)
                 } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 20, height: 18)
-                    .help("New playlist or folder").accessibilityLabel("New playlist or folder")
+                    .help("New playlist or folder, or look through a disk").accessibilityLabel("New playlist or folder, or look through a disk")
             }
             // Dropped on the title, a playlist leaves its folder.
             .takesTrack($draggedList) { session.put([$0], in: nil) }
@@ -975,10 +977,6 @@ struct DJBrowserView: View {
                     ForEach(session.diskFolders, id: \.self) { folderRow($0) }
                 }
             }
-            DJDiskSection(disks: session.disks, selected: diskPath, open: { disk in
-                session.open(.disk(disk.root))
-                if disk.connected, !disk.granted { session.openDisk(disk) }
-            }, add: { session.openDisk(nil) })
             DJSmartFolders(session: session, signals: session.signals) { title, icon, count, source in
                 sourceRow(title, icon: icon, count: count, source: source, tint: .secondary)
             }

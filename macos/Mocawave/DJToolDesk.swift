@@ -201,16 +201,16 @@ final class DJToolDesk {
     private var disks: String {
         let lines = session.disks.disks.map { disk in
             let count = session.disks.indexes[disk.root]?.songs.count
-            let state = !disk.granted ? "not open yet: the person clicks it under Disks in the left menu and allows it" : disk.connected ? "connected" : "not connected, from what was there last time"
+            let state = !disk.granted ? "not open yet: the person picks it in Look Through a Disk, in the plus beside Folders & playlists, and allows it" : disk.connected ? "connected" : "not connected, from what was there last time"
             return "\(Self.id(disk: disk)) | \(disk.name) | \(state)" + (count.map { " | \($0) tracks" } ?? "")
         }
-        return lines.isEmpty ? "No disk is connected. The person can also add a folder with the plus beside Disks in the left menu." : lines.joined(separator: "\n")
+        return lines.isEmpty ? "No disk is connected. The person can also add a folder with Look Through a Disk, in the plus beside Folders & playlists." : lines.joined(separator: "\n")
     }
 
     private func disk(_ input: [String: Any]) throws -> (DJDisk, DJDiskIndex) {
         let id = input["disk"] as? String ?? ""
         guard let disk = session.disks.disks.first(where: { Self.id(disk: $0) == id }) else { throw Refusal(text: "There is no disk with this id. See list_disks.") }
-        guard disk.granted else { throw Refusal(text: "The person has not opened \(disk.name) yet. They click it under Disks in the left menu and allow it.") }
+        guard disk.granted else { throw Refusal(text: "The person has not opened \(disk.name) yet. They pick it in Look Through a Disk, in the plus beside Folders & playlists, and allow it.") }
         guard let index = session.disks.indexes[disk.root] else { throw Refusal(text: "\(disk.name) is still being read. Ask again in a moment.") }
         return (disk, index)
     }

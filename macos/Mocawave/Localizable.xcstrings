@@ -7895,16 +7895,6 @@
         }
       }
     },
-    "New playlist or folder": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nova playlist ou pasta"
-          }
-        }
-      }
-    },
     "Rename folder": {
       "localizations": {
         "pt-BR": {
@@ -8035,16 +8025,6 @@
         }
       }
     },
-    "Disks": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discos"
-          }
-        }
-      }
-    },
     "Allow": {
       "localizations": {
         "pt-BR": {
@@ -8081,46 +8061,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld faixas de “%2$@” estão na biblioteca"
-          }
-        }
-      }
-    },
-    "Look through another folder, such as the one of a cloud drive": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver outra pasta, como a de um drive na nuvem"
-          }
-        }
-      }
-    },
-    "Look through another folder": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver outra pasta"
-          }
-        }
-      }
-    },
-    "Not connected. You still see what is on it.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desconectado. Você ainda vê o que há nele."
-          }
-        }
-      }
-    },
-    "%@ · %@ free": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ · %2$@ livres"
           }
         }
       }
@@ -8411,6 +8351,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conecte o disco “%@” para tocar esta faixa"
+          }
+        }
+      }
+    },
+    "Look Through a Disk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver um disco"
+          }
+        }
+      }
+    },
+    "Another Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outra pasta…"
+          }
+        }
+      }
+    },
+    "%@ (not connected)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (desconectado)"
+          }
+        }
+      }
+    },
+    "New playlist or folder, or look through a disk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nova playlist ou pasta, ou ver um disco"
           }
         }
       }
