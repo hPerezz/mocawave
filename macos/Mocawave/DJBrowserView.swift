@@ -1104,7 +1104,7 @@ struct DJBrowserView: View {
         DJSidebarRow(title: group.name, icon: "folder.fill", tint: .secondary, selected: session.source == .group(group.name),
                      expanded: !isClosed(group.name), fold: { fold(group.name) }) { session.open(.group(group.name)) }
             .tip("\(group.name) · \(group.lists.count) playlists")
-            .takesTrack($draggedList) { list in
+            .takesTrack($draggedList, opens: { draggedTrack != nil && isClosed(group.name) ? { if isClosed(group.name) { fold(group.name) } } : nil }) { list in
                 session.put([list], in: group.name)
                 if isClosed(group.name) { fold(group.name) }
             }
@@ -1119,8 +1119,9 @@ struct DJBrowserView: View {
         sourceRow(session.listName(folder), icon: isList ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                   source: .folder(folder), tint: .secondary, depth: depth, carry: isList ? { carry(list: folder) } : nil)
             .tip(session.shelf.owns(folder) ? session.listName(folder) : folder.path)
-            .takesTrack($draggedTrack) { track in
-                if isList { session.add([track], toPlaylist: folder) } else { session.add(track, toFolder: folder) }
+            .takesTrack($draggedTrack, moves: { from($0, to: folder) != nil }) { track in
+                if let old = from(track, to: folder) { leave(track) { session.move([track], from: old, to: folder) } }
+                else if isList { session.add([track], toPlaylist: folder) } else { session.add(track, toFolder: folder) }
             }
             .contextMenu {
                 if isList {
@@ -1486,9 +1487,15 @@ struct DJBrowserView: View {
     }
 
     /// The one after it is selected, so the next Delete goes on from there.
-    private func remove(_ url: URL, from list: URL) {
+    private func remove(_ url: URL, from list: URL) { leave(url) { session.take([url], outOf: list) } }
+
+    /// The playlist a dragged track leaves. With ⌥ it stays there too, as in Finder.
+    private func from(_ track: URL, to list: URL) -> URL? { NSEvent.modifierFlags.contains(.option) ? nil : session.leaves(track, for: list) }
+
+    /// The track goes out of the list on screen, and the one after it is selected.
+    private func leave(_ url: URL, _ go: () -> Void) {
         let shown = found.map { ordered($0.hits.map(\.url), for: "found") } ?? tracks, place = shown.firstIndex(of: url)
-        session.take([url], outOf: list)
+        go()
         guard session.selection == url, let place else { return }
         session.selection = shown.indices.contains(place + 1) ? shown[place + 1] : place > 0 ? shown[place - 1] : nil
     }

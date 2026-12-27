@@ -72,6 +72,34 @@ extension DJBrowserSession {
         }
     }
 
+    /// The playlist on screen, when a track dragged out of it to another one leaves it. The catalog keeps its songs
+    /// when they go to a list of something else: only between two genres, or two moods, does a song change places.
+    func leaves(_ track: URL, for list: URL) -> URL? {
+        guard playlistURLs.contains(list), let here = playlist(holding: track), here != list else { return nil }
+        return catalog.contains(here) && shelf.group(of: here) != shelf.group(of: list) ? nil : here
+    }
+
+    /// Out of one playlist and into another, with one way back for both.
+    func move(_ tracks: [URL], from old: URL, to list: URL) {
+        let before = edits(tracks + tracks.map(shown)), there = Set(folders[list] ?? []), known = organizer.placed[list.path] ?? []
+        let new = tracks.filter { !there.contains($0) }
+        addToPlaylist(tracks, list)
+        followList(list, true, tracks)
+        let back = tracks.map { shelf.remove($0, from: old) }
+        followList(old, false, tracks)
+        refreshPlaylists()
+        importFeedback = String(localized: "Moved to “\(listName(list))”")
+        takeBack = { [weak self] in
+            guard let self else { return }
+            new.forEach { _ = self.shelf.remove($0, from: list) }
+            self.organizer.unplace(new.filter { !known.contains($0.path) }, in: list)
+            back.reversed().forEach { $0() }
+            self.signals.putBack(before)
+            self.refreshPlaylists()
+            self.importFeedback = nil
+        }
+    }
+
     func take(_ tracks: [URL], outOf list: URL) {
         let before = edits(tracks + tracks.map(shown))
         removeFromPlaylist(tracks, list)

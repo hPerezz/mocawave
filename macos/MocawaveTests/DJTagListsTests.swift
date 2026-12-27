@@ -68,6 +68,45 @@ final class DJTagListsTests: XCTestCase {
         XCTAssertEqual(session.organizer.placed[lists[1].path], [songs[1].path], "and it does not come back by itself")
     }
 
+    func testATrackDraggedToAnotherPlaylistMoves() throws {
+        let night = try session.shelf.make(mark + " · Night", [songs[0], songs[1]])
+        lists.append(night)
+        session.refreshPlaylists()
+        XCTAssertNil(session.leaves(songs[0], for: lists[2]), "it is not on screen in a playlist")
+        session.source = .folder(night)
+        XCTAssertNil(session.leaves(songs[0], for: night))
+        XCTAssertNil(session.leaves(songs[0], for: folder), "a folder on disk gets a copy")
+        XCTAssertEqual(session.leaves(songs[0], for: lists[2]), night)
+        session.move([songs[0]], from: night, to: lists[2])
+        XCTAssertEqual(session.shelf.entries(night), [songs[1].path])
+        XCTAssertEqual(session.shelf.entries(lists[2]), [songs[0].path])
+        session.takeBack?()
+        XCTAssertEqual(session.shelf.entries(night), [songs[0].path, songs[1].path], "back in its place")
+        XCTAssertEqual(session.shelf.entries(lists[2]), [])
+        // Already there: it only leaves, and coming back it is in both again.
+        session.add([songs[1]], toPlaylist: lists[2])
+        session.move([songs[1]], from: night, to: lists[2])
+        XCTAssertEqual(session.shelf.entries(lists[2]), [songs[1].path])
+        session.takeBack?()
+        XCTAssertEqual(session.shelf.entries(night), [songs[0].path, songs[1].path])
+        XCTAssertEqual(session.shelf.entries(lists[2]), [songs[1].path])
+    }
+
+    func testTheCatalogKeepsWhatGoesToASet() {
+        session.setTags(["Tech House"], true, on: [songs[2]])
+        session.source = .folder(lists[0])
+        XCTAssertNil(session.leaves(songs[2], for: lists[2]), "a list of one night takes nothing out of the catalog")
+        XCTAssertEqual(session.leaves(songs[2], for: lists[1]), lists[0])
+        session.move([songs[2]], from: lists[0], to: lists[1])
+        XCTAssertEqual(session.shelf.entries(lists[0]), [])
+        XCTAssertEqual(session.shelf.entries(lists[1]), [songs[2].path])
+        XCTAssertEqual(session.signals.tags(songs[2], nil).genres, ["Indie Dance"], "the genre follows")
+        session.takeBack?()
+        XCTAssertEqual(session.shelf.entries(lists[0]), [songs[2].path])
+        XCTAssertEqual(session.shelf.entries(lists[1]), [])
+        XCTAssertEqual(session.signals.tags(songs[2], nil).genres, ["Tech House"])
+    }
+
     func testAPlaylistOfOneNightSaysNothingAboutTheSong() {
         session.add([songs[0]], toPlaylist: lists[2])
         XCTAssertFalse(tags(songs[0]).contains("Peak"))

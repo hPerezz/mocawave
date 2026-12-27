@@ -85,35 +85,59 @@ extension DJBrowserSession {
 enum DJCarried { static let type = UTType(exportedAs: "com.mocawave.playlist-reorder") }
 
 extension View {
-    /// Takes the track being dragged over this line of the left menu.
-    func takesTrack(_ dragged: Binding<URL?>, _ take: @escaping (URL) -> Void) -> some View { modifier(DJTakesTrack(dragged: dragged, take: take)) }
+    /// Takes the track being dragged over this line of the left menu. `moves` says whether it leaves where it was, for the
+    /// sign beside the mouse. `opens` is what a closed folder does when something waits over it, on its way to a list inside.
+    func takesTrack(_ dragged: Binding<URL?>, moves: @escaping (URL) -> Bool = { _ in false }, opens: @escaping () -> (() -> Void)? = { nil },
+                    _ take: @escaping (URL) -> Void) -> some View { modifier(DJTakesTrack(dragged: dragged, moves: moves, opens: opens, take: take)) }
 }
 
 private struct DJTakesTrack: ViewModifier {
     @Binding var dragged: URL?
+    let moves: (URL) -> Bool
+    let opens: () -> (() -> Void)?
     let take: (URL) -> Void
     @State private var over = false
+    @State private var waiting: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
             .overlay { if over { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 2).background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 6)).allowsHitTesting(false) } }
-            .onDrop(of: [DJCarried.type], delegate: Taker(dragged: $dragged, over: $over, take: take))
+            .onDrop(of: [DJCarried.type], delegate: Taker(dragged: $dragged, over: $over, waiting: $waiting, moves: moves, opens: opens, take: take))
     }
 
     struct Taker: DropDelegate {
         @Binding var dragged: URL?
         @Binding var over: Bool
+        @Binding var waiting: Task<Void, Never>?
+        let moves: (URL) -> Bool
+        let opens: () -> (() -> Void)?
         let take: (URL) -> Void
 
-        func validateDrop(info: DropInfo) -> Bool { dragged != nil && info.hasItemsConforming(to: [DJCarried.type]) }
-        func dropEntered(info: DropInfo) { over = validateDrop(info: info) }
-        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
-        func dropExited(info: DropInfo) { over = false }
+        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [DJCarried.type]) && (dragged != nil || opens() != nil) }
+        func dropEntered(info: DropInfo) {
+            over = dragged != nil
+            guard dragged == nil, let open = opens() else { return }
+            waiting?.cancel()
+            waiting = Task {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !Task.isCancelled { open() }
+            }
+        }
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            guard let dragged else { return DropProposal(operation: .cancel) }
+            return DropProposal(operation: moves(dragged) ? .move : .copy)
+        }
+        func dropExited(info: DropInfo) { leave() }
         func performDrop(info: DropInfo) -> Bool {
-            defer { dragged = nil; over = false }
+            defer { dragged = nil; leave() }
             guard let dragged else { return false }
             take(dragged)
             return true
+        }
+        private func leave() {
+            over = false
+            waiting?.cancel()
+            waiting = nil
         }
     }
 }

@@ -5759,6 +5759,16 @@
         }
       }
     },
+    "Moved to “%@”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Movida para “%@”"
+          }
+        }
+      }
+    },
     "Added to “%@”": {
       "localizations": {
         "pt-BR": {
