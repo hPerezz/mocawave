@@ -34,6 +34,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return !Self.hosting
     }
 
+    /// What was just read about a track is still on its way to the disk.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard !Self.hosting else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) { await AudioCache.shared.flush(); done.signal() }
+        _ = done.wait(timeout: .now() + 3)
+    }
+
     /// Dock click with no window on screen: bring the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { MainActor.assumeIsolated { showMainWindow() } }

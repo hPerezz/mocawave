@@ -66,16 +66,8 @@ import CryptoKit
             await audio.store(waveformSamples: [0.2], analyzedBPM: 124,
                               keyAnalysisResult: track == uncertain ? ambiguous : resolved, for: track)
             await cues.store(marker, edited: false, for: track)
-            // AudioCache saves asynchronously. Wait for this entry to persist before proceeding.
-            let audioFile = audioDir.appendingPathComponent("audio_cache.json")
-            let expected = AudioCache.trackKey(for: track)!
-            for attempt in 0..<100 {
-                if let data = try? Data(contentsOf: audioFile),
-                   String(decoding: data, as: UTF8.self).contains(expected) { break }
-                precondition(attempt < 99, "cache write timed out")
-                try await Task.sleep(for: .milliseconds(20))
-            }
         }
+        await audio.flush()
         let manual = Cue(kind: .cue, time: 12, confidence: 0.1, isManual: true, label: "Manual original")
         let combined = CueAnalysis(grid: marker.grid, cues: marker.cues + [manual])
         await cues.store(combined, edited: true, for: old)

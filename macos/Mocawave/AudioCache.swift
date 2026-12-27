@@ -30,8 +30,12 @@ actor AudioCache {
     private var cache: [String: CacheEntry] = [:]
     private let cacheURL: URL
     private var isDirty = false
+    private let settle: TimeInterval
+    private var waiting: Task<Void, Never>?
+    private var writing: Task<Void, Never>?
 
-    init(baseDirectoryURL: URL? = nil) {
+    init(baseDirectoryURL: URL? = nil, settle: TimeInterval = 5) {
+        self.settle = settle
         let appFolder: URL
         if let baseDirectoryURL {
             appFolder = baseDirectoryURL
@@ -286,14 +290,39 @@ actor AudioCache {
         cache = Self.loadCacheSync(from: cacheURL)
     }
 
+    /// A track being read stores several things in a few seconds, and each write is the whole file: they go together, one
+    /// write at a time, so an older one never lands on a newer one.
     private func saveCache() {
+        guard isDirty, waiting == nil else { return }
+        waiting = Task(priority: .utility) { [settle] in
+            try? await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            waiting = nil
+            await write()
+        }
+    }
+
+    /// Writes what is still waiting, now: the app is closing.
+    func flush() async {
+        waiting?.cancel()
+        waiting = nil
+        await write()
+    }
+
+    private func write() async {
+        // Whoever asks leaves only when the file is on the disk, even if somebody else is writing it.
+        while let task = writing {
+            await task.value
+            if writing == task { writing = nil }
+        }
         guard isDirty else { return }
         isDirty = false
-
         let versioned = VersionedCache(version: Self.cacheVersion, entries: cache)
-        Task.detached(priority: .utility) { [versioned, cacheURL] in
+        let task = Task.detached(priority: .utility) { [versioned, cacheURL] in
             guard let data = try? JSONEncoder().encode(versioned) else { return }
             try? data.write(to: cacheURL, options: .atomic)
         }
+        writing = task
+        await task.value
     }
 }
