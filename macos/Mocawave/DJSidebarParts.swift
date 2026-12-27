@@ -17,7 +17,6 @@ struct DJSidebarRow: View {
     /// Lets the line be dragged.
     var carry: (() -> NSItemProvider)?
     let open: () -> Void
-    @State private var hovering = false
     static let height: CGFloat = 28
 
     var body: some View {
@@ -36,7 +35,6 @@ struct DJSidebarRow: View {
                     .buttonStyle(.plain).accessibilityLabel(expanded == true ? "Close folder" : "Open folder")
             }
         }
-        .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityValue(expanded.map { Text($0 ? "Expanded" : "Collapsed") } ?? Text(verbatim: count ?? ""))
     }
@@ -54,8 +52,8 @@ struct DJSidebarRow: View {
                 ProgressView().controlSize(.small)
             } else if expanded != nil {
                 arrow.opacity(fold == nil ? 1 : 0)
-            } else if let count, selected || hovering {
-                Text(verbatim: count).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+            } else if let count {
+                Text(verbatim: count).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
         }
         .font(.system(size: 13))
