@@ -36,7 +36,6 @@ final class PlayerTab: ObservableObject, Identifiable {
         return request.source == source ? request : nil
     }
     #endif
-    var reviewOpen = false
     var autoGuide = true
     var showSavedStudio = false
     var preferLab = true
@@ -524,7 +523,7 @@ struct DJBrowserToggle: View {
             }
         }
         .buttonStyle(.plain).fixedSize()
-        .help(store.showingDJBrowser ? "Show Analysis" : "Back to your library and sets")
+        .tip(store.showingDJBrowser ? "Show Analysis" : "Back to your library and sets")
         .accessibilityLabel(store.showingDJBrowser ? "Show Analysis" : "Plan, back to your library and sets")
     }
 }
@@ -574,7 +573,7 @@ private struct TabItem: View {
         .onTapGesture(perform: onSelect)
         .onHover { hovered = $0 }
         .animation(MocaMotion.state, value: hovered)
-        .help(viewModel.loadedURL?.lastPathComponent ?? "New tab")
+        .tip(viewModel.loadedURL?.lastPathComponent ?? "New tab")
         .accessibilityElement(children: .combine)
         .accessibilityLabel(viewModel.loadedURL?.lastPathComponent ?? title)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
@@ -661,7 +660,7 @@ private struct ProgressRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: 10, height: 10)
-        .help("Separating stems · \(Int(progress * 100))%")
+        .tip("Separating stems · \(Int(progress * 100))%")
     }
 }
 
@@ -680,7 +679,7 @@ private struct CloseTabButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help("Close tab (⌘W)")
+        .tip("Close tab (⌘W)")
         .accessibilityLabel("Close tab")
     }
 }
@@ -700,7 +699,7 @@ private struct AddTabButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help("New tab (⌘T)")
+        .tip("New tab (⌘T)")
         .accessibilityLabel("New tab")
     }
 }

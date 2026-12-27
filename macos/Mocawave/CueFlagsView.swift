@@ -97,14 +97,14 @@ struct CueFlagsOverlay: View {
             .opacity(isVisible ? 1 : 0)
             .allowsHitTesting(false)
 
-        // Every interaction modifier goes on the 14 pt tag *before* .position(): applied after it, .help /
+        // Every interaction modifier goes on the 14 pt tag *before* .position(): applied after it, .tip /
         // .onHover / the gesture cover the whole overlay and swallow clicks meant for the waveform (seek).
         CueTagView(cue: cue, isSelected: isSelected, isHovered: isHovered)
             .gesture(tagGesture(for: cue, width: size.width))
             .onHover { inside in
                 if inside { hoveredID = cue.id } else if hoveredID == cue.id { hoveredID = nil }
             }
-            .help("\(cue.kind.title) · click to jump · drag to move (⌥ = off grid) · ⌫ deletes · ⇧D/⇧B/⇧R adds")
+            .tip("\(cue.kind.title) · click to jump · drag to move (⌥ = off grid) · ⌫ deletes · ⇧D/⇧B/⇧R adds")
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("\(cue.kind.title) cue at \(Self.clock(cue.time))\(cue.isSuggestion ? ", suggestion" : "")")

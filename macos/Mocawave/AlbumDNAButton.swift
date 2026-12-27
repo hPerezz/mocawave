@@ -37,7 +37,7 @@ struct AlbumDNAButton: View {
             Label("DNA", systemImage: "waveform.path.ecg").font(.system(size: 11, weight: .semibold))
         }
         .buttonStyle(.plain).foregroundColor(MocaTheme.Stem.bass)
-        .help("Compare tracks on Surrender and loop eight bars")
+        .tip("Compare tracks on Surrender and loop eight bars")
     }
 }
 

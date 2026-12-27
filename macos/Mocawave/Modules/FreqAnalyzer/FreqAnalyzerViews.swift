@@ -182,7 +182,7 @@ struct AnalyzerReadouts: View, Equatable {
             }
         }
         .lineLimit(1)
-        .help("\(item.target.title): peak, range (bands within \(Int(AnalyzerFrame.rangeDB)) dB of the loudest)" +
+        .tip("\(item.target.title): peak, range (bands within \(Int(AnalyzerFrame.rangeDB)) dB of the loudest)" +
               (showStereoDetails ? ", width · balance · correlation" : ""))
     }
 
@@ -202,7 +202,7 @@ struct AnalyzerReadouts: View, Equatable {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .help(help)
+        .tip(help)
     }
 }
 
@@ -549,7 +549,7 @@ struct AnalyzerToggle: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .animation(MocaMotion.state, value: isOn)
-        .help(help)
+        .tip(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

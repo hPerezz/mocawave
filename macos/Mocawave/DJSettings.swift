@@ -183,7 +183,7 @@ struct DJSettings: View {
                     .background(Color.ink.opacity(0.10), in: Circle()).contentShape(Circle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
-            .help("Close settings").accessibilityLabel("Close settings")
+            .tip("Close settings").accessibilityLabel("Close settings")
             .padding(.bottom, 10)
             ForEach(Page.allCases, id: \.self, content: tab)
             Spacer(minLength: 0)
@@ -289,7 +289,7 @@ struct DJSettings: View {
                     if let email = now.email {
                         row("Signed In") {
                             HStack(spacing: 8) {
-                                Text(verbatim: now.name ?? email).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(Text(verbatim: email))
+                                Text(verbatim: now.name ?? email).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled).tip(Text(verbatim: email))
                                 flat("Sign Out") { invite = nil; Task { await cloud.leave() } }.disabled(cloud.working)
                             }
                         }
@@ -466,7 +466,7 @@ struct DJSettings: View {
                         NSPasteboard.general.setString(Self.request(link.command), forType: .string)
                         copied = true
                     }
-                    .help("Paste it as a message. The chat connects itself, or says where it goes.")
+                    .tip("Paste it as a message. The chat connects itself, or says where it goes.")
                 }
                 note(link.claude == .on || link.chatgpt == .on
                      ? "Keep Mocawave open and start a new conversation. If Claude for Mac was open, open it again."

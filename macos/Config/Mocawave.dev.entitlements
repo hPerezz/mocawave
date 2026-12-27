@@ -14,5 +14,10 @@
     <!-- Stems dragged/copied into a DAW are exported to ~/Music/Mocawave/Stems. -->
     <key>com.apple.security.assets.music.read-write</key>
     <true/>
+	<!-- Songs on a disk are found when it is plugged in. Reading only; macOS still asks the artist once. Not for the App Store build. -->
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+	<array>
+		<string>/Volumes/</string>
+	</array>
 </dict>
 </plist>

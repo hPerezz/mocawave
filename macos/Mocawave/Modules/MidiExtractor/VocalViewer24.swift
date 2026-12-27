@@ -56,25 +56,25 @@ struct VocalViewer24: View {
                     HStack(spacing: 6) {
                         Text("VOX  " + name(extent.lowerBound) + "–" + name(extent.upperBound))
                             .foregroundColor(MocaTheme.Stem.vocals)
-                            .help("Detected note range")
+                            .tip("Detected note range")
                         if !phrases.isEmpty {
                             Button { showWords.toggle() } label: {
                                 Image(systemName: "captions.bubble")
                                     .foregroundColor(showWords ? MocaTheme.Stem.vocals : .secondary)
                             }
-                            .help("Show or hide estimated words from the vocal stem")
+                            .tip("Show or hide estimated words from the vocal stem")
                         }
                         Spacer(minLength: 0)
                         Text(readout(guide)).lineLimit(1)
                         Button("↔ \(seconds)s") {
                             seconds = seconds == 2 ? 16 : seconds / 2
                         }
-                        .help("Time window · 16, 8, 4 or 2 seconds")
+                        .tip("Time window · 16, 8, 4 or 2 seconds")
                         Button(rows == 0 ? "↕ All" : "↕ \(rows)") {
                             focus = currentNote(guide) ?? focus
                             rows = rows == 0 ? 24 : (rows == 24 ? 12 : 0)
                         }
-                        .help("Pitch range · all, 24 or 12 semitones, following the voice")
+                        .tip("Pitch range · all, 24 or 12 semitones, following the voice")
                     }
                     .controlSize(.small)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -89,7 +89,7 @@ struct VocalViewer24: View {
                             Spacer(minLength: 0)
                         }
                         .frame(height: 16)
-                        .help("Automatic transcription · lyrics and timing may be inaccurate")
+                        .tip("Automatic transcription · lyrics and timing may be inaccurate")
                     }
                     Canvas { context, size in
                         draw(guide, in: &context, size: size)

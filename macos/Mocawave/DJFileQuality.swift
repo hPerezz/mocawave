@@ -123,7 +123,7 @@ struct DJQualityMark: View {
         if let warning = files[url]?.warning ?? loudness[url]?.warning {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(.orange)
                 .frame(width: 14, height: 16).contentShape(Rectangle())
-                .help(warning).accessibilityLabel(warning)
+                .tip(warning).accessibilityLabel(warning)
         }
     }
 }

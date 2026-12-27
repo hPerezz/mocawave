@@ -150,15 +150,15 @@ struct DJSuggested: View {
         if discover.busy {
             Text("Looking through the sets…")
         } else if let problem = discover.problem {
-            Text(problem.message).help(problem.message)
+            Text(problem.message).tip(problem.message)
         } else if discover.basis == nil {
             Text(isSet ? "Tracks from outside your library that fit this set" : "Tracks from outside your library that fit this playlist")
         } else if let step = discover.step {
             DJAstraStep(step: step)
         } else if let idea = discover.idea {
-            Text(verbatim: idea).help(idea)
+            Text(verbatim: idea).tip(idea)
         } else if let stopped = discover.stopped {
-            Text(stopped.message).help(stopped.message)
+            Text(stopped.message).tip(stopped.message)
         } else if discover.rows.isEmpty {
             Text("Nothing new from here")
         } else {
@@ -181,7 +181,7 @@ struct DJSuggested: View {
             else if discover.directs, discover.basis != nil, !changed { DJAstraButton(discover: discover) }
             if discover.basis != nil {
                 Button { discover.clear() } label: { Image(systemName: "xmark").frame(width: 20, height: 20).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).foregroundColor(.secondary).help("Close the suggestions").accessibilityLabel("Close the suggestions")
+                    .buttonStyle(.plain).foregroundColor(.secondary).tip("Close the suggestions").accessibilityLabel("Close the suggestions")
             }
         }
     }
@@ -259,7 +259,7 @@ struct DJDiscoverView: View {
                     HStack(spacing: 5) {
                         Text("Like “\(startName)”").lineLimit(1)
                         Button { discover.begin(.library) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                            .buttonStyle(.plain).help("Start from your whole library").accessibilityLabel("Start from your whole library")
+                            .buttonStyle(.plain).tip("Start from your whole library").accessibilityLabel("Start from your whole library")
                     }
                     .padding(.horizontal, 9).frame(height: 22).background(Color.ink.opacity(0.09), in: Capsule())
                 }
@@ -270,17 +270,17 @@ struct DJDiscoverView: View {
                         Text("Artists").tag(DJDiscover.Look.artists)
                     }
                     .labelsHidden().fixedSize()
-                    .help("Same sets: played on the same nights. Played after: what DJs mixed right after it. Artists: one track from each artist.")
+                    .tip("Same sets: played on the same nights. Played after: what DJs mixed right after it. Artists: one track from each artist.")
                 }
                 Toggle("Only new artists", isOn: Binding(get: { discover.newArtists }, set: { discover.turn(newArtists: $0) }))
                     .toggleStyle(.checkbox).fixedSize()
                 if discover.directs { DJAstraButton(discover: discover).disabled(discover.busy) }
             }
             Spacer(minLength: 0)
-            if discover.busy || discover.growing, !discover.visible.isEmpty { ProgressView().controlSize(.small).help("Looking through the sets…") }
+            if discover.busy || discover.growing, !discover.visible.isEmpty { ProgressView().controlSize(.small).tip("Looking through the sets…") }
             if sounding, let url = player.loadedURL {
                 Button { player.pause() } label: { Label(session.title(url), systemImage: "pause.fill").lineLimit(1).frame(maxWidth: 200, alignment: .trailing).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Pause")
+                    .buttonStyle(.plain).foregroundStyle(.secondary).tip("Pause")
             }
         }
         .font(.system(size: 12)).controlSize(.small)
@@ -302,14 +302,14 @@ struct DJDiscoverView: View {
                 Button("Find Music Like This List") { discover.begin(.list(discover.list)) }
                 if let list = discover.list { edits(list) }
             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("List options") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("List options")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tip("List options")
         }
     }
 
     @ViewBuilder private func edits(_ list: String) -> some View {
         Divider()
         Button("Rename “\(list)”…") { if let name = DJListName.ask(rename: list) { discover.rename(list, to: name) } }
-        Button("Undo “\(list)”") { discover.rename(list, to: nil) }.help("Its tracks stay in the Wishlist")
+        Button("Undo “\(list)”") { discover.rename(list, to: nil) }.tip("Its tracks stay in the Wishlist")
     }
 
     private func tab(_ title: LocalizedStringKey = "", verbatim: String? = nil, _ list: String?) -> some View {
@@ -379,7 +379,7 @@ private struct DJAstraButton: View {
         } else {
             Button { discover.ask() } label: { Label(discover.idea == nil ? "Search with Astra" : "More with Astra", systemImage: "sparkles") }
                 .controlSize(.small).fixedSize()
-                .help("Astra reads this music, searches the sets and the web, and says why each track fits. About a minute and a half, on your ChatGPT plan.")
+                .tip("Astra reads this music, searches the sets and the web, and says why each track fits. About a minute and a half, on your ChatGPT plan.")
         }
     }
 }
@@ -439,9 +439,9 @@ struct DJDiscoverRow: View {
                 cover(24)
                 name.frame(maxWidth: .infinity, alignment: .leading)
                 if waveAt == .artist { wave(126) } else { Text(row.artist).foregroundStyle(.secondary).lineLimit(1).frame(width: 126, alignment: .leading) }
-                if roomy { if waveAt == .genre { wave(96) } else { Text(genres.first ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).help(genres.joined(separator: " · ")) } }
+                if roomy { if waveAt == .genre { wave(96) } else { Text(genres.first ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).tip(genres.joined(separator: " · ")) } }
                 if let said = row.said, said != .keep { answered(said) } else {
-                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(reason) } else { Text(why).foregroundStyle(row.found?.why == nil ? Color.secondary : MocaTheme.suggested).lineLimit(1).frame(width: reason, alignment: .leading).help(why) }
+                    if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(reason) } else { Text(why).foregroundStyle(row.found?.why == nil ? Color.secondary : MocaTheme.suggested).lineLimit(1).frame(width: reason, alignment: .leading).tip(why) }
                     Text(there?.seconds.map { DJSetClock.length(Double($0)) } ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
                     buttons
                 }
@@ -488,7 +488,7 @@ struct DJDiscoverRow: View {
                 Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(silent).opacity(silent ? 0.25 : 1)
-            .help(silent ? "Apple Music has no preview of this track" : playing ? "Pause" : "Listen to 30 seconds")
+            .tip(silent ? "Apple Music has no preview of this track" : playing ? "Pause" : "Listen to 30 seconds")
             .accessibilityLabel(playing ? "Pause" : "Listen to \(row.title)")
         }
     }
@@ -511,7 +511,7 @@ struct DJDiscoverRow: View {
 
     private func title(_ most: Int) -> some View {
         HStack(spacing: 6) {
-            Text(row.title).lineLimit(1).help(row.title)
+            Text(row.title).lineLimit(1).tip(row.title)
             if loved { inLists(most) }
         }
     }
@@ -519,18 +519,18 @@ struct DJDiscoverRow: View {
     /// The lists it is in: a click opens one. The plus puts it in another.
     @ViewBuilder private func inLists(_ most: Int) -> some View {
         let mine = discover.lists(of: row)
-        if row.have { Image(systemName: "checkmark.circle.fill").font(.system(size: 10)).foregroundStyle(.secondary).help("Already in your library").accessibilityLabel("Already in your library") }
+        if row.have { Image(systemName: "checkmark.circle.fill").font(.system(size: 10)).foregroundStyle(.secondary).tip("Already in your library").accessibilityLabel("Already in your library") }
         ForEach(mine.prefix(most), id: \.self) { name in
             Button { open(name) } label: {
                 Text(verbatim: name).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.tail)
                     .padding(.horizontal, 6).frame(height: 16).foregroundStyle(MocaTheme.suggested)
                     .background(MocaTheme.suggested.opacity(0.14), in: Capsule()).contentShape(Capsule())
             }
-            .buttonStyle(.plain).help("Open “\(name)”").accessibilityLabel("Open “\(name)”").layoutPriority(1)
+            .buttonStyle(.plain).tip("Open “\(name)”").accessibilityLabel("Open “\(name)”").layoutPriority(1)
         }
-        if mine.count > most { Text(verbatim: "+\(mine.count - most)").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize().help(mine.dropFirst(most).joined(separator: ", ")) }
+        if mine.count > most { Text(verbatim: "+\(mine.count - most)").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize().tip(mine.dropFirst(most).joined(separator: ", ")) }
         Menu { choices } label: { Image(systemName: "plus").font(.system(size: 9, weight: .semibold)).accessibilityLabel("Put in a list") }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(0.6).help("Put in a list")
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(0.6).tip("Put in a list")
     }
 
     @ViewBuilder private var choices: some View {
@@ -549,7 +549,7 @@ struct DJDiscoverRow: View {
 
     private func icon(_ name: String, _ label: LocalizedStringKey, _ color: Color = .primary, _ act: @escaping () -> Void) -> some View {
         Button(action: act) { Image(systemName: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(color).frame(width: 26, height: 24).contentShape(Rectangle()) }
-            .buttonStyle(.plain).help(label).accessibilityLabel(label)
+            .buttonStyle(.plain).tip(label).accessibilityLabel(label)
     }
 
     /// What was said, why if they want to tell, and the way back.
@@ -633,7 +633,7 @@ struct DJDiscoverRow: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(page.absoluteString)
+                .buttonStyle(.plain).tip(page.absoluteString)
             }
             if let like = found.like { Text("Similar to \(like)").fontWeight(.semibold).lineLimit(1) }
             if found.shows > 0 { HStack(spacing: 5) {
@@ -650,7 +650,7 @@ struct DJDiscoverRow: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).help("Open the tracklist")
+                        .buttonStyle(.plain).tip("Open the tracklist")
                     } else { Text(seen.name ?? "").lineLimit(1) }
                     if neighbour == nil, let next = seen.next_to { Text("next to \(next)").foregroundStyle(.secondary).lineLimit(1) }
                 }
@@ -728,7 +728,7 @@ private struct DJStoreButton: View {
         }
         .buttonStyle(.plain).disabled(store.url == nil).opacity(store.url == nil ? 0.35 : 1)
         .onHover { hovered = $0 && store.url != nil }
-        .help(store.url == nil ? "Not found on \(store.name)" : "Open on \(store.name)")
+        .tip(store.url == nil ? "Not found on \(store.name)" : "Open on \(store.name)")
         .accessibilityLabel(store.name)
     }
 }

@@ -75,7 +75,7 @@ struct DJOpinionControl: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hovered = $0 ? star : hovered == star ? nil : hovered }
-                .help(opinion.stars == star ? "Click again to clear the rating" : "Rate \(star) of 5")
+                .tip(opinion.stars == star ? "Click again to clear the rating" : "Rate \(star) of 5")
                 .accessibilityLabel("Rate \(star) of 5")
                 .accessibilityAddTraits(opinion.stars == star ? .isSelected : [])
             }
@@ -243,7 +243,7 @@ struct DJOpinionMark: View {
                 if opinion.comment != nil { Image(systemName: "text.bubble.fill").font(.system(size: 9)).padding(.leading, opinion.stars == nil ? 0 : 2) }
             }
             .foregroundStyle(.secondary).fixedSize().contentShape(Rectangle())
-            .help([opinion.stars.map { String(localized: "\($0) of 5 stars") }, opinion.comment].compactMap { $0 }.joined(separator: "\n"))
+            .tip([opinion.stars.map { String(localized: "\($0) of 5 stars") }, opinion.comment].compactMap { $0 }.joined(separator: "\n"))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([opinion.stars.map { String(localized: "\($0) of 5 stars") }, opinion.comment].compactMap { $0 }.joined(separator: ". "))
         }

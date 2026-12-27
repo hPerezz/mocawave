@@ -17,7 +17,7 @@ struct DJMixVote: View {
             .padding(.horizontal, labels ? 12 : 8).frame(height: labels ? 28 : 20)
             .background(on ? color.opacity(0.18) : Color.primary.opacity(0.07), in: Capsule()).contentShape(Capsule())
         }
-        .buttonStyle(.plain).help(on ? "Click again to clear the answer" : title)
+        .buttonStyle(.plain).tip(on ? "Click again to clear the answer" : title)
         .accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -55,7 +55,7 @@ struct DJMixCard: View {
                 Spacer(minLength: 0)
                 if let listen {
                     Button(action: listen) { Label("Listen", systemImage: "play.fill").font(.system(size: 12, weight: .medium)) }
-                        .help("Plays from just before the mix, with Auto Mix on")
+                        .tip("Plays from just before the mix, with Auto Mix on")
                 }
             }
             // The answer first, then why.
@@ -87,7 +87,7 @@ struct DJMixAsk: View {
                     .frame(minWidth: 160, idealWidth: 300, maxWidth: 360).layoutPriority(1)
             }
             Button(action: close) { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
-                .buttonStyle(.plain).foregroundStyle(.secondary).help(said == nil ? "Not now" : "Close").accessibilityLabel(said == nil ? "Not now" : "Close")
+                .buttonStyle(.plain).foregroundStyle(.secondary).tip(said == nil ? "Not now" : "Close").accessibilityLabel(said == nil ? "Not now" : "Close")
         }
     }
 }

@@ -67,7 +67,7 @@ struct DJSetOffer: View {
                 Button { session.dismissOffer() } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 24, height: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary).help("Dismiss").accessibilityLabel("Dismiss")
+                .buttonStyle(.plain).foregroundStyle(.secondary).tip("Dismiss").accessibilityLabel("Dismiss")
             }
             .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 9)
             .background(Color.primary.opacity(0.045))
@@ -97,7 +97,7 @@ struct DJSetOffer: View {
                     }
                     .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .help(spot.fit.reason)
+                .tip(spot.fit.reason)
                 Spacer(minLength: 8)
                 let showing = session.preview?.set == target.id && session.preview?.track == track
                 Button { showing ? session.preview = nil : show(track, in: target, at: spot) } label: {
@@ -107,14 +107,14 @@ struct DJSetOffer: View {
                         .overlay(Capsule().strokeBorder(Color.primary.opacity(0.22))).contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Goes to that point of the set and shows the track between its neighbours. Nothing changes yet.")
+                .tip("Goes to that point of the set and shows the track between its neighbours. Nothing changes yet.")
                 Button { add(track, to: target, at: spot) } label: {
                     Text(shown == nil ? String(localized: "Add to \(target.name)") : String(localized: "Add to This Set"))
                         .font(.system(size: 12, weight: .semibold)).foregroundColor(.white).lineLimit(1)
                         .padding(.horizontal, 12).frame(height: 28).background(Color.accentColor, in: Capsule()).contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Puts the track there. You can undo it and drag it anywhere.")
+                .tip("Puts the track there. You can undo it and drag it anywhere.")
             } else {
                 Text("Start a set with this track").font(.system(size: 12.5, weight: .semibold))
                 Spacer(minLength: 8)

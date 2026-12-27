@@ -56,7 +56,7 @@ extension View {
                     go(min(max(hand.location.x / room.size.width, 0), 1))
                 })
         }
-        .help("Click to jump")
+        .tip("Click to jump")
     }
 }
 

@@ -572,26 +572,6 @@
         }
       }
     },
-    "Analyze DJ profile locally": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Analisar o perfil de DJ neste Mac"
-          }
-        }
-      }
-    },
-    "Analyzing DJ profile locally…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Analisando o perfil de DJ neste Mac…"
-          }
-        }
-      }
-    },
     "Another Chat": {
       "localizations": {
         "pt-BR": {
@@ -3371,16 +3351,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lê o que este Mac mediu no som. O áudio não sai daqui. Usa o seu plano do Claude."
-          }
-        }
-      }
-    },
-    "Reanalyze DJ profile locally": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Analisar de novo o perfil de DJ"
           }
         }
       }
@@ -8235,16 +8205,6 @@
         }
       }
     },
-    "On your disks, not in the library": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nos seus discos, fora da biblioteca"
-          }
-        }
-      }
-    },
     "Show Its Folder": {
       "localizations": {
         "pt-BR": {
@@ -8295,16 +8255,6 @@
         }
       }
     },
-    "Organize": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Organizar"
-          }
-        }
-      }
-    },
     "Sources": {
       "localizations": {
         "pt-BR": {
@@ -8315,92 +8265,12 @@
         }
       }
     },
-    "Ideas": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ideias"
-          }
-        }
-      }
-    },
-    "Organize by": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Organizar por"
-          }
-        }
-      }
-    },
-    "Organize my music…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Organizar minhas músicas…"
-          }
-        }
-      }
-    },
     "To review": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Para revisar"
-          }
-        }
-      }
-    },
-    "In no playlist or set": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fora de playlist e set"
-          }
-        }
-      }
-    },
-    "Little for %@": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pouca coisa de %@"
-          }
-        }
-      }
-    },
-    "Without a genre": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sem gênero"
-          }
-        }
-      }
-    },
-    "Low quality files": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arquivos de baixa qualidade"
-          }
-        }
-      }
-    },
-    "Repeated files": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arquivos repetidos"
           }
         }
       }
@@ -8451,156 +8321,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld músicas saíram da biblioteca"
-          }
-        }
-      }
-    },
-    "Drop all your music here": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jogue todas as suas músicas aqui"
-          }
-        }
-      }
-    },
-    "Folders, disks, loose songs, however they are. Mocawave puts them in order and leaves the files where they are.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pastas, discos, músicas soltas, do jeito que estiverem. O Mocawave organiza e deixa os arquivos onde estão."
-          }
-        }
-      }
-    },
-    "%lld songs from %lld sources": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld músicas de %2$lld fontes"
-          }
-        }
-      }
-    },
-    "Mostly %@": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mais %@"
-          }
-        }
-      }
-    },
-    "Reading %lld more. They join the proposal by themselves.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lendo mais %lld. Elas entram na proposta sozinhas."
-          }
-        }
-      }
-    },
-    "See these songs": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver estas músicas"
-          }
-        }
-      }
-    },
-    "The files stay where they are": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os arquivos ficam onde estão"
-          }
-        }
-      }
-    },
-    "Add to Playlists": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicionar às playlists"
-          }
-        }
-      }
-    },
-    "Create Playlists": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Criar playlists"
-          }
-        }
-      }
-    },
-    "No ideas yet": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma ideia ainda"
-          }
-        }
-      }
-    },
-    "Ask Moca here, or ask the chat connected to Mocawave for folders the way you want them. They show up in this page before anything is made.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Peça à Moca aqui, ou peça ao chat conectado ao Mocawave as pastas do jeito que você quer. Elas aparecem nesta página antes de qualquer coisa ser criada."
-          }
-        }
-      }
-    },
-    "Everything is in its place": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Está tudo no lugar"
-          }
-        }
-      }
-    },
-    "Ask Moca for Ideas": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pedir ideias à Moca"
-          }
-        }
-      }
-    },
-    "Moca reads titles, tags, BPM and folder names. The audio stays on this Mac.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A Moca lê títulos, tags, BPM e nomes de pastas. O áudio fica neste Mac."
-          }
-        }
-      }
-    },
-    "Leave this song out": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixar esta música de fora"
           }
         }
       }
@@ -8755,16 +8475,6 @@
         }
       }
     },
-    "Catalog": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Catálogo"
-          }
-        }
-      }
-    },
     "Moments": {
       "localizations": {
         "pt-BR": {
@@ -8781,36 +8491,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Climas"
-          }
-        }
-      }
-    },
-    "New music goes in by itself": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Músicas novas entram sozinhas"
-          }
-        }
-      }
-    },
-    "Into the playlists you made on this page, as soon as Mocawave knows what each song is. You can undo it.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nas playlists que você criou nesta página, assim que o Mocawave souber o que cada música é. Dá para desfazer."
-          }
-        }
-      }
-    },
-    "Make a set by combining playlists of the catalog: open one and click Make Set.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Monte um set combinando playlists do catálogo: abra uma e clique em Criar set."
           }
         }
       }
@@ -9001,6 +8681,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Faixas com 4 e 5 estrelas"
+          }
+        }
+      }
+    },
+    "Not in the library yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda fora da biblioteca"
+          }
+        }
+      }
+    },
+    "1 song, not in the library yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 música, ainda fora da biblioteca"
+          }
+        }
+      }
+    },
+    "%lld songs, not in the library yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld músicas, ainda fora da biblioteca"
+          }
+        }
+      }
+    },
+    "Search “%@” too…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar em “%@” também…"
           }
         }
       }

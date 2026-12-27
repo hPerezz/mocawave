@@ -19,7 +19,9 @@ nonisolated struct DJTrackName: Equatable, Sendable {
             self.artist = clean(artist)
             return
         }
-        let name = url.deletingPathExtension().lastPathComponent
+        // "079. Artist - Title": the place it had in some list is not part of the name.
+        let file = url.deletingPathExtension().lastPathComponent
+        let name = file.replacingOccurrences(of: #"^\d{1,3}\.\s+(?=\S)"#, with: "", options: .regularExpression)
         var parts = name.components(separatedBy: " - ").compactMap(clean)
         if parts.count > 2, parts[0].allSatisfy({ $0.isNumber || $0 == "." || $0 == "-" }) { parts.removeFirst() }
         if parts.count >= 2 {

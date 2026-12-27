@@ -71,7 +71,7 @@ struct DJLibraryFilterBar: View {
             }
             .modifier(DJFilterCapsule(on: true))
         }
-        .buttonStyle(.plain).help("Take this filter off").accessibilityHint("Take this filter off")
+        .buttonStyle(.plain).tip("Take this filter off").accessibilityHint("Take this filter off")
     }
 }
 
@@ -121,7 +121,7 @@ struct DJLibraryFilterPanel: View {
             row("Not analyzed", count { $0.analyzed = false }, on: filter.analyzed == false) { session.filter.analyzed = filter.analyzed == false ? nil : false }
             title("Rating")
             row("Favorites", count { $0.favorites = true }, on: filter.favorites) { session.filter.favorites.toggle() }
-                .help("Tracks with 4 and 5 stars")
+                .tip("Tracks with 4 and 5 stars")
             if !shelves.isEmpty {
                 title("Genre")
                 ScrollView {

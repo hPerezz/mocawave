@@ -107,7 +107,7 @@ struct DJSortHeader: View {
             .foregroundStyle(place == nil ? Color.secondary : Color.primary).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(column == .genre ? "Click to order by genre, then BPM and key. ⇧-click another column to add it." : "Click to order by this column. ⇧-click another column to add it.")
+        .tip(column == .genre ? "Click to order by genre, then BPM and key. ⇧-click another column to add it." : "Click to order by this column. ⇧-click another column to add it.")
         .contextMenu {
             if !sort.steps.isEmpty, place == nil { Button("Then by This Column") { sort.pick(column, adding: true) } }
             Button("Original Order") { sort = DJTrackSort() }.disabled(sort.steps.isEmpty)

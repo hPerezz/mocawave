@@ -603,7 +603,7 @@ struct MidiChip: View {
                     Button("Make MIDI (drums + bass)", action: onMake)
                 }
             }
-            .help(help)
+            .tip(help)
             .accessibilityLabel("MIDI for \(kind.rawValue): \(accessibility)")
             .animation(MocaMotion.state, value: hovered)
     }

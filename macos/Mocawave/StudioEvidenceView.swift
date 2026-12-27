@@ -116,7 +116,7 @@ struct StudioEvidenceContent: View {
                                     .background(Color.ink.opacity(0.09), in: Capsule())
                             }
                             .buttonStyle(.plain)
-                            .help("Select up to 4 bars without seeking")
+                            .tip("Select up to 4 bars without seeking")
                             .accessibilityLabel("Select \(row.title) at \(timestamp(row.seconds, milliseconds: true))")
                             Button { onSelect(row.seconds, true) } label: {
                                 Image(systemName: "repeat")
@@ -125,7 +125,7 @@ struct StudioEvidenceContent: View {
                                     .background(Color.ink.opacity(0.09), in: Circle())
                             }
                             .buttonStyle(.plain)
-                            .help("Set loop and seek to start (up to 4 bars)")
+                            .tip("Set loop and seek to start (up to 4 bars)")
                             .accessibilityLabel("Loop \(row.title) at \(timestamp(row.seconds, milliseconds: true))")
                         }
                         .padding(10)
@@ -179,7 +179,7 @@ struct StudioEvidenceContent: View {
             }
             .disabled(clampedCoincidenceIndex == 0)
             .accessibilityLabel("Previous bass / kick coincidence")
-            .help("Previous coincidence (Option-click skips 10)")
+            .tip("Previous coincidence (Option-click skips 10)")
             Text("\(clampedCoincidenceIndex + 1) / \(evidence.coincidences.count)")
                 .monospacedDigit()
                 .accessibilityLabel("Coincidence \(clampedCoincidenceIndex + 1) of \(evidence.coincidences.count)")
@@ -188,7 +188,7 @@ struct StudioEvidenceContent: View {
             }
             .disabled(clampedCoincidenceIndex == evidence.coincidences.count - 1)
             .accessibilityLabel("Next bass / kick coincidence")
-            .help("Next coincidence (Option-click skips 10)")
+            .tip("Next coincidence (Option-click skips 10)")
         }
         .buttonStyle(.borderless)
         .font(.caption)

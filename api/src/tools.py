@@ -23,7 +23,7 @@ ANCHOR = {"type": "object", "properties": {
     "required": ["track", "at_minute"], "additionalProperties": False}
 TOOLS = [
     tool("get_set", "The set as it is now: moments, tracks in order with start times, how each mix fits, the anchor, the bench and the measured timing."),
-    tool("search_tracks", "Search the music at hand, the best rated by the artist first. Every filter is optional. Tells you which tags exist and how many tracks each has.",
+    tool("search_tracks", "Search the music at hand, the best rated by the artist first. Every filter is optional. Tells you which tags exist and how many tracks each has. With text it also finds songs outside the library: on the disks, in the Music folder and in rekordbox.",
          text={"type": "string", "description": "Words to find in titles, artists, genres, tags, the artist's comments and what was heard: piano, falsetto. A track must have all of them. Also takes 8A, 120-124, energy 7 and 4 stars"},
          tags={"type": "array", "items": TEXT, "description": "Genres, moods, moments of the night or sounds. Keeps tracks with any of the genres and all of the rest."}, bpm_min=NUMBER, bpm_max=NUMBER, energy_min=NUMBER, energy_max=NUMBER,
          stars_min={"type": "integer", "description": "Keeps tracks the artist gave at least this many stars, 1 to 5"},
@@ -140,9 +140,9 @@ OUTSIDE = [
     outside(tool("rename_playlist", "Change the name of a playlist made in Mocawave. Its id changes with it.", ["playlist", "name"],
                  playlist={"type": "string", "description": "Playlist id from list_playlists"}, name=TEXT)),
     outside(tool("library_overview", "What the person has: how many tracks by genre, moment, mood, tempo, energy and stars, what needs care (songs in no playlist, without a genre, low quality, repeated), and the folders and playlists Mocawave itself would make. Start here when they want their music in order or ask what they have."), reads=True),
-    outside(tool("propose_folders", "Propose a structure for the library: folders of playlists, each filled by a rule or by tracks. It shows up on the Organize page, where the person can change it, and nothing is made until create is true. A playlist that exists, by name, only gets the songs it does not have. No file is moved or copied.", [],
+    outside(tool("propose_folders", "Propose a structure for the library: folders of playlists, each filled by a rule or by tracks. It answers with what each would hold, to show the person, and nothing is made until create is true. A playlist that exists, by name, only gets the songs it does not have. No file is moved or copied.", [],
                  way={"type": "string", "enum": ["catalog", "ideas"], "description": "Instead of folders: the catalog of Mocawave itself by genre, moment and mood, or ideas for the last folders you gave"},
-                 folders={"type": "array", "items": FOLDER}, create={"type": "boolean", "description": "true makes the playlists, as the person left them on the page. Only after they agreed to this proposal"}), repeats=True),
+                 folders={"type": "array", "items": FOLDER}, create={"type": "boolean", "description": "true makes the playlists. Only after they agreed to this proposal"}), repeats=True),
     outside(tool("export_playlist", "Write a playlist, a whole folder of playlists or a folder of Mocawave, with its cues, in the file rekordbox imports, and as a plain .m3u8 for other apps. It does not touch the rekordbox library: the person imports it there.", ["playlist"],
                  playlist={"type": "string", "description": "Playlist id from list_playlists"}), repeats=True),
     outside(tool("track_details", "All that is known of a track: key, tempo, energy, tags, notes by ear, sections, voices, and whether its stems and MIDI are ready.", ["track"], track=TRACK), reads=True),

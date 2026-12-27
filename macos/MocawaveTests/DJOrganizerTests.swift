@@ -46,6 +46,21 @@ final class DJOrganizerTests: XCTestCase {
         XCTAssertEqual(plan.map(\.tracks.count), [7, 4, 5, 5], "the same song is in more than one, and nowhere twice")
     }
 
+    func testNewMoodsGoBesideTheOthers() {
+        let dark = songs("House", 4).map { song -> DJOrganizer.Song in var song = song; song.moods = ["Dark"]; return song }
+        let plan = DJOrganizer.plan(dark, have: [have("Sunny", "Climas"), have("Dreamy", "Climas"), have("Groovy", "One night")])
+        XCTAssertEqual(plan.first { $0.name == "Dark" }?.folder, "Climas")
+    }
+
+    func testWhatItDoesWithoutAsking() {
+        let deep = songs("Deep House", 6).map(\.url), mine = url("mine"), yours = url("yours")
+        let lists: [DJOrganizer.List] = [.init(name: "Deep House", tracks: deep, into: mine), .init(name: "House", tracks: deep, into: yours), .init(name: "Techno", tracks: deep),
+                                         .init(name: "Trance", tracks: Array(deep.suffix(4))), .init(name: "Rock", tracks: deep), .init(name: "To review", tracks: deep, review: true)]
+        let made = DJOrganizer.byItself(lists, known: { $0 != deep[5] }, mine: [mine], gone: ["Rock"])
+        XCTAssertEqual(made.map(\.name), ["Deep House", "Techno"], "not the artist's own, nor too few, nor what was deleted, nor in doubt")
+        XCTAssertEqual(made.map(\.tracks.count), [5, 5], "a song nobody listened to yet waits")
+    }
+
     func testFoldersByShelfStayByShelf() {
         let mine = [have("House", "House"), have("Deep House", "House"), have("Tech House", "House")]
         let plan = DJOrganizer.plan(songs("Afro House", 4) + songs("Trance", 4), have: mine)
@@ -54,7 +69,6 @@ final class DJOrganizerTests: XCTestCase {
 
     func testNewMusicGoesInByItselfAndStaysOutOnceUndone() throws {
         let desk = DJOrganizing(defaults: UserDefaults(suiteName: "DJOrganizerTests." + UUID().uuidString)!), list = url("list")
-        XCTAssertTrue(desk.follows)
         desk.place([url("a"), url("b")], in: list)
         desk.renamed(list, url("other"))
         XCTAssertNil(desk.placed[list.path])
@@ -152,7 +166,6 @@ final class DJOrganizerTests: XCTestCase {
         let shown = await desk.answer("propose_folders", ["folders": [["name": group, "playlists": [["name": name, "tracks": ids, "why": "Test"]]]]])
         XCTAssertFalse(shown.failed, shown.text)
         XCTAssertTrue(shown.text.contains("\(group) › \(name): 2 tracks"), shown.text)
-        XCTAssertEqual(session.organizer.way, .ideas)
         XCTAssertFalse(session.playlistURLs.contains { $0.lastPathComponent.hasPrefix(name) }, "nothing before the yes")
         let made = await desk.answer("propose_folders", ["way": "ideas", "create": true])
         XCTAssertFalse(made.failed, made.text)

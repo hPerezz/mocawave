@@ -36,7 +36,7 @@ struct DJLinkMark: View {
         if !names.isEmpty {
             Image(systemName: "link").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 .contentShape(Rectangle())
-                .help("Goes well with \(names.joined(separator: ", "))")
+                .tip("Goes well with \(names.joined(separator: ", "))")
                 .accessibilityLabel("Goes well with \(names.joined(separator: ", "))")
         }
     }
@@ -170,7 +170,7 @@ struct DJLinkPicker: View {
                 Label(on ? String(localized: "link.connected", defaultValue: "Connected") : String(localized: "Connect"), systemImage: on ? "checkmark" : "link").frame(width: 92)
             }
             .controlSize(.small)
-            .help(on ? "Click to disconnect" : "These two go well together")
+            .tip(on ? "Click to disconnect" : "These two go well together")
         }
         .padding(.horizontal, MocaSpace.l).frame(height: 40)
     }
@@ -226,6 +226,7 @@ extension DJBrowserSession {
 
     func add(_ tracks: [URL], toPlaylist list: URL) {
         addToPlaylist(tracks, list)
+        followList(list, true, tracks)
         importFeedback = String(localized: "Added to “\(list.deletingPathExtension().lastPathComponent)”")
     }
 
@@ -350,7 +351,7 @@ struct DJNewListSheet: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if new.kind == .folder, problem == nil {
-                Label("On your Mac, in “\(place.lastPathComponent)”", systemImage: "folder").font(.system(size: 11)).foregroundStyle(.secondary).help(place.path)
+                Label("On your Mac, in “\(place.lastPathComponent)”", systemImage: "folder").font(.system(size: 11)).foregroundStyle(.secondary).tip(place.path)
             }
             if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {

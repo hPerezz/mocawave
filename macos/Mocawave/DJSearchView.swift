@@ -24,6 +24,7 @@ struct DJSearchFound: Equatable {
 struct DJSearchInput: Equatable {
     let query: String
     let tracks, read, heard, labels: Int
+    var outside: [Int] = []
     let opinions: [String: DJOpinion]
     let sets: [DJLiveSet]
     var links: [DJLink] = []
@@ -88,6 +89,8 @@ extension DJBrowserSession {
 /// Over the results: how many, what they have in common and where they already are.
 struct DJSearchBand: View {
     let found: DJSearchFound
+    /// Songs found that are not in the library.
+    var outside = 0
     let open: (DJBrowserSession.Source) -> Void
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
 
@@ -110,8 +113,9 @@ struct DJSearchBand: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if sum.count == 0 {
-                Text("No track has “\(found.query)”").font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                if found.places.isEmpty {
+                Text(outside == 0 ? "No track has “\(found.query)”" : outside == 1 ? "1 song, not in the library yet" : "\(outside) songs, not in the library yet")
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if found.places.isEmpty, outside == 0 {
                     Text("Search by title, artist, genre, key, BPM, comment or what the analysis heard. Try “deep house 120-124” or “4★”.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -140,7 +144,7 @@ struct DJSearchBand: View {
                                 .background(Color.primary.opacity(0.08), in: Capsule()).contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
-                            .help(place.holds.map { $0 == 1 ? "1 of these tracks is here" : "\($0) of these tracks are here" } ?? "Open")
+                            .tip(place.holds.map { $0 == 1 ? "1 of these tracks is here" : "\($0) of these tracks are here" } ?? "Open")
                         }
                     }
                 }
@@ -156,7 +160,7 @@ struct DJSearchBand: View {
     private func line(_ name: LocalizedStringKey, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(name).foregroundStyle(.secondary).fixedSize()
-            Text(verbatim: text).lineLimit(1).truncationMode(.tail).help(text)
+            Text(verbatim: text).lineLimit(1).truncationMode(.tail).tip(text)
         }
     }
 }

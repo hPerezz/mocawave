@@ -98,10 +98,8 @@ final class DJSetTools {
                 throw Refusal(text: "There is no tag called \(odd). The tags are: \(known.sorted().joined(separator: ", ")).")
             }
             guard !(add + remove).isEmpty else { throw Refusal(text: "Say which tags to add or remove.") }
-            for url in urls {
-                session.signals.set(add, true, on: url)
-                session.signals.set(remove, false, on: url)
-            }
+            if !add.isEmpty { session.setTags(add, true, on: urls) }
+            if !remove.isEmpty { session.setTags(remove, false, on: urls) }
             let what = [add.isEmpty ? nil : "+ " + add.joined(separator: ", "), remove.isEmpty ? nil : "− " + remove.joined(separator: ", ")].compactMap { $0 }
             return Outcome(text: "Done.", note: "Tagged \(names(urls)): \(what.joined(separator: " "))", icon: "tag")
         case "rate_tracks":
@@ -345,7 +343,11 @@ final class DJSetTools {
         let heard = signals.mixes.all.compactMap { mix in here[mix.from].flatMap { a in here[mix.to].map { "\(names.id(of: a)) → \(names.id(of: $0)) \(verdict(mix.opinion))" } } }
         let mixes = heard.isEmpty ? [] : ["Mixes the artist heard and judged, in that order only. Use the ones that work, never put the others side by side: " + heard.prefix(80).joined(separator: "; ")]
         let taste = stars + mixes + (turned.isEmpty ? [] : ["Turned down by the artist, avoid what they share: " + turned.joined(separator: "; ")])
-        return Outcome(text: ([head] + taste + found.prefix(limit).map(line)).joined(separator: "\n"),
+        // A song on a disk or in rekordbox is still the artist's: never say that it is not there.
+        let away = (input["text"] as? String).map { session.disks.find($0, limit: 20) } ?? []
+        let outside = away.isEmpty ? [] : ["Not in the library yet, so without tags or tempo. add_to_library brings them, only if the person wants:"]
+            + away.map { "\(names.id(of: $0.url)) | \($0.title) | \($0.artist ?? "unknown artist") | \(session.disks.label($0))" + (session.disks.isHere($0) ? "" : ", cannot be played now") }
+        return Outcome(text: ([head] + taste + found.prefix(limit).map(line) + outside).joined(separator: "\n"),
                        note: "Searched \(words.isEmpty ? "all your music" : words.joined(separator: ", ")) · \(found.count) found", icon: "magnifyingglass")
     }
 

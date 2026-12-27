@@ -1154,9 +1154,9 @@ struct ContentView: View {
         if viewModel.loadedURL == nil {
             Button(action: requestAudioImport) { trackIdentityLabel }
                 .buttonStyle(.plain)
-                .help(viewModel.errorMessage ?? "Open audio")
+                .tip(viewModel.errorMessage ?? "Open audio")
         } else {
-            trackIdentityLabel.help(viewModel.errorMessage ?? viewModel.fileName)
+            trackIdentityLabel.tip(viewModel.errorMessage ?? viewModel.fileName)
         }
     }
 
@@ -1232,7 +1232,7 @@ struct ContentView: View {
                 Text("Bar \(grid.displayBar(at: viewModel.currentTime))")
                 if grid.downbeats?.isEmpty != false {
                     Button("The “1” Is Here") { viewModel.markOne() }
-                        .help(grid.isSure ? "Counts the bars from the beat under the playhead" : "Mocawave is not sure of this track's “1”. Stop on it and choose this.")
+                        .tip(grid.isSure ? "Counts the bars from the beat under the playhead" : "Mocawave is not sure of this track's “1”. Stop on it and choose this.")
                 }
             }
         }
@@ -1255,7 +1255,7 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .disabled(viewModel.duration <= 0)
         .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play")
-        .help(viewModel.isPlaying ? "Pause (Space)" : "Play (Space)")
+        .tip(viewModel.isPlaying ? "Pause (Space)" : "Play (Space)")
     }
 
     private func modeButton(_ name: String, stems: Bool) -> some View {
@@ -1271,7 +1271,7 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(stems ? "Stems (M)" : "Mix (M)")
+        .tip(stems ? "Stems (M)" : "Mix (M)")
     }
 
     private var modeSelector: some View {
@@ -1653,19 +1653,6 @@ struct ContentView: View {
                                  duration: viewModel.duration)
     }
 
-    #if MOCA_LIVE_DEV
-    @State private var reviewAnchor: ReviewAnchor?
-    @State private var reviewNote = ""
-    private var reviews: URL { MidiClient.root.appendingPathComponent("Review", isDirectory: true) }
-
-    private func beginReview() {
-        guard let url = viewModel.loadedURL else { return }
-        reviewAnchor = ReviewAnchor(source: url, seconds: viewModel.currentTime, selection: selection,
-                                    duration: viewModel.duration, guideSet: displayedMidi.set,
-                                    grid: viewModel.beatGrid)
-    }
-    #endif
-
     private var midiFailure: String? {
         if case .failed(let reason) = viewModel.midiState { return reason }
         return nil
@@ -1693,10 +1680,6 @@ struct ContentView: View {
                     Text(viewModel.midiState.set == nil ? "Current guide · None" : "Current guide · Legacy")
                 }
                 Divider()
-                #if MOCA_LIVE_DEV
-                Button("Ask Brisa…", action: beginReview)
-                Divider()
-                #endif
                 if viewModel.studioFallback {
                     Text("Studio unavailable · Legacy fallback")
                 }
@@ -1747,18 +1730,7 @@ struct ContentView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("Stem timeline actions")
-            #if MOCA_LIVE_DEV
-            .popover(item: $reviewAnchor, arrowEdge: .bottom) { anchor in
-                ReviewForm(anchor: anchor, directory: reviews, note: $reviewNote)
-                    .onAppear { tab.reviewOpen = true }
-                    .onDisappear { tab.reviewOpen = false }
-            }
-            .onChange(of: viewModel.loadedURL) { _ in
-                reviewAnchor = nil
-                reviewNote = ""
-            }
-            #endif
-            .help(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI for tracks in Music. Offline fallback generates legacy MIDI.")
+            .tip(viewModel.studioMidiPhase ?? midiFailure ?? "Studio generates MIDI for tracks in Music. Offline fallback generates legacy MIDI.")
         })
     }
 
@@ -1772,7 +1744,7 @@ struct ContentView: View {
                         viewModel.auditionPart(kind, set: set, midi: synth)
                     }
                     .foregroundColor(selected ? kind.color : .secondary)
-                    .help("Solo " + kind.title + (synth ? " reconstruction" : " stem") + ". Click again to restore mix.")
+                    .tip("Solo " + kind.title + (synth ? " reconstruction" : " stem") + ". Click again to restore mix.")
                 }
                 if viewModel.previewUnavailable { Text("No preview").foregroundColor(.secondary) }
             }
@@ -1998,9 +1970,6 @@ struct ContentView: View {
 
     private func handleKeyEventIfNeeded(_ event: NSEvent) -> Bool {
         guard !tabStore.showingDJBrowser, tabStore.selectedID == tab.id else { return false }
-        #if MOCA_LIVE_DEV
-        if reviewAnchor != nil { return false }
-        #endif
         // Numeric tempo entry must never trigger mute, delete-cue or seek shortcuts.
         if event.window?.firstResponder is NSTextView { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)

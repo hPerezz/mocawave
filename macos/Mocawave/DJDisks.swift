@@ -44,6 +44,8 @@ nonisolated struct DJDiskIndex: Sendable {
         let artist: String?
         let keys: [String]
         fileprivate let text: String
+        /// rekordbox knows it, and no disk that was read has it.
+        var inRekordbox = false
         var id: URL { url }
     }
 
@@ -117,11 +119,18 @@ nonisolated struct DJDiskIndex: Sendable {
         return words.isEmpty ? [] : songs.filter { song in words.allSatisfy { song.text.contains($0) } }
     }
 
+    /// Samples, stems and what comes with Live are music files too, but nobody looks for them here.
+    static func isSong(_ song: Song) -> Bool {
+        let parts = song.url.pathComponents
+        return (song.size == 0 || song.size >= 1_000_000) && !parts.contains("Samples") && !parts.contains("Ableton") && !parts.contains("Mocawave")
+    }
+
     /// Hidden files, packages and what the system keeps for itself are left out. It asks the disk for the names of each folder and
     /// only then about the music: asking about every file takes half a minute on a big exFAT disk.
     static func list(_ root: URL) throws -> [File] {
         let skipped: Set<String> = ["Library", "node_modules", "System Volume Information", "$RECYCLE.BIN"]
-        let packages: Set<String> = ["app", "bundle", "framework", "photoslibrary", "musiclibrary", "tvlibrary", "logicx", "band", "component", "vst", "vst3", "aaxplugin", "plugin", "pkg"]
+        let packages: Set<String> = ["app", "bundle", "framework", "photoslibrary", "musiclibrary", "tvlibrary", "logicx", "band", "component", "vst", "vst3", "aaxplugin", "plugin", "pkg",
+                                     "backupdb", "backup", "previous", "inprogress", "interrupted"]
         var found: [File] = [], waiting = [root.path], first = true
         while let folder = waiting.popLast() {
             if Task.isCancelled { throw CancellationError() }
@@ -160,6 +169,8 @@ nonisolated struct DJDisk: Identifiable, Equatable, Sendable {
     var connected = true
     /// The artist let the app read it.
     var granted = false
+    /// The Music folder of this Mac: always looked through.
+    var always = false
     var free: Int?
     var id: String { root }
 
@@ -182,17 +193,27 @@ final class DJDisks: ObservableObject {
     /// The songs of the library, and where else each song is.
     @Published private(set) var owned: Set<String> = []
     @Published private(set) var places: [String: [String]] = [:]
+    /// The songs of rekordbox, wherever their files are.
+    @Published private(set) var rekordbox: [DJDiskIndex.Song] = []
     var onChange: () -> Void = {}
 
     private let store: DJFolderStore
     private let directory: URL
     private let volumes: () -> [DJDisk]
+    /// Whether macOS lets the app read a disk nobody picked. It may ask the artist first, so never on the main thread.
+    private let opens: @Sendable (String) -> Bool
+    private let defaults: UserDefaults
+    private var trying: Set<String> = []
+    private var lastLook: [String: Date] = [:]
+    private static let leftKey = "DJDisks.left.v1"
     private var tasks: [String: Task<Void, Never>] = [:]
     private var comparing: Task<Void, Never>?
     private var watch: [AnyCancellable] = []
 
-    init(directory: URL, store: DJFolderStore? = nil, volumes: @escaping () -> [DJDisk] = DJDisks.mounted) {
+    init(directory: URL, store: DJFolderStore? = nil, volumes: @escaping () -> [DJDisk] = { DJDisks.music + DJDisks.mounted() },
+         defaults: UserDefaults = .standard, opens: @escaping @Sendable (String) -> Bool = DJDisks.opens) {
         (self.directory, self.store, self.volumes) = (directory, store ?? DJFolderStore(storageKey: "DJDiskStore.bookmarks.v1"), volumes)
+        (self.defaults, self.opens) = (defaults, opens)
         let center = NSWorkspace.shared.notificationCenter
         watch = [center.publisher(for: NSWorkspace.didMountNotification).sink { [weak self] _ in MainActor.assumeIsolated { self?.refresh(); self?.arrivals += 1 } },
                  center.publisher(for: NSWorkspace.didUnmountNotification).sink { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } },
@@ -211,22 +232,53 @@ final class DJDisks: ObservableObject {
         }
     }
 
+    /// The app may read the whole Music folder, so what is loose in it is found too.
+    nonisolated static var music: [DJDisk] {
+        guard !AppDelegate.hosting, let url = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath().standardizedFileURL else { return [] }
+        return [DJDisk(root: url.path, name: FileManager.default.displayName(atPath: url.path), isVolume: false, granted: true, always: true)]
+    }
+
+    nonisolated static func opens(_ root: String) -> Bool {
+        guard !AppDelegate.hosting, let folder = opendir(root) else { return false }
+        closedir(folder)
+        return true
+    }
+
+    /// A disk plugged in is looked through without asking, unless the artist said to stop.
+    private func open(_ disk: DJDisk) {
+        guard disk.isVolume, disk.connected, !disk.granted, !disk.isNetwork, !(defaults.stringArray(forKey: Self.leftKey) ?? []).contains(disk.root),
+              trying.insert(disk.root).inserted else { return }
+        let root = disk.root, opens = opens
+        Task { [weak self] in
+            let can = await Task.detached(priority: .utility) { opens(root) }.value
+            self?.trying.remove(root)
+            if can { try? self?.grant(URL(fileURLWithPath: root, isDirectory: true)) }
+        }
+    }
+
+    /// Music copied to a disk while it is plugged in: a new search looks at it again.
+    func lookAgain() {
+        for disk in disks where disk.connected && disk.granted && !disk.isNetwork && (lastLook[disk.root].map { $0.timeIntervalSinceNow < -60 } ?? true) { read(disk) }
+    }
+
     func refresh() {
         let open = Set(store.restore().map(\.standardizedFileURL.path))
         var found = volumes()
-        for index in found.indices { found[index].granted = open.contains(found[index].root) }
+        for index in found.indices { found[index].granted = found[index].always || open.contains(found[index].root) }
         for path in store.paths where !found.contains(where: { $0.root == path }) {
             let isVolume = path.hasPrefix("/Volumes/") && path.split(separator: "/").count == 2
             found.append(DJDisk(root: path, name: (path as NSString).lastPathComponent, isVolume: isVolume, connected: open.contains(path), granted: true))
         }
         disks = found.sorted { ($0.isVolume ? 0 : 1, $0.name.lowercased(), $0.root) < ($1.isVolume ? 0 : 1, $1.name.lowercased(), $1.root) }
         for disk in disks where disk.granted { read(disk) }
+        disks.forEach(self.open)
         onChange()
     }
 
     /// Remembers what the artist picked in the panel.
     func grant(_ url: URL) throws {
         try store.remember(url)
+        setLeft(url.standardizedFileURL.path, false)
         tasks[url.standardizedFileURL.path]?.cancel()
         tasks[url.standardizedFileURL.path] = nil
         refresh()
@@ -236,10 +288,17 @@ final class DJDisks: ObservableObject {
     func forget(_ disk: DJDisk) {
         tasks.removeValue(forKey: disk.root)?.cancel()
         store.forget(disk.root)
+        // One that is away and forgotten is a new disk when it comes back.
+        if disk.connected { setLeft(disk.root, true) }
         indexes[disk.root] = nil
         reading.remove(disk.root)
         try? FileManager.default.removeItem(at: file(disk.root))
         refresh()
+    }
+
+    private func setLeft(_ root: String, _ on: Bool) {
+        let left = Set(defaults.stringArray(forKey: Self.leftKey) ?? [])
+        defaults.set((on ? left.union([root]) : left.subtracting([root])).sorted(), forKey: Self.leftKey)
     }
 
     func readAgain(_ disk: DJDisk) { read(disk) }
@@ -251,7 +310,7 @@ final class DJDisks: ObservableObject {
     private func read(_ disk: DJDisk) {
         guard tasks[disk.root] == nil, disk.connected || indexes[disk.root] == nil else { return }
         let root = disk.root, file = file(root), known = indexes[root] != nil, connected = disk.connected
-        if connected { reading.insert(root) }
+        if connected { reading.insert(root); lastLook[root] = Date() }
         tasks[root] = Task { [weak self] in
             // What was there last time shows at once.
             var before: [DJDiskIndex.File]?
@@ -301,11 +360,19 @@ final class DJDisks: ObservableObject {
         return name == "Mac" || disks.contains { $0.connected && url.path.hasPrefix($0.root + "/") } || FileManager.default.fileExists(atPath: "/Volumes/" + name) ? nil : name
     }
 
-    /// Songs on the disks that the library does not have, each once.
-    func find(_ query: String, limit: Int = 30) -> [DJDiskIndex.Song] {
+    /// Songs the library does not have, on this Mac, on the disks and in rekordbox, each once. What can play now comes first.
+    func find(_ query: String, limit: Int = 60) -> [DJDiskIndex.Song] {
         var seen = owned, found: [DJDiskIndex.Song] = []
-        for disk in disks {
-            for song in indexes[disk.root]?.find(query) ?? [] where !song.keys.contains(where: seen.contains) {
+        let words = DJSongKey.fold(query).split(separator: " ")
+        guard !words.isEmpty else { return [] }
+        let known = rekordbox.filter { song in words.allSatisfy { song.text.contains($0) } }
+        func look(_ disks: [DJDisk]) -> [[DJDiskIndex.Song]] { disks.map { indexes[$0.root]?.find(query) ?? [] } }
+        var lists = look(disks.filter(\.connected))
+        lists.append(known.filter(isHere))
+        lists += look(disks.filter { !$0.connected })
+        lists.append(known)
+        for list in lists {
+            for song in list where DJDiskIndex.isSong(song) && !song.keys.contains(where: seen.contains) {
                 seen.formUnion(song.keys)
                 found.append(song)
                 if found.count == limit { return found }
@@ -314,12 +381,18 @@ final class DJDisks: ObservableObject {
         return found
     }
 
+    /// Whether it can play now.
+    func isHere(_ song: DJDiskIndex.Song) -> Bool { FileManager.default.isReadableFile(atPath: song.url.path) }
+
+    /// Where it was found, by name.
+    func label(_ song: DJDiskIndex.Song) -> String { disk(holding: song.url.path).flatMap { $0.isVolume ? $0.name : nil } ?? DJSongKey.place(song.url.path) }
+
     func owns(_ song: DJDiskIndex.Song) -> Bool { song.keys.contains(where: owned.contains) }
 
     /// Where else this song is, by name.
     func others(_ song: DJDiskIndex.Song) -> [String] {
         let here = DJSongKey.place(song.url.path)
-        return Set(song.keys.flatMap { places[$0] ?? [] }).subtracting([here]).sorted()
+        return Set(song.keys.flatMap { places[$0] ?? [] } + (song.inRekordbox ? ["rekordbox"] : [])).subtracting([here]).sorted()
     }
 
     struct Known: Sendable {
@@ -332,7 +405,7 @@ final class DJDisks: ObservableObject {
         let disks = Array(indexes.values)
         comparing?.cancel()
         comparing = Task { [weak self] in
-            let (owned, places) = await Task.detached(priority: .userInitiated) { () -> (Set<String>, [String: [String]]) in
+            let (owned, places, songs) = await Task.detached(priority: .userInitiated) { () -> (Set<String>, [String: [String]], [DJDiskIndex.Song]) in
                 var owned = Set<String>(), places: [String: Set<String>] = [:]
                 for track in library {
                     let keys = DJSongKey.of(path: track.path, title: track.title, artist: track.artist)
@@ -342,11 +415,17 @@ final class DJDisks: ObservableObject {
                 for track in rekordbox { for key in DJSongKey.of(path: track.path, title: track.title, artist: track.artist) { places[key, default: []].insert("rekordbox") } }
                 for song in disks.flatMap(\.songs) { for key in song.keys { places[key, default: []].insert(DJSongKey.place(song.url.path)) } }
                 // Being in one place only is not worth a word.
-                return (owned, places.filter { $0.value.count > 1 }.mapValues { $0.sorted() })
+                let songs = rekordbox.map { track -> DJDiskIndex.Song in
+                    let url = URL(fileURLWithPath: track.path, isDirectory: false), name = DJTrackName(url, title: track.title, artist: track.artist)
+                    return .init(url: url, size: 0, title: name.title, artist: name.artist, keys: DJSongKey.of(path: track.path, title: track.title, artist: track.artist),
+                                 text: DJSongKey.fold([name.title, name.artist ?? "", track.path].joined(separator: " ")), inRekordbox: true)
+                }
+                return (owned, places.filter { $0.value.count > 1 }.mapValues { $0.sorted() }, songs)
             }.value
             guard !Task.isCancelled, let self else { return }
             if self.owned != owned { self.owned = owned }
             if self.places != places { self.places = places }
+            if self.rekordbox.map(\.url) != songs.map(\.url) { self.rekordbox = songs }
         }
     }
 }

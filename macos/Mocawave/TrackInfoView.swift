@@ -54,7 +54,7 @@ struct TrackInfoFooter: View {
             .foregroundColor(Color.tone(0.79))
             .fixedSize()
             .accessibilityElement(children: .combine)
-            .help(file.map { $0.warning ?? "\($0.format) with its full range of sound" } ?? "Estimated audio quality from the file spectrum")
+            .tip(file.map { $0.warning ?? "\($0.format) with its full range of sound" } ?? "Estimated audio quality from the file spectrum")
             if let url { DJOpinionControl(url: url, size: 11, edge: .bottom) }
             Spacer(minLength: MocaSpace.m)
             if case .ready(let info) = state { releaseCredit(info) }
@@ -70,7 +70,7 @@ struct TrackInfoFooter: View {
                 Image(systemName: "wifi.slash")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundColor(.secondary)
-                    .help("No internet: showing our own analysis only. Store labels load when you're back online.")
+                    .tip("No internet: showing our own analysis only. Store labels load when you're back online.")
                     .accessibilityLabel("Stores offline")
             }
             if let release = info.labels.releaseLine {
@@ -81,7 +81,7 @@ struct TrackInfoFooter: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help([release, info.labels.year.map { "year · \($0.source)" }, info.labels.label.map { "label · \($0.source)" }]
+                    .tip([release, info.labels.year.map { "year · \($0.source)" }, info.labels.label.map { "label · \($0.source)" }]
                             .compactMap { $0 }.joined(separator: "\n"))
                     .accessibilityLabel("Release \(release)")
             }
@@ -142,14 +142,14 @@ struct DJTrackNotesButton: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("genre \(name)")
                 if let energy = info?.labels.energy, case .number(let e) = energy.value {
-                    EnergyMeter(level: Int(e)).help("energy \(Int(e))/10 · \(energy.source)")
+                    EnergyMeter(level: Int(e)).tip("energy \(Int(e))/10 · \(energy.source)")
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(knowsNothing)
-        .help(heard?.about ?? String(localized: "Open local analysis"))
+        .tip(heard?.about ?? String(localized: "Open local analysis"))
         .accessibilityHint("Opens the tags and the analysis")
         .popover(isPresented: $open, arrowEdge: edge) {
             DJTrackNotes(info: info, heard: heard, sound: sound, low: low).frame(width: heard == nil ? 240 : 304).padding(16)
@@ -224,7 +224,7 @@ private struct SourcesButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Stores")
+        .tip("Stores")
         .accessibilityLabel("Stores")
         .popover(isPresented: $open, arrowEdge: .top) {
             SourceList(info: info, sources: info.storeSources)
@@ -342,7 +342,7 @@ struct OfflinePill: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(help)
+        .tip(help)
         .accessibilityLabel(text)
         .accessibilityHint(hint)
     }

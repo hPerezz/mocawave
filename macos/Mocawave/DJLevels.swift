@@ -18,7 +18,7 @@ struct DJLevelRow: View {
         }
         .frame(height: 18)
         .contentShape(Rectangle())
-        .help(LocalizedStringKey(level.about))
+        .tip(LocalizedStringKey(level.about))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(level.name)
         .accessibilityValue("\(level.value) of 5")
@@ -55,7 +55,7 @@ struct DJTrackNotes: View {
                 if !words.isEmpty {
                     Text(words.joined(separator: " · ")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                if !source.isEmpty { Text(source).font(.system(size: 11)).foregroundColor(.secondary).help(opinions) }
+                if !source.isEmpty { Text(source).font(.system(size: 11)).foregroundColor(.secondary).tip(opinions) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

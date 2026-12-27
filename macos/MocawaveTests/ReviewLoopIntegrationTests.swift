@@ -22,10 +22,7 @@ final class ReviewLoopIntegrationTests: XCTestCase {
         let source = music.appendingPathComponent("source.wav")
         try FileManager.default.createDirectory(at: guide, withIntermediateDirectories: true)
         try Data("synthetic review source".utf8).write(to: source)
-        let anchor = ReviewAnchor(source: source, seconds: 0.25, selection: 0.25..<0.75,
-                                  duration: 4, guide: guide, grid: nil, availableParts: [.bass])
-        let request = try anchor.save("Review the selected bass passage", part: .bass,
-                                      in: music.appendingPathComponent("Mocawave/MIDI/Review"), musicRoot: music)
+        let request = try ReviewRequest.save(source: source, guide: guide, seconds: 0.25, range: [1, 3], in: music.appendingPathComponent("Mocawave/MIDI/Review"))
         let requestID = request.deletingPathExtension().lastPathComponent
 
         let process = Process()

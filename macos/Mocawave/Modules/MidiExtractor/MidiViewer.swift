@@ -361,7 +361,7 @@ struct MidiViewerPanel: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundColor(.secondary)
-                    .help("Show base guide in Finder")
+                    .tip("Show base guide in Finder")
                     .accessibilityLabel("Show base guide in Finder")
                 }
             }
@@ -405,7 +405,7 @@ struct MidiViewerPanel: View {
                 QuietButton(title: finderTitle, icon: "folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
-                .help("Reveal \(url.lastPathComponent) (\(kind == .drums ? "the kit" : "the bass samples") sits next to it)")
+                .tip("Reveal \(url.lastPathComponent) (\(kind == .drums ? "the kit" : "the bass samples") sits next to it)")
             }
         }
     }
@@ -450,7 +450,7 @@ struct MidiViewerPanel: View {
         .pickerStyle(.menu)
         .labelsHidden()
         .controlSize(.mini)
-        .help(selected.map { "Visual MIDI · Request \($0.requestID) · Version \($0.version)" }
+        .tip(selected.map { "Visual MIDI · Request \($0.requestID) · Version \($0.version)" }
               ?? "Visual MIDI · Original base guide.")
     }
 
@@ -512,7 +512,7 @@ struct MidiViewerPanel: View {
             .accessibilityLabel("Loop review")
             .foregroundColor(kind.color)
             .disabled(proposal.reviewLoop(trackDuration: trackDuration) == nil)
-            .help("Select and loop the review passage from " + label)
+            .tip("Select and loop the review passage from " + label)
             Text(visibleRange)
                 .accessibilityLabel(label)
                 .foregroundColor(.secondary)
@@ -565,13 +565,13 @@ struct MidiViewerPanel: View {
                 .disabled(!canAudition)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityLabel(proposed ? "B · Proposal" : "A · Guide")
-                .help(proposed ? "Listen to the proposed MIDI render" : "Listen to the base guide render")
+                .tip(proposed ? "Listen to the proposed MIDI render" : "Listen to the base guide render")
             }
             Button(compact ? "Exit" : "Exit preview", action: stopPair)
                 .accessibilityLabel("Exit preview")
                 .foregroundColor(.secondary)
                 .disabled(auditioningProposal == nil && !(attemptedPair && previewUnavailable))
-                .help("Restore the mix without changing the visual MIDI selection")
+                .tip("Restore the mix without changing the visual MIDI selection")
         }
         .fixedSize(horizontal: true, vertical: false)
         .font(.system(size: 10, weight: .semibold))
@@ -629,13 +629,13 @@ struct MidiReviewDecisionRow: View {
                 switch notice {
                 case .changed:
                     status("State changed", color: .orange)
-                        .help("Review state changed. Check the current review state before taking another action.")
+                        .tip("Review state changed. Check the current review state before taking another action.")
                 case .failed:
                     status("Write failed", color: .orange)
-                        .help("The review write failed. Check the refreshed state before taking another action.")
+                        .tip("The review write failed. Check the refreshed state before taking another action.")
                 case .exportFailed:
                     status("Export failed", color: .orange)
-                        .help("MIDI export failed. Check the refreshed review before explicitly trying again.")
+                        .tip("MIDI export failed. Check the refreshed review before explicitly trying again.")
                 }
             }
         }
@@ -652,7 +652,7 @@ struct MidiReviewDecisionRow: View {
         .controlSize(.mini)
         .accessibilityLabel(accepted ? "Undo acceptance" : "Accept MIDI")
         .disabled(exporting || (accepted && !decision.canUndo))
-        .help(accepted ? "Undo acceptance of this MIDI proposal" : "Accept this version for review")
+        .tip(accepted ? "Undo acceptance of this MIDI proposal" : "Accept this version for review")
         if accepted {
             Button {
                 onChange(.export)
@@ -663,14 +663,14 @@ struct MidiReviewDecisionRow: View {
             .fixedSize()
             .disabled(exporting)
             .accessibilityLabel("Export accepted MIDI and show in Finder")
-            .help("Copy the accepted MIDI to Music/Mocawave/MIDI/Exports and reveal the copy in Finder")
+            .tip("Copy the accepted MIDI to Music/Mocawave/MIDI/Exports and reveal the copy in Finder")
             if exporting {
                 status("Exporting…")
             } else {
                 status("Accepted", color: .green)
             }
         } else if let acceptedVersion = decision.acceptedVersion {
-            status("Other accepted").help("Accepted version \(acceptedVersion)")
+            status("Other accepted").tip("Accepted version \(acceptedVersion)")
         } else if notice == nil {
             status("Pending review")
         }

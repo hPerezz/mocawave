@@ -48,7 +48,7 @@ struct TransposeControl: View {
             .buttonStyle(.plain)
             .disabled(!enabled)
             .onHover { hovered = $0 }
-            .help(help)
+            .tip(help)
             .accessibilityLabel(help)
         }
     }
@@ -150,7 +150,7 @@ struct TempoPopover: View {
                                 apply(value, original: original)
                             } else { draft = tempo }
                         }
-                        .help("Enter a target BPM and press Return")
+                        .tip("Enter a target BPM and press Return")
                     Button { apply(original * viewModel.playbackRate + 1, original: original) } label: {
                         Image(systemName: "plus")
                     }

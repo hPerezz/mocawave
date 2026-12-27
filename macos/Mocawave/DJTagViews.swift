@@ -2,17 +2,16 @@ import SwiftUI
 
 /// Tick or untick any tag of a track. The artist's choice wins over every source from then on.
 struct DJTagMenu: View {
-    let signals: DJSignalQueue
+    let session: DJBrowserSession
     let url: URL
-    let metadata: DJTrackMetadata?
 
     var body: some View {
-        let mine = Set(signals.tags(url, metadata).all)
+        let mine = Set(session.signals.tags(url, session.queue.results[url]).all)
         Menu("Tags") {
             ForEach(DJTag.Group.allCases, id: \.self) { group in
                 Menu(group.rawValue) {
                     ForEach(DJTag.all(group), id: \.self) { tag in
-                        Button((mine.contains(tag) ? "✓ " : "") + tag) { signals.toggle(tag, on: url, metadata) }
+                        Button((mine.contains(tag) ? "✓ " : "") + tag) { session.setTags([tag], !mine.contains(tag), on: [url]) }
                     }
                 }
             }
@@ -52,7 +51,7 @@ struct DJListening: View {
             } else if signals.astra, !quick.isEmpty {
                 Button("Listen to \(quick.count) with Astra") { signals.hear(quick, again: true, metadata: session.queue.results) }
                     .controlSize(.small)
-                    .help(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
+                    .tip(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
                           : Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI. About \(price(quick)) on your key."))
             }
         }
@@ -86,11 +85,11 @@ struct DJListeningMark: View {
                     Text(verbatim: "\(left)").monospacedDigit()
                 }
                 .font(.system(size: 11)).opacity(rests ? 0.6 : 1).frame(height: DJSidebarRow.height).contentShape(Rectangle()) }
-                .buttonStyle(.plain).help(words).accessibilityLabel(words)
+                .buttonStyle(.plain).tip(words).accessibilityLabel(words)
                 Button { rests ? signals.rest.goOn() : signals.rest.pause() } label: {
                     Image(systemName: rests ? "play.fill" : "pause.fill").font(.system(size: 9)).frame(width: 26, height: DJSidebarRow.height).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(label).accessibilityLabel(label)
+                .buttonStyle(.plain).tip(label).accessibilityLabel(label)
             }
             .foregroundColor(.secondary)
         }
@@ -195,7 +194,7 @@ struct DJPartsButton: View {
                     Spacer(minLength: 4)
                     if signals.astra {
                         Button { signals.findParts(tracks) } label: { signals.onPlan ? Text("Find") : Text("Find · \(price(missing))") }
-                            .help(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
+                            .tip(signals.onPlan ? Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your ChatGPT plan.")
                                   : Text("GPT-6.3 Astra hears each track from start to end. The audio goes to OpenAI, on your key."))
                     } else {
                         Button("Choose Astra") { TabStore.shared.openSettings(.ai) }

@@ -95,17 +95,17 @@ struct AlbumDNAView: View {
                     }
                     .menuStyle(.borderlessButton)
                     .accessibilityLabel("Track \(letter), \(track.title)")
-                    .help(track.title)
+                    .tip(track.title)
                 }
                 VStack(spacing: 8) {
                     metric("Tempo", track.bpm, " BPM", .ink, index.tracks.map(\.bpm).max() ?? 1)
                     metric("Bass length", track.bass_ms, " ms", MocaTheme.Stem.bass,
                            index.tracks.map(\.bass_ms).max() ?? 1)
-                        .help("Median duration of a bass note")
+                        .tip("Median duration of a bass note")
                     metric("Bass on kick", track.near_kick_pct, "%", MocaTheme.Stem.drums, 100)
-                        .help("Bass attacks within 40 ms of a kick. A dash means insufficient evidence.")
+                        .tip("Bass attacks within 40 ms of a kick. A dash means insufficient evidence.")
                     metric("Vocal pitch", track.vocal_pct, "%", MocaTheme.Stem.vocals, 100)
-                        .help("Share of the track with a detected vocal pitch")
+                        .tip("Share of the track with a detected vocal pitch")
                 }
                 .padding(11)
                 .background(MocaTheme.panelBackground, in: RoundedRectangle(cornerRadius: 9))
@@ -153,7 +153,7 @@ struct AlbumDNAView: View {
             && item.end < Double(Int.max / 10)
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(item.label).fontWeight(.semibold).lineLimit(1).help(item.label)
+                Text(item.label).fontWeight(.semibold).lineLimit(1).tip(item.label)
                 Spacer(minLength: 4)
                 Button {
                     onSelect(track.id, item.start, item.end)
@@ -189,7 +189,7 @@ private struct AlbumLoopControl: View {
                 Label("Stop loop", systemImage: "repeat")
             }
             .controlSize(.small)
-            .help("Turn off loop and continue from the current position")
+            .tip("Turn off loop and continue from the current position")
         }
     }
 }

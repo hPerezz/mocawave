@@ -382,7 +382,7 @@ struct StemsHeaderAccessory: View {
                 .fixedSize()
         }
         QuietButton(title: "Cancel", icon: "stop.fill", action: onCancel)
-            .help("Stop following the separation (the agent finishes it in the background)")
+            .tip("Stop following the separation (the agent finishes it in the background)")
     }
 
     @ViewBuilder
@@ -398,7 +398,7 @@ struct StemsHeaderAccessory: View {
         }
         if isMixDirty {
             QuietButton(title: "Reset", icon: "arrow.counterclockwise", action: onReset, iconOnly: true)
-                .help("Reset mix: unmute, unsolo and set every fader back to 0 dB")
+                .tip("Reset mix: unmute, unsolo and set every fader back to 0 dB")
                 .transition(.opacity)
         }
     }
@@ -474,7 +474,7 @@ private struct StemPrompt: View {
                         .foregroundColor(.ink.opacity(0.94)).lineLimit(1)
                     Text(copy.detail).font(.system(size: 12))
                         .foregroundColor(MocaTheme.secondaryText).lineLimit(2)
-                        .truncationMode(.middle).help(copy.detail)
+                        .truncationMode(.middle).tip(copy.detail)
                 }
                 Spacer(minLength: 0)
                 if action == .generate && space.size.width >= 730 {
@@ -516,7 +516,7 @@ private struct StemPrompt: View {
         .buttonStyle(.plain).fixedSize()
         .disabled(action == .starting)
         .onHover { hovered = $0 }
-        .help(action == .generate ? "Separate vocals, drums, bass, guitar, piano and other audio on this Mac" : action.rawValue)
+        .tip(action == .generate ? "Separate vocals, drums, bass, guitar, piano and other audio on this Mac" : action.rawValue)
     }
 
     // Three stylized lanes, deliberately independent of the track's waveform.
@@ -732,7 +732,7 @@ struct StemLaneRow: View {
                     Image(systemName: folded ? "chevron.right" : "chevron.down")
                         .font(.system(size: 8, weight: .bold)).foregroundColor(.secondary)
                         .frame(width: 12, height: 20).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(folded ? "Expand channel" : "Collapse channel")
+                }.buttonStyle(.plain).tip(folded ? "Expand channel" : "Collapse channel")
                 dragHandle.layoutPriority(1)
                 Spacer(minLength: 1)
                 if lane.kind == .vocals, midi.set?.manifest.parts["vocals"] != nil {
@@ -741,7 +741,7 @@ struct StemLaneRow: View {
                             .foregroundColor(.black).frame(width: 42, height: 16)
                             .background(Capsule().fill(tint))
                             .overlay(Capsule().stroke(isViewingMidi ? Color.ink : .clear))
-                    }.buttonStyle(.plain).help("Vocal pitch (P) · Drag to export vocal MIDI")
+                    }.buttonStyle(.plain).tip("Vocal pitch (P) · Drag to export vocal MIDI")
                     .onDrag {
                         guard let file = midi.set?.midiURL(for: "vocals") else { return NSItemProvider() }
                         return NSItemProvider(object: file as NSURL)
@@ -860,7 +860,7 @@ struct MixToggle: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .animation(MocaMotion.state, value: isOn)
-        .help(help)
+        .tip(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -914,7 +914,7 @@ struct StemFader: View {
         }
         .frame(height: 20)
         .onHover { hovered = $0 }
-        .help("Volume \(StemLane.dbText(volume)) dB · double-click for 0 dB")
+        .tip("Volume \(StemLane.dbText(volume)) dB · double-click for 0 dB")
         .accessibilityElement()
         .accessibilityLabel("Volume")
         .accessibilityValue("\(StemLane.dbText(volume)) decibels")
@@ -1184,7 +1184,7 @@ struct StemDragHandle: View {
                 provider.suggestedName = url.lastPathComponent
                 return provider
             }
-            .help("Drag onto Ableton (or Finder): \(kind.rawValue) as a WAV aligned with the track, tempo included. Ableton doesn't paste files from the clipboard, so drag it.")
+            .tip("Drag onto Ableton (or Finder): \(kind.rawValue) as a WAV aligned with the track, tempo included. Ableton doesn't paste files from the clipboard, so drag it.")
             .accessibilityLabel("\(kind.rawValue) stem, draggable as a file")
     }
 }
@@ -1214,7 +1214,7 @@ struct StemGlobalRow: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(MocaTheme.secondaryText)
                         .lineLimit(1)
-                        .help(midiPhase)
+                        .tip(midiPhase)
                         .accessibilityLabel("MIDI: " + midiPhase)
                 } else if let midiFailure {
                     Button(action: actions.makeMidi) {
@@ -1224,7 +1224,7 @@ struct StemGlobalRow: View {
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
-                    .help(midiFailure)
+                    .tip(midiFailure)
                     .accessibilityLabel("Retry MIDI: " + midiFailure)
                 } else {
                     Text("TRACKS   /   " + String(format: "%02d", trackCount))
@@ -1315,7 +1315,7 @@ private struct SectionRuler: View {
                             StemLoopLengthMenu(ranges: loopLengths, select: setLoopLength)
                         }
                     }
-                    .help("Loop " + title + " · Click again to stop looping")
+                    .tip("Loop " + title + " · Click again to stop looping")
                     .accessibilityLabel("Toggle loop for " + title)
                     .accessibilityValue(looping ? "Looping" : "Off")
                     .offset(x: left)
@@ -1384,7 +1384,7 @@ struct StemGridZoom: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .help(title)
+        .tip(title)
         .accessibilityLabel(title)
     }
 }

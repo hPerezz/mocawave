@@ -26,7 +26,7 @@ struct DJRekordboxSection: View {
                         Image(systemName: "arrow.clockwise").frame(width: 20, height: 18).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Read the playlists from rekordbox again. Your rekordbox library is never changed.")
+                    .tip("Read the playlists from rekordbox again. Your rekordbox library is never changed.")
                     .accessibilityLabel("Update from rekordbox")
                 }
             }
@@ -62,7 +62,7 @@ struct DJRekordboxSection: View {
                             count: known && ready < item.tracks.count ? "\(ready)/\(item.tracks.count)" : "\(item.tracks.count)",
                             selected: selected == item.id, depth: row.depth, expanded: item.folder ? isOpen : nil) { if item.folder { toggle(item.id) } else { select(item.id) } }
         .opacity(item.folder || !known || ready > 0 ? 1 : 0.5)
-        .help(item.folder || !known || ready == item.tracks.count ? Text(verbatim: item.name)
+        .tip(item.folder || !known || ready == item.tracks.count ? Text(verbatim: item.name)
               : Text("\(item.name): \(ready) of \(item.tracks.count) tracks can be played now"))
         .contextMenu {
             if !item.folder {
@@ -140,7 +140,7 @@ struct DJRekordboxMissingRow: View {
             .font(.system(size: 12)).foregroundStyle(.secondary).opacity(0.75)
             .padding(.horizontal, 18).frame(height: DJBrowserTrackRow.height)
             .overlay(alignment: .bottom) { Divider().opacity(0.3) }
-            .help(Text(verbatim: track.path))
+            .tip(Text(verbatim: track.path))
             .accessibilityElement(children: .combine)
         }
     }

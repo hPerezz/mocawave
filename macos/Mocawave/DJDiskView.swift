@@ -46,6 +46,9 @@ extension DJBrowserSession {
 
     /// Changes when there is something new to compare.
     var disksStamp: [Int] { [allTracks.count, queue.results.count, rekordbox.book?.tracks.count ?? 0] + disks.indexes.sorted { $0.key < $1.key }.map(\.value.songs.count) }
+
+    /// Changes when a search may find other songs outside the library.
+    var outsideStamp: [Int] { disksStamp + [disks.owned.count, disks.rekordbox.count] + disks.disks.map { ($0.connected ? 1 : 0) + ($0.granted ? 2 : 0) } }
 }
 
 /// The disks, in the menu of the plus: the ones plugged in, and the ones that were.
@@ -127,17 +130,17 @@ struct DJDiskView<Menu: View>: View {
                 Spacer(minLength: 12)
                 if disks.reading.contains(disk.root) { ProgressView().controlSize(.small) }
                 DJFilterChip(title: "Not in the library", icon: "circle.dashed", count: fresh.count, on: onlyNew, filled: false) { onlyNew.toggle() }
-                    .help("Show only songs the library does not have, in any folder or format")
+                    .tip("Show only songs the library does not have, in any folder or format")
                 Picker("View", selection: $flat) {
-                    Image(systemName: "folder").tag(false).help("By folder")
-                    Image(systemName: "list.bullet").tag(true).help("All tracks in here, each song once")
+                    Image(systemName: "folder").tag(false).tip("By folder")
+                    Image(systemName: "list.bullet").tag(true).tip("All tracks in here, each song once")
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 SwiftUI.Menu {
                     Button("Read Again") { disks.readAgain(disk) }.disabled(!disk.connected || disks.reading.contains(disk.root))
-                    Button(disk.connected ? "Stop Looking Through It" : "Forget This Disk") { disks.forget(disk) }
+                    if !disk.always { Button(disk.connected ? "Stop Looking Through It" : "Forget This Disk") { disks.forget(disk) } }
                 } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22).help("More").accessibilityLabel("More")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22).tip("More").accessibilityLabel("More")
             }
             .padding(.horizontal, 18).frame(height: 36)
             Divider()
@@ -229,9 +232,9 @@ private struct DJDiskFolderRow: View {
             Text(verbatim: name).lineLimit(1)
             Spacer(minLength: 8)
             if inLibrary {
-                Image(systemName: "checkmark").foregroundStyle(.secondary).help("In the library")
+                Image(systemName: "checkmark").foregroundStyle(.secondary).tip("In the library")
             } else if hovering, canAdd {
-                Button(action: add) { Image(systemName: "plus.circle").contentShape(Rectangle()) }.buttonStyle(.plain).help("Add Folder to Library").accessibilityLabel("Add Folder to Library")
+                Button(action: add) { Image(systemName: "plus.circle").contentShape(Rectangle()) }.buttonStyle(.plain).tip("Add Folder to Library").accessibilityLabel("Add Folder to Library")
             }
             Text(verbatim: count.formatted()).monospacedDigit().foregroundStyle(.secondary)
             Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
@@ -275,12 +278,12 @@ struct DJDiskSongRow: View {
                 }
             }
             .frame(width: 168, alignment: .leading)
-            .help(others.isEmpty ? Text(verbatim: "") : Text("Also on \(others.joined(separator: ", "))"))
+            .tip(others.isEmpty ? Text(verbatim: "") : Text("Also on \(others.joined(separator: ", "))"))
             Text(verbatim: song.url.pathExtension.uppercased() + " · " + song.size.inBytes)
                 .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .trailing)
             Group {
-                if inLibrary { Image(systemName: "checkmark").foregroundStyle(.secondary).help("The library has this song") }
-                else { Button(action: add) { Image(systemName: "plus.circle").contentShape(Rectangle()) }.buttonStyle(.plain).disabled(!connected).opacity(hovering ? 1 : 0.45).help("Add to Library").accessibilityLabel("Add to Library") }
+                if inLibrary { Image(systemName: "checkmark").foregroundStyle(.secondary).tip("The library has this song") }
+                else { Button(action: add) { Image(systemName: "plus.circle").contentShape(Rectangle()) }.buttonStyle(.plain).disabled(!connected).opacity(hovering ? 1 : 0.45).tip("Add to Library").accessibilityLabel("Add to Library") }
             }
             .frame(width: 20)
         }
@@ -290,7 +293,7 @@ struct DJDiskSongRow: View {
         .background(Color.ink.opacity(playing ? 0.09 : hovering ? 0.05 : 0)).contentShape(Rectangle())
         .overlay(alignment: .bottom) { Divider().opacity(0.3) }
         .onTapGesture(count: 2) { if connected { play() } }.onHover { hovering = $0 }
-        .help(Text(verbatim: song.url.path))
+        .tip(Text(verbatim: song.url.path))
         .accessibilityElement(children: .contain)
     }
 }

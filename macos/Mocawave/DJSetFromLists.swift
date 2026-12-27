@@ -97,7 +97,7 @@ struct DJMakeSetButton: View {
 
     var body: some View {
         Button { showing = true } label: { Label("Make Set", systemImage: "clock.badge.checkmark") }
-            .help("Make a set from this list, or from several")
+            .tip("Make a set from this list, or from several")
             .popover(isPresented: $showing, arrowEdge: .top) {
                 DJMakeSet(session: session, start: start) { id, left in
                     showing = false
@@ -143,7 +143,7 @@ struct DJMakeSet: View {
             if sources.count > 6 { ScrollView { shelves(sources) }.frame(height: 236) } else { rows(sources) }
             if crosses {
                 Toggle("Only what the folders have in common", isOn: $crossing).toggleStyle(.checkbox)
-                    .help("Deep House and Indie Dance from one folder, Warm-up from another: the songs of these genres that are for the warm-up.")
+                    .tip("Deep House and Indie Dance from one folder, Warm-up from another: the songs of these genres that are for the warm-up.")
             }
             Divider()
             HStack {
@@ -154,7 +154,7 @@ struct DJMakeSet: View {
                     ForEach(lengths, id: \.self) { minutes in Button(Self.text(minutes)) { self.length = minutes } }
                 }
                 .fixedSize()
-                .help("With a length, Mocawave picks and orders the tracks by energy, tempo, key and your stars. The rest waits on the bench.")
+                .tip("With a length, Mocawave picks and orders the tracks by energy, tempo, key and your stars. The rest waits on the bench.")
             }
             if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             HStack {
@@ -230,7 +230,7 @@ struct DJExportButton: View {
 
     var body: some View {
         Button { showing = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
-            .help("Send this list to rekordbox or save it as a playlist file")
+            .tip("Send this list to rekordbox or save it as a playlist file")
             .popover(isPresented: $showing, arrowEdge: .top) {
                 DJSetExportView(session: session, store: store, library: session.sets, signals: session.signals, item: item)
             }

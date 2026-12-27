@@ -58,7 +58,7 @@ struct DJSetExportView: View {
                 Toggle("Same volume on every track", isOn: $level).labelsHidden().toggleStyle(.switch).controlSize(.mini)
             }
             .frame(minHeight: 20)
-            .help("Makes copies in Music › Mocawave › Same volume, around 100 MB a track, and mends cut peaks. Your files stay as they are. rekordbox shows the copies as new tracks.")
+            .tip("Makes copies in Music › Mocawave › Same volume, around 100 MB a track, and mends cut peaks. Your files stay as they are. rekordbox shows the copies as new tracks.")
         }
         .font(.system(size: 12))
         .padding(14).frame(width: 300, alignment: .leading)
@@ -197,7 +197,7 @@ struct DJSetExportReady: View {
             Button("Choose which cues go") { TabStore.shared.openSettings(.rekordbox) }
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More").accessibilityLabel("More")
+            .tip("More").accessibilityLabel("More")
     }
 
     private func step(_ number: Int, _ text: LocalizedStringKey, _ warning: LocalizedStringKey? = nil) -> some View {

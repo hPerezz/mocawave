@@ -65,6 +65,9 @@ nonisolated enum DJOrganizer {
         return bare.contains(" ") ? nil : DJTag.genre(bare)
     }
 
+    /// Whether a playlist is the one a tag stands for: “G · Deep House” for Deep House, “4 · Peak” for Peak.
+    static func stands(_ name: String, for tag: String) -> Bool { genre(named: name) == tag || fold(parts(name).bare) == fold(tag) }
+
     /// What the app calls what it makes, in the artist's language.
     struct Names: Sendable { var review = "To review", moments = "Moments", moods = "Moods" }
 
@@ -72,12 +75,28 @@ nonisolated enum DJOrganizer {
     /// `placed` are the songs each playlist was given before: one the artist took out does not come back.
     static func plan(_ songs: [Song], have: [Have], placed: [URL: Set<URL>] = [:], names: Names = Names()) -> [List] {
         let (genres, loose) = genres(songs, have, placed)
-        let moments = DJTag.moments.enumerated().map { place, moment in
-            List(name: "\(place + 1) · \(moment)", folder: names.moments, tracks: songs.filter { $0.moment == moment }.map(\.url))
+        /// Where most of the others of its kind already are.
+        func home(_ tags: [String], _ name: String) -> String {
+            let groups = have.filter { list in tags.contains { fold(parts(list.name).bare) == fold($0) } }.compactMap(\.group)
+            return Dictionary(grouping: groups) { $0 }.filter { $0.value.count > 1 }.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key ?? name
         }
-        let moods = DJTag.moods.map { mood in List(name: mood, folder: names.moods, tracks: songs.filter { $0.moods.contains(mood) }.map(\.url)) }
+        let night = home(DJTag.moments, names.moments), feeling = home(DJTag.moods, names.moods)
+        let moments = DJTag.moments.enumerated().map { place, moment in
+            List(name: "\(place + 1) · \(moment)", folder: night, tracks: songs.filter { $0.moment == moment }.map(\.url))
+        }
+        let moods = DJTag.moods.map { mood in List(name: mood, folder: feeling, tracks: songs.filter { $0.moods.contains(mood) }.map(\.url)) }
         return genres + settle((moments + moods).filter { list in list.tracks.count >= least || have.contains { same($0, list, loosely: true) } }, have, placed, loosely: true)
             + settle([.init(name: names.review, tracks: loose, review: true)], have, placed)
+    }
+
+    /// What of a plan is made without asking. `mine` are the playlists the app fills, and `gone` the names of the ones the artist deleted.
+    static func byItself(_ lists: [List], known: (URL) -> Bool, mine: Set<URL>, gone: Set<String>) -> [List] {
+        lists.compactMap { list in
+            var list = list
+            list.tracks = list.tracks.filter(known)
+            if let into = list.into { return mine.contains(into) && !list.tracks.isEmpty ? list : nil }
+            return list.review || list.tracks.count < least || gone.contains(DJPlaylist.clean(list.name)) ? nil : list
+        }
     }
 
     private static func genres(_ songs: [Song], _ have: [Have], _ placed: [URL: Set<URL>]) -> ([List], loose: [URL]) {

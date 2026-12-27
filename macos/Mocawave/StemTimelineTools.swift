@@ -62,7 +62,7 @@ private struct StemToolButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(hint ?? title)
+        .tip(hint ?? title)
         .accessibilityLabel(accessibilityName ?? title)
         .accessibilityValue(stateValue ?? "")
     }

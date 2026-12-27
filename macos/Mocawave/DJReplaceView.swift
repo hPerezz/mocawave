@@ -244,7 +244,7 @@ struct DJReplaceView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { pick(match.url) }
-        .help(DJMatch.Signal.allCases.compactMap { match.readings[$0]?.text }.filter { !$0.isEmpty }.joined(separator: "\n"))
+        .tip(DJMatch.Signal.allCases.compactMap { match.readings[$0]?.text }.filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 
     /// Lit with a check when the signal fits; plain when it does not; dimmed when it is not known yet.
@@ -263,7 +263,7 @@ struct DJReplaceView: View {
         .opacity(match != nil && reading == nil ? 0.45 : 1)
         .frame(width: width, height: 22)
         .background(fits ? color.opacity(0.16) : Color.primary.opacity(0.05), in: Capsule())
-        .help(match == nil ? text : reading?.text ?? "Not measured yet")
+        .tip(match == nil ? text : reading?.text ?? "Not measured yet")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(signal.rawValue): \(match == nil ? text : reading?.text ?? "not measured")\(fits ? ", fits" : "")")
     }
@@ -327,7 +327,7 @@ private struct DJReplacePreview: View {
         }
         .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
         .padding(.horizontal, MocaSpace.l).padding(.bottom, 6)
-        .help("Click to jump")
+        .tip("Click to jump")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playing, \(DJSetClock.length(player.currentTime)) of \(DJSetClock.length(player.duration))")
     }

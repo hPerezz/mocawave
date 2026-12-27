@@ -377,7 +377,7 @@ struct DJLiveSetView: View {
     private func exportButton(_ set: DJLiveSet, schedule: DJSetSchedule) -> some View {
         Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
             .disabled(set.order.isEmpty || schedule.slots.contains(where: \.estimated))
-            .help("Send this set to rekordbox")
+            .tip("Send this set to rekordbox")
             .popover(isPresented: $showExport, arrowEdge: .top) {
                 DJSetExportView(session: session, store: store, library: library, signals: signals, item: .set(id))
             }
@@ -448,14 +448,14 @@ struct DJLiveSetView: View {
             Spacer(minLength: 8)
             ForEach(fixes.prefix(2)) { fix in
                 Button { edit { $0 = fix.result } } label: { Text(label(fix)).lineLimit(1).truncationMode(.middle).frame(maxWidth: 210) }
-                    .help(help(fix, set: set))
+                    .tip(help(fix, set: set))
             }
             Toggle(isOn: $mixer.isOn) { Text("Auto Mix").fontWeight(.medium) }.toggleStyle(.switch).controlSize(.mini).fixedSize()
-                .help("The next track comes in by itself at the dashed line, on the beat")
+                .tip("The next track comes in by itself at the dashed line, on the beat")
             Text(set.order.count == 1 ? "1 track" : "\(set.order.count) tracks").foregroundStyle(.secondary).fixedSize()
             Menu { byHand(set, durations: durations) } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Length, start time, files and undo").accessibilityLabel("Set options")
+                .tip("Length, start time, files and undo").accessibilityLabel("Set options")
         }
         .font(.system(size: 12)).controlSize(.small)
         .padding(.horizontal, 18).frame(height: 28)
@@ -741,7 +741,7 @@ struct DJLiveSetView: View {
         if let position = playhead(url), store.selected.viewModel.beatGrid?.downbeats?.isEmpty != false, store.selected.viewModel.beatGrid != nil {
             Button("The “1” Is Here (\(DJSetClock.length(position)))") { store.selected.viewModel.markOne() }
         }
-        DJTagMenu(signals: signals, url: url, metadata: session.queue.results[url])
+        DJTagMenu(session: session, url: url)
         DJOpinionMenu(signals: signals, url: url) { session.commenting = url }
         DJLinkMenu(session: session, url: url, playing: store.selected.viewModel.loadedURL?.standardizedFileURL) { play($0, nil) }
         Button("Find New Music Like This") { session.discoverFrom(.track(session.shown(url))) }
@@ -764,7 +764,7 @@ struct DJLiveSetView: View {
             Button(set.anchor == url ? "Remove Anchor" : "Make This the Anchor") {
                 if set.anchor == url { edit { $0.anchor = nil } } else { anchor(url) }
             }
-            .help("The track whose drop has to land on an exact minute")
+            .tip("The track whose drop has to land on an exact minute")
             if set.anchor == url, let position = playhead(url) {
                 Button("Impact at the Playhead (\(DJSetClock.length(position)))") { edit { $0.offset = DJLiveSet.offsetText(position) } }
             }
@@ -884,7 +884,7 @@ private struct DJLandingFrame: View {
                         Button(action: cancel) {
                             Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).frame(width: 22, height: 20).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Hide Place").accessibilityLabel("Hide Place")
+                        .buttonStyle(.plain).foregroundStyle(.secondary).tip("Hide Place").accessibilityLabel("Hide Place")
                     }
                 }
                 .padding(.leading, 134).padding(.trailing, 14)
@@ -955,20 +955,20 @@ private struct DJSetMomentHeader: View {
                     .frame(width: 28, height: 28).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
-            .help(folded ? "Show the tracks of this moment" : "Fold this moment")
+            .tip(folded ? "Show the tracks of this moment" : "Fold this moment")
             .accessibilityLabel("\(moment.name), \(folded ? "folded" : "open")")
             TextField("Moment", text: $name)
                 .textFieldStyle(.plain).font(.system(size: 13, weight: .semibold)).focused($editing)
                 .onSubmit { commit(); editing = false }
                 .onChange(of: editing) { focused in if !focused { commit() } }
                 .frame(minWidth: 90, maxWidth: 220)
-                .help("Click to rename")
+                .tip("Click to rename")
             Spacer(minLength: 4)
             if folded { Text(moment.tracks.count == 1 ? "1 track" : "\(moment.tracks.count) tracks").foregroundStyle(.secondary) }
             let actual = Int((seconds / 60).rounded())
             Text("\(actual) of \(moment.minutes) min").monospacedDigit()
                 .foregroundStyle(abs(actual - moment.minutes) > max(5, moment.minutes / 3) ? Color.orange : .secondary)
-                .help("Music in this moment against the length you planned for it")
+                .tip("Music in this moment against the length you planned for it")
             Menu {
                 Button("Smooth Order by Tempo and Key", action: smooth).disabled(moment.tracks.count < 2)
                 Menu("Energy") {
@@ -1080,7 +1080,7 @@ private struct DJSetTrackRow: View {
             .background(Color.primary.opacity(hovering ? 0.13 : 0.07), in: Capsule()).contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(addHelp)
+        .tip(addHelp)
         .accessibilityLabel("Add \(title) to the set").accessibilityHint(addHelp)
     }
 
@@ -1112,7 +1112,7 @@ private struct DJSetTrackRow: View {
                         .frame(width: 24, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help("Replace with a track that fits here")
+                .tip("Replace with a track that fits here")
                 .accessibilityLabel("Replace \(title)")
             }
             if wide {
@@ -1123,7 +1123,7 @@ private struct DJSetTrackRow: View {
                 .font(.system(size: 11, weight: newStyle ? .semibold : .regular))
                 .foregroundStyle(newStyle ? Color.primary : .secondary)
                 .frame(width: 142, alignment: .leading)
-                .help([newStyle ? String(localized: "The style changes here") : nil, styleDetail].compactMap { $0 }.joined(separator: "\n"))
+                .tip([newStyle ? String(localized: "The style changes here") : nil, styleDetail].compactMap { $0 }.joined(separator: "\n"))
             }
             if let place { addButton(place).frame(width: 76, alignment: .leading) } else { Button { judging = card != nil } label: { HStack(spacing: 6) {
                 if mix != nil, transition != nil {
@@ -1143,7 +1143,7 @@ private struct DJSetTrackRow: View {
             }
             .frame(width: 76, height: 20, alignment: .leading).contentShape(Rectangle()) }
             .buttonStyle(.plain).disabled(card == nil)
-            .help([said?.comment.map { "“\($0)”" }, transitionHelp, card == nil ? nil : String(localized: "Click to say if this mix works")].compactMap { $0 }.joined(separator: "\n"))
+            .tip([said?.comment.map { "“\($0)”" }, transitionHelp, card == nil ? nil : String(localized: "Click to say if this mix works")].compactMap { $0 }.joined(separator: "\n"))
             .accessibilityLabel(transitionHelp)
             .popover(isPresented: $judging, arrowEdge: .bottom) { card } }
             // Beside how it mixes: the other thing to know before playing it. The place is kept, so columns stay in line.
@@ -1156,7 +1156,7 @@ private struct DJSetTrackRow: View {
                         Text("E\(energy.tenths)").monospacedDigit().foregroundStyle(.secondary)
                     }
                     .opacity(energy.measured ? 1 : 0.55)
-                    .help(energy.measured ? "Energy \(energy.tenths) of 10, as in Analyze" : "About \(energy.tenths) of 10. Still being measured.")
+                    .tip(energy.measured ? "Energy \(energy.tenths) of 10, as in Analyze" : "About \(energy.tenths) of 10. Still being measured.")
                 }
             }
             .frame(width: 44, alignment: .leading)

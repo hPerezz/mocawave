@@ -35,7 +35,7 @@ final class DJPagesTests: XCTestCase {
         XCTAssertEqual(session.source, .folder(other))
         XCTAssertNil(session.nextPage)
         session.goBack()
-        session.open(.organize); try await settle()
+        session.open(.discover); try await settle()
         XCTAssertNil(session.nextPage, "Another way starts here")
         XCTAssertEqual(session.previousPage?.source, .folder(folder))
     }

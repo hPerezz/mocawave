@@ -178,7 +178,7 @@ struct SectionStrip: View, Equatable {
                     .frame(width: width, height: box.size.height).clipped().contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(section.name ?? "").accessibilityLabel(section.name ?? "")
+                .tip(section.name ?? "").accessibilityLabel(section.name ?? "")
                 .offset(x: box.size.width * CGFloat(section.start))
             }
         }

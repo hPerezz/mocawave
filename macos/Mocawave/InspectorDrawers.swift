@@ -76,7 +76,7 @@ struct DrawerPanel<Content: View, Accessory: View>: View {
                     }
                     .buttonStyle(.plain)
                     .onHover { isCloseHovered = $0 }
-                    .help("Close (\(drawer.shortcutHint))")
+                    .tip("Close (\(drawer.shortcutHint))")
                     .accessibilityLabel("Close \(drawer.title.lowercased()) panel")
                 }
                 .frame(maxHeight: .infinity)
@@ -142,7 +142,7 @@ struct TopBarAdjustmentCell: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(hint)
+        .tip(hint)
         .accessibilityLabel("\(title) \(value)")
         .accessibilityHint(hint)
     }
@@ -202,7 +202,7 @@ struct TopBarStemsCell: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(help)
+        .tip(help)
         .accessibilityLabel("Stems. \(accessibilityStatus)")
         .accessibilityHint(isOpen ? "Closes the stems panel" : "Opens the stems panel")
     }
@@ -309,7 +309,7 @@ struct FloatingInspector<Panel: View>: View {
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
                         .frame(width: 24, height: 24).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Close (Esc)")
+                }.buttonStyle(.plain).tip("Close (Esc)")
             }
             panel(max(0, height - 32)).clipped()
         }

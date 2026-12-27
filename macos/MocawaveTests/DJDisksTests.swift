@@ -28,8 +28,36 @@ final class DJDisksTests: XCTestCase {
 
     private var drive: String { root.appendingPathComponent("Drive").path }
 
-    private func open() -> DJDisks {
-        DJDisks(directory: root.appendingPathComponent("Index"), store: DJFolderStore(defaults: defaults, storageKey: "disks"), volumes: { [weak self] in self?.volumes ?? [] })
+    private func open(lets: Bool = false) -> DJDisks {
+        DJDisks(directory: root.appendingPathComponent("Index"), store: DJFolderStore(defaults: defaults, storageKey: "disks"), volumes: { [weak self] in self?.volumes ?? [] }, defaults: defaults, opens: { _ in lets })
+    }
+
+    func testADiskPluggedInIsFoundWithoutAsking() async throws {
+        let file = root.appendingPathComponent("Drive/079. Artist C - We Are Here.mp3"), stem = root.appendingPathComponent("Drive/Samples/Artist C - We Are Here vocals.wav")
+        try FileManager.default.createDirectory(at: stem.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for url in [file, stem] { try Data(count: 1_200_000).write(to: url) }
+        volumes = [DJDisk(root: drive, name: "Drive"), DJDisk(root: root.appendingPathComponent("Net").path, name: "Net", isNetwork: true)]
+        let disks = open(lets: true)
+        try await wait { disks.indexes[self.drive] != nil && disks.reading.isEmpty }
+        XCTAssertEqual(disks.disks.map(\.granted), [true, false], "a server is only read when picked")
+        XCTAssertEqual(disks.find("we are here").map(\.url.lastPathComponent), [file.lastPathComponent], "songs, not samples")
+        XCTAssertTrue(disks.find("one").isEmpty, "nothing this small is a song")
+
+        // Only rekordbox knows this one, and its disk is away.
+        disks.compare(library: [], rekordbox: [.init(path: "/Volumes/Gone/x.mp3", title: "Toys", artist: "Artist D"), .init(path: "/Volumes/Gone/y.mp3", title: "We Are Here", artist: "Artist C")])
+        try await wait { disks.rekordbox.count == 2 }
+        let toys = try XCTUnwrap(disks.find("artist d toys").first)
+        XCTAssertEqual([disks.label(toys)] + disks.others(toys), ["Gone", "rekordbox"])
+        XCTAssertFalse(disks.isHere(toys))
+        XCTAssertEqual(disks.find("we are here").count, 1, "the same song once, and the one that plays")
+
+        // Told to stop, it stays out until picked.
+        disks.forget(try XCTUnwrap(disks.disks.first))
+        let later = open(lets: true)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(later.disks.map(\.granted), [false, false])
+        try later.grant(URL(fileURLWithPath: drive))
+        XCTAssertEqual(later.disks.map(\.granted), [true, false])
     }
 
     private func wait(_ what: @escaping () -> Bool) async throws {
@@ -58,6 +86,7 @@ final class DJDisksTests: XCTestCase {
     }
 
     func testADiskIsReadOnlyAfterItIsOpenedAndStaysVisibleWhenItGoes() async throws {
+        try Data(count: 1_200_000).write(to: root.appendingPathComponent("Drive/Deep/More/Artist B - Two (Original Mix).wav"))
         volumes = [DJDisk(root: drive, name: "Drive")]
         let disks = open()
         XCTAssertEqual(disks.disks.map(\.granted), [false])
@@ -87,5 +116,12 @@ final class DJDisksTests: XCTestCase {
         XCTAssertTrue(later.disks.isEmpty && later.indexes.isEmpty)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Index").path), [])
         XCTAssertTrue(FileManager.default.fileExists(atPath: drive + " away/Deep/Artist A - One.mp3"))
+    }
+
+    func testANumberInFrontIsNotTheArtist() {
+        let name = { DJTrackName(URL(fileURLWithPath: "/m/" + $0 + ".mp3"), title: nil, artist: nil) }
+        XCTAssertEqual(name("079. Artist A - Song").artist, "Artist A")
+        XCTAssertEqual(name("50 Cent - Song").artist, "50 Cent")
+        XCTAssertEqual(name("12. Song").title, "Song")
     }
 }

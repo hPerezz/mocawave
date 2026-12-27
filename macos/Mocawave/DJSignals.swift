@@ -184,8 +184,10 @@ final class DJSignalQueue: ObservableObject {
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    func toggle(_ tag: String, on url: URL, _ metadata: DJTrackMetadata?) {
-        set([tag], !tags(url, metadata).all.contains(tag), on: url)
+    /// Puts back what was changed by hand, as it was.
+    func putBack(_ edits: [String: DJTagEdit?]) {
+        for (path, edit) in edits { book.edits[path] = edit }
+        saveBook()
     }
 
     func set(_ names: [String], _ on: Bool, on url: URL) {

@@ -1,71 +1,32 @@
 import Combine
 import Foundation
 
-/// What the library has, and where it could go. Worked out when the page is on screen or a chat asks.
+/// What the library has, and where each song goes. Worked out when music comes in, or when a chat asks.
 @MainActor
 final class DJOrganizing: ObservableObject {
     nonisolated deinit {}
 
-    /// Something worth knowing about the music, with the songs it is about.
-    struct Insight: Identifiable, Equatable {
-        enum Kind: Hashable { case loose, few(String), noGenre, low, repeated }
+    /// Something worth knowing about the music, told to a chat.
+    struct Insight: Equatable {
+        enum Kind: Equatable { case loose, few(String), noGenre, low, repeated }
         let kind: Kind
         let tracks: [URL]
-
-        var id: String {
-            switch kind {
-            case .loose: return "loose"
-            case .few(let moment): return "few:" + moment
-            case .noGenre: return "noGenre"
-            case .low: return "low"
-            case .repeated: return "repeated"
-            }
-        }
-        var title: String {
-            switch kind {
-            case .loose: return String(localized: "In no playlist or set")
-            case .few(let moment): return String(localized: "Little for \(moment)")
-            case .noGenre: return String(localized: "Without a genre")
-            case .low: return String(localized: "Low quality files")
-            case .repeated: return String(localized: "Repeated files")
-            }
-        }
-        var icon: String {
-            switch kind {
-            case .loose: return "tray"
-            case .few: return "chart.bar"
-            case .noGenre: return "questionmark.circle"
-            case .low: return "exclamationmark.triangle"
-            case .repeated: return "square.on.square"
-            }
-        }
     }
 
-    @Published var way = DJOrganizer.Way.catalog
-    @Published var plans: [DJOrganizer.Way: [DJOrganizer.List]] = [:]
-    @Published var insights: [Insight] = []
-    /// The most common genres, the first ones first.
-    @Published var genres: [DJSearch.Summary.Count] = []
+    private(set) var plans: [DJOrganizer.Way: [DJOrganizer.List]] = [:]
+    private(set) var insights: [Insight] = []
     /// What a chat proposed. Before that, the folders Moca thought of.
-    @Published var asked: [DJOrganizer.List]?
-    /// Lists turned on or off, and songs left out of each, by hand.
-    @Published var chosen: [String: Bool] = [:]
-    @Published var out: [String: Set<URL>] = [:]
-    /// False until the library was looked at once.
-    @Published var ready = false
+    var asked: [DJOrganizer.List]?
 
-    /// New music goes by itself into the playlists that were filled from here.
-    @Published var follows: Bool { didSet { defaults.set(follows, forKey: Self.followsKey) } }
+    func found(_ plans: [DJOrganizer.Way: [DJOrganizer.List]], _ insights: [Insight]) { (self.plans, self.insights) = (plans, insights) }
 
     private let defaults: UserDefaults
-    private static let followsKey = "DJOrganizing.follows.v1"
     private static let key = "DJOrganizing.placed.v1"
     /// The songs each playlist got from here, so one taken out by hand is not proposed again.
     private(set) var placed: [String: Set<String>]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        follows = defaults.object(forKey: Self.followsKey) as? Bool ?? true
         placed = (defaults.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]).mapValues(Set.init)
     }
 
@@ -81,22 +42,6 @@ final class DJOrganizing: ObservableObject {
         save()
     }
     private func save() { defaults.set(placed.filter { !$0.value.isEmpty }.mapValues { $0.sorted() }, forKey: Self.key) }
-
-    var lists: [DJOrganizer.List] { plans[way] ?? [] }
-    func isOn(_ list: DJOrganizer.List) -> Bool { chosen[way.rawValue + list.id] ?? !list.review }
-    func turn(_ list: DJOrganizer.List, _ on: Bool) { chosen[way.rawValue + list.id] = on }
-    func tracks(_ list: DJOrganizer.List, of way: DJOrganizer.Way? = nil) -> [URL] { list.tracks.filter { out[(way ?? self.way).rawValue + list.id]?.contains($0) != true } }
-    func leftOut(_ list: DJOrganizer.List) -> [URL] { out[way.rawValue + list.id]?.sorted { $0.path < $1.path } ?? [] }
-    func leaveOut(_ track: URL, of list: DJOrganizer.List) { out[way.rawValue + list.id, default: []].insert(track) }
-
-    /// What the button would make.
-    var picked: [DJOrganizer.List] {
-        lists.filter(isOn).compactMap { list in
-            var list = list
-            list.tracks = tracks(list)
-            return list.tracks.isEmpty ? nil : list
-        }
-    }
 }
 
 extension DJBrowserSession {
@@ -104,7 +49,7 @@ extension DJBrowserSession {
     var organizeStamp: [Int] {
         let edits = signals.book.edits.values.reduce(0) { $0 + $1.added.count * 7 + $1.removed.count }
         return [allTracks.count, queue.results.count, signals.heard.count, signals.labels.count, signals.files.count, signals.book.edits.count, edits, signals.book.folders.count,
-                playlistURLs.count, playlistURLs.reduce(0) { $0 + (folders[$1]?.count ?? 0) }, sets.sets.reduce(0) { $0 + $1.order.count + ($1.bench?.count ?? 0) }, organizer.asked?.count ?? -1]
+                playlistURLs.count, playlistURLs.reduce(0) { $0 + (folders[$1]?.count ?? 0) }, sets.sets.reduce(0) { $0 + $1.order.count + ($1.bench?.count ?? 0) }]
     }
 
     private var ownLists: [DJOrganizer.Have] {
@@ -121,10 +66,6 @@ extension DJBrowserSession {
         let names = DJOrganizer.Names(review: String(localized: "To review"), moments: String(localized: "Moments"), moods: String(localized: "Moods"))
         let ideas: [DJOrganizer.List] = organizer.asked ?? signals.book.folders.map { .init(name: $0.name, folder: String(localized: "Ideas from Moca"), tracks: tracks(at: $0.paths), why: $0.why) }
         let plans: [DJOrganizer.Way: [DJOrganizer.List]] = [.catalog: DJOrganizer.plan(songs, have: have, placed: placed, names: names), .ideas: DJOrganizer.settle(ideas, have, placed)]
-        if plans != organizer.plans { organizer.plans = plans }
-
-        let genres = DJSearch.counts(songs.compactMap(\.genre))
-        if genres != organizer.genres { organizer.genres = genres }
         var used = have.reduce(into: Set<URL>()) { $0.formUnion($1.tracks) }
         for set in sets.sets { used.formUnion((set.order + (set.bench ?? [])).map(shown)) }
         var insights: [DJOrganizing.Insight] = [.init(kind: .loose, tracks: read.filter { !used.contains($0) })]
@@ -142,23 +83,17 @@ extension DJBrowserSession {
             if case .few = insight.kind { return false }
             return insight.tracks.isEmpty
         }
-        if insights != organizer.insights { organizer.insights = insights }
-        organizer.ready = true
+        organizer.found(plans, insights)
     }
 
-    func tracks(insight id: String) -> [URL] { organizer.insights.first { $0.id == id }?.tracks ?? [] }
-
-    /// Songs that came in since go to the playlists filled from here, once it is known what they are.
+    /// Music that came in goes to the catalog by itself, once it is known what it is. A playlist is made when there are songs for one.
     func followLibrary() {
-        guard organizer.follows, !organizer.placed.isEmpty, queue.pending.isEmpty else { return }
+        guard !allTracks.isEmpty, queue.pending.isEmpty else { return }
         lookAtLibrary()
-        let new = (organizer.plans[.catalog] ?? []).compactMap { list -> DJOrganizer.List? in
-            guard let into = list.into, organizer.placed[into.path] != nil else { return nil }
-            var list = list
-            list.tracks = organizer.tracks(list, of: .catalog).filter { signals.labels[$0] != nil }
-            return list.tracks.isEmpty ? nil : list
-        }
-        organize(new, byItself: true)
+        let mine = Set(catalog)
+        // One the artist deleted does not come back.
+        let gone = Set(organizer.placed.keys.map { URL(fileURLWithPath: $0) }.filter { !playlistURLs.contains($0) }.map(listName))
+        organize(DJOrganizer.byItself(organizer.plans[.catalog] ?? [], known: { signals.labels[$0] != nil }, mine: mine, gone: gone), byItself: true)
     }
 
     /// Makes what was picked. Songs are only listed in playlists: no file is copied or moved.
@@ -180,7 +115,7 @@ extension DJBrowserSession {
                 made.append(new)
                 all.append(new)
             } else { continue }
-            organizer.place(list.tracks + organizer.leftOut(list), in: all.last!)
+            organizer.place(list.tracks, in: all.last!)
         }
         guard !all.isEmpty else { return [] }
         // New folders come closed: the menu stays short.
@@ -194,13 +129,16 @@ extension DJBrowserSession {
             for (list, tracks) in added {
                 tracks.forEach { _ = self.shelf.remove($0, from: list) }
                 // Undone once, they would only come back by themselves.
-                if !byItself, !self.organizer.follows || !known.contains(list.path) { self.organizer.unplace(tracks, in: list) }
+                if !byItself, !known.contains(list.path) { self.organizer.unplace(tracks, in: list) }
             }
-            for list in made { self.shelf.discard(list); self.organizer.unplace(lists.flatMap(\.tracks), in: list) }
+            for list in made {
+                self.shelf.discard(list)
+                if !byItself { self.organizer.unplace(lists.flatMap(\.tracks), in: list) }
+            }
             groups.forEach(self.shelf.removeGroup)
             self.refreshPlaylists()
-            if case .folder(let open) = self.source, made.contains(open) { self.source = .organize }
-            if case .group(let open) = self.source, groups.contains(open) { self.source = .organize }
+            if case .folder(let open) = self.source, made.contains(open) { self.source = .all }
+            if case .group(let open) = self.source, groups.contains(open) { self.source = .all }
             self.importFeedback = nil
             self.lookAtLibrary()
         }
