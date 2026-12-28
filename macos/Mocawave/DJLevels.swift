@@ -34,6 +34,8 @@ struct DJTrackNotes: View {
     let sound: DJSound?
     /// Kick and bass against the whole track, in dB.
     var low: Double? = nil
+    /// When it came out, as far as the file or the labels engine tells.
+    var year: String? = nil
 
     private var levels: [DJLevel] { DJSound.levels(sound, low: low) }
 
@@ -52,8 +54,8 @@ struct DJTrackNotes: View {
             }
             if !levels.isEmpty { VStack(spacing: 2) { ForEach(levels) { DJLevelRow(level: $0) } } }
             VStack(alignment: .leading, spacing: 4) {
-                if !words.isEmpty {
-                    Text(words.joined(separator: " · ")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !line.isEmpty {
+                    Text(line).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if !source.isEmpty { Text(source).font(.system(size: 11)).foregroundColor(.secondary).tip(opinions) }
             }
@@ -62,6 +64,9 @@ struct DJTrackNotes: View {
     }
 
     private var audio: TrackInfo.Source? { info?.localSources.first { $0.kind == "audio" } }
+
+    /// The year opens the line.
+    var line: String { ([year ?? DJReleaseFacts.year(info?.labels.year?.value.description)].compactMap { $0 } + words).joined(separator: " · ") }
 
     /// Genre and mood in one line. What the levels already show is left out.
     var words: [String] {
