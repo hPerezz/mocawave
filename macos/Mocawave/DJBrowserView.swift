@@ -164,10 +164,12 @@ final class DJBrowserSession: ObservableObject {
     }
 
     /// A song opened from the Finder stays in the library once a set uses it.
-    func keep(_ original: URL) {
-        let url = original.standardizedFileURL
-        guard !importedURLs.contains(url), !folders.values.contains(where: { $0.contains(url) }) else { return }
-        _ = try? importFile(original)
+    func keep(_ original: URL) { keep(all: [original]) }
+
+    func keep(all originals: [URL]) {
+        let known = importedURLs.union(folders.values.joined()), new = originals.filter { !known.contains($0.standardizedFileURL) }
+        guard !new.isEmpty else { return }
+        for song in new { _ = try? importFile(song) }
         finishFileBatch()
     }
 
@@ -184,7 +186,7 @@ final class DJBrowserSession: ObservableObject {
     }
 
     func addToPlaylist(_ tracks: [URL], _ playlist: URL) {
-        tracks.forEach(keep)
+        keep(all: tracks)
         shelf.add(tracks, to: playlist)
         refreshPlaylists()
     }
@@ -963,6 +965,7 @@ struct DJBrowserView: View {
             DJSidebarSection(title: "Library", open: $showsLibrary)
             if showsLibrary {
                 sourceRow(String(localized: "All tracks"), icon: "music.note", count: session.allTracks.count, source: .all)
+                    .takesTrack(.constant(nil), files: { importItems($0.map(Optional.some)) }) { _ in }
                 sourceRow("Discover", icon: "binoculars", count: nil, source: .discover, tint: MocaTheme.suggested)
                 if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
             }
@@ -1104,7 +1107,7 @@ struct DJBrowserView: View {
         DJSidebarRow(title: group.name, icon: "folder.fill", tint: .secondary, selected: session.source == .group(group.name),
                      expanded: !isClosed(group.name), fold: { fold(group.name) }) { session.open(.group(group.name)) }
             .tip("\(group.name) · \(group.lists.count) playlists")
-            .takesTrack($draggedList, opens: { draggedTrack != nil && isClosed(group.name) ? { if isClosed(group.name) { fold(group.name) } } : nil }) { list in
+            .takesTrack($draggedList, opens: { files in (files || draggedTrack != nil) && isClosed(group.name) ? { if isClosed(group.name) { fold(group.name) } } : nil }) { list in
                 session.put([list], in: group.name)
                 if isClosed(group.name) { fold(group.name) }
             }
@@ -1119,7 +1122,7 @@ struct DJBrowserView: View {
         sourceRow(session.listName(folder), icon: isList ? "music.note.list" : "folder", count: session.folders[folder]?.count ?? 0,
                   source: .folder(folder), tint: .secondary, depth: depth, carry: isList ? { carry(list: folder) } : nil)
             .tip(session.shelf.owns(folder) ? session.listName(folder) : folder.path)
-            .takesTrack($draggedTrack, moves: { from($0, to: folder) != nil }) { track in
+            .takesTrack($draggedTrack, moves: { from($0, to: folder) != nil }, files: { take($0, into: .folder(folder)) }) { track in
                 if let old = from(track, to: folder) { leave(track) { session.move([track], from: old, to: folder) } }
                 else if isList { session.add([track], toPlaylist: folder) } else { session.add(track, toFolder: folder) }
             }
@@ -1183,7 +1186,7 @@ struct DJBrowserView: View {
     private func setRow(_ item: DJLiveSet) -> some View {
         sourceRow(item.name, icon: item.archived == true ? "archivebox" : "moon.stars", count: item.order.count, source: .liveSet(item.id), tint: item.archived == true ? .secondary : .accentColor)
             .tip("\(item.name) · \(item.minutes) min")
-            .takesTrack($draggedTrack) { session.add([$0], toSet: item.id) }
+            .takesTrack($draggedTrack, files: { take($0, into: .liveSet(item.id)) }) { session.add([$0], toSet: item.id) }
             .contextMenu {
                 Button("Find New Music for This Set") { session.discoverFrom(.set(item.id)) }.disabled(item.order.isEmpty)
                 Button("Duplicate") {
@@ -1626,6 +1629,12 @@ struct DJBrowserView: View {
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard !providers.isEmpty else { return false }
+        // On a playlist, a folder or a set, the page on screen is where they go.
+        let place = session.source
+        if session.query.isEmpty, session.takesFiles(place) {
+            DJLibraryImport.collect(providers) { take($0.compactMap { $0 }, into: place) }
+            return true
+        }
         session.importsInProgress += 1
         session.source = .all
         session.query = ""
@@ -1635,6 +1644,8 @@ struct DJBrowserView: View {
         }
         return true
     }
+
+    private func take(_ files: [URL], into place: DJBrowserSession.Source) { Task { await session.take(files, into: place) } }
 
     private func importItems(_ items: [URL?]) {
         session.source = .all

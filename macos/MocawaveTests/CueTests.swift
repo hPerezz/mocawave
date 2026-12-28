@@ -21,6 +21,72 @@ final class CueTests: XCTestCase {
         XCTAssertNil(CueKind.forShortcut("s"))   // S toggles the spectrogram
     }
 
+    private func heard(_ rows: [(Double, String)]) -> DJHeardSections {
+        .init(sections: rows.map { .init(start: $0.0, name: $0.1, why: "Bass enters") }, recipe: "astra/sections-1")
+    }
+
+    func testHeardSectionsTakeThePlaceOfTheDetectedOnesOnTheBars() {
+        let mine = Cue(kind: .cue, time: 33, confidence: 1, isManual: true)
+        let found = CueAnalysis(grid: BeatGrid(bpm: 120, downbeat: 0.5), cues: [Cue(kind: .drop, time: 40.5, confidence: 0.9), mine], skippedReason: "short track")
+        let now = found.hearing(heard([(0, "intro"), (16.4, "verse"), (32.6, "pre-chorus"), (48.45, "chorus"), (48.6, "chorus"), (64.5, "applause")]))
+        XCTAssertEqual(now.cues.map(\.kind), [.intro, .verse, .cue, .chorus])   // the artist's own wins the place it shares
+        XCTAssertEqual(now.cues.map(\.time), [0.5, 16.5, 33, 48.5])
+        XCTAssertNil(now.skippedReason)
+        XCTAssertEqual(now.grid?.downbeat, 0.5)
+        // A new reading puts them back, with the artist's own.
+        let again = CueAnalysis(grid: BeatGrid(bpm: 120, downbeat: 0.5), cues: []).keeping(now)
+        XCTAssertEqual(again.cues.map(\.time), now.cues.map(\.time))
+        XCTAssertEqual(again.heard, now.heard)
+    }
+
+    func testSectionsHeardOnAnotherBeatMoveTheOneNobodyWasSureOf() {
+        // One beat late, as a song with the snare on 1 and 3 had it.
+        let rows: [(Double, String)] = [(0, "intro"), (32.65, "verse"), (48.65, "chorus"), (64.65, "verse"), (80.65, "chorus"), (96.65, "verse"), (112.65, "chorus")]
+        var twice = heard(rows)
+        twice.again = rows.map { $0.0 + 0.04 }
+        let late = BeatGrid(bpm: 120, downbeat: 1.15, confidence: 0.6)
+        // Heard once, or a second time on yet another beat, is not enough.
+        var unsure = twice
+        unsure.again = rows.map { $0.0 + 0.5 }
+        for one in [heard(rows), unsure] { XCTAssertEqual(CueAnalysis(grid: late, cues: []).hearing(one).grid, late) }
+        let moved = CueAnalysis(grid: late, cues: []).hearing(twice)
+        XCTAssertEqual(moved.grid?.downbeat ?? 0, 0.65, accuracy: 1e-6)
+        XCTAssertEqual(moved.cues[1].time, 32.65, accuracy: 1e-6)
+        XCTAssertEqual(moved.hearing(twice).grid, moved.grid)
+        // Half a bar away the nearest bar is a toss: they still move all together, and the "1" stays.
+        let half = CueAnalysis(grid: late, cues: []).hearing(heard(rows.map { ($0.0 + ($0.0 > 90 ? 0.52 : 0.46), $0.1) }))
+        XCTAssertEqual(Set(half.cues.dropFirst().map { Int((($0.time - 32.65) / 2).rounded(.down)) % 8 }).count, 1)
+        // Nobody moves a "1" that was certain, or that the artist marked.
+        for sure in [BeatGrid(bpm: 120, downbeat: 1.15, confidence: 0.9), BeatGrid(bpm: 120, downbeat: 1.15, confidence: 0.6, isMarked: true)] {
+            XCTAssertEqual(CueAnalysis(grid: sure, cues: []).hearing(twice).grid, sure)
+        }
+        // Heard here and there, it says nothing about the "1"; and bars that do not fit the track do not move what was heard.
+        let loose = [(0.0, "intro"), (10.3, "verse"), (21.8, "chorus"), (33.3, "verse"), (47.4, "chorus"), (58.9, "bridge"), (70.4, "chorus")]
+        let kept = CueAnalysis(grid: late, cues: []).hearing(heard(loose))
+        XCTAssertEqual(kept.grid, late)
+        XCTAssertEqual(kept.cues[1].time, 10.3)
+    }
+
+    func testWhatWasHeardWaitsForTheBarsAndLeavesCorrectedTracksAlone() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), sections = heard([(0, "intro"), (32, "drop")])
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let new = dir.appendingPathComponent("a.wav"), edited = dir.appendingPathComponent("b.wav")
+        for file in [new, edited] { try Data([0, 1, 2]).write(to: file) }
+        let store = CueStore(directory: dir)
+        await store.hear(sections, in: new)
+        let waiting = await store.analysis(for: new)
+        XCTAssertEqual(waiting?.isCurrent, false)
+        XCTAssertEqual(waiting?.analysis.heard, sections)
+        XCTAssertEqual(CueAnalysis(grid: BeatGrid(bpm: 120, downbeat: 0), cues: []).keeping(waiting?.analysis).cues.map(\.kind), [.intro, .drop])
+        let own = CueAnalysis(grid: BeatGrid(bpm: 120, downbeat: 0), cues: [Cue(kind: .drop, time: 60, confidence: 1, isManual: true)])
+        await store.store(own, edited: true, for: edited)
+        await store.hear(sections, in: edited)
+        let left = await store.analysis(for: edited), wants = await store.wantsEars(edited), asks = await store.wantsEars(new)
+        XCTAssertEqual(left?.analysis, own)
+        XCTAssertNil(wants)
+        XCTAssertNil(asks)
+    }
+
     func testStoreRoundTripAndEditedFlag() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let audio = dir.appendingPathComponent("a.wav")

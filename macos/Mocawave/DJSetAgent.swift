@@ -108,9 +108,9 @@ nonisolated enum DJSetAgent {
 
     /// Tracks listened to from start to end. This one names the files, for the helper on this Mac to open.
     /// `problem` is what stopped it halfway: what was heard until then is still good.
-    static func listen(_ tracks: [[String: Any]], quiet: Bool = false) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound], problem: Problem?) {
+    static func listen(_ tracks: [[String: Any]], quiet: Bool = false) async throws -> (notes: [String: DJHeard], sounds: [String: DJSound], sections: [String: DJHeardSections], problem: Problem?) {
         struct Answer: Decodable {
-            struct Row: Decodable { let id, about, vocals, by: String; let recipe, at: String?; let traits, genres, moods, moments, sounds: [String] }
+            struct Row: Decodable { let id, about, vocals, by: String; let recipe, at: String?; let traits, genres, moods, moments, sounds: [String]; let heard: DJHeardSections? }
             let tracks: [Row]
             let sounds: [String: DJSound]?
             let problem: Said?
@@ -123,7 +123,8 @@ nonisolated enum DJSetAgent {
             let tags = DJTagSet(genres: row.genres, moods: row.moods, moments: row.moments, sounds: row.sounds).cleaned()
             return (row.id, DJHeard(traits: Array(traits.prefix(6)), about: String(row.about.prefix(300)), vocals: row.vocals, tags: tags, by: row.by, recipe: row.recipe, at: row.at))
         }, uniquingKeysWith: { first, _ in first })
-        return (notes, answer.sounds ?? [:], answer.problem.map { Problem($0) })
+        let sections = Dictionary(answer.tracks.compactMap { row in row.heard.map { (row.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        return (notes, answer.sounds ?? [:], sections, answer.problem.map { Problem($0) })
     }
 
     /// Only the measurements, made on this Mac. Nothing is sent anywhere, so nothing is paid.
@@ -135,6 +136,14 @@ nonisolated enum DJSetAgent {
 
     /// When voices and solos play in one track, heard by Astra. About half a minute.
     static func parts(_ url: URL) async throws -> DJTrackParts { try await ask("parts", ["path": url.path, "cloud": usesCloud]) }
+
+    /// The sections of a track that was listened to before they were asked for. A fresh hearing never comes from the cloud,
+    /// where it could be the same one again.
+    static func sections(_ url: URL, bpm: Int?, fresh: Bool = false) async throws -> DJHeardSections {
+        var row: [String: Any] = ["path": url.path, "cloud": usesCloud && !fresh]
+        row["bpm"] = bpm
+        return try await ask("sections", row)
+    }
 
     /// What the helper has at hand. The key itself is never told, only that there is one.
     struct State: Decodable, Equatable, Sendable {

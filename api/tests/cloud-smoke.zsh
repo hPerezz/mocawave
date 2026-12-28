@@ -164,11 +164,14 @@ try:
     levels = {n: 0.5 for n in ("voice", "drums", "bass", "percussion", "aggressive", "dark")}
     add("220", "heard", "gpt-6.3-astra/listen-1", notes("From A.")); add("220", "heard", "gpt-6.3-astra/listen-0", notes("An older way."), "2026-12-20T10:00:00Z"); add("220", "sound", "mocawave-ears/1", levels)
     add("220", "voices", "gpt-6.3-astra/parts-1", {"voice": [{"from": 1, "to": 2}], "solo": [], "searched": True, "kick": 0.5}); add("330", "heard", "gpt-6.3-astra/listen-1", {"about": 7})
+    spots = [{"start": 0, "name": "intro", "why": "Kick alone"}, {"start": 30, "name": "drop", "why": "Bass enters"}]
+    add("220", "sections", "gpt-6.3-astra/sections-1", {"cues": [], "heard": {"sections": spots}}); add("220", "sections", "mocawave-cues/12", {"cues": [{"time": 1}]}, "2026-12-20T10:00:00Z")
     wanted = {"vocabulary": words, "cloud": True, "tracks": [{"id": "t1", "path": one, "title": "x"}]}
     for person in ("B", "C"):
         got = ask("listen", wanted); note = got["tracks"][0]
         assert (note["about"], note["by"], note["recipe"], note["at"]) == ("From A.", "astra", "gpt-6.3-astra/listen-1", "2026-12-01T10:00:00Z") and got["unheard"] == [], got
         assert got["sounds"]["t1"]["bass"] == 0.5 and note["genres"] == ["Deep House"] and ask("measure", wanted)["sounds"]["t1"]["recipe"] == "mocawave-ears/1"
+        assert note["heard"] == {"sections": spots, "recipe": "gpt-6.3-astra/sections-1", "at": "2026-12-01T10:00:00Z"} and ask("sections", {"path": one, "cloud": True}) == {**note["heard"], "cost": 0}, note
         spans = ask("parts", {"path": one, "cloud": True}); assert spans["voice"] == [{"from": 1, "to": 2}] and spans["cost"] == 0 and "kick" not in spans, spans
     # The small waves too, only of the version the app reads, and only when a copy in the cloud was asked for.
     wave = {"bars": [0.5] * 96, "low": [9] * 96, "mid": [8] * 96, "high": [7] * 96}

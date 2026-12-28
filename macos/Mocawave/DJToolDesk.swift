@@ -502,7 +502,7 @@ final class DJToolDesk {
             if let kick = parts.kick { lines.append("Kick from \(DJSetClock.length(kick))") }
         }
         lines.append("Stems: " + (await StemStore.shared.cached(for: url) != nil ? "ready" : Self.said(stems[url]) ?? "not made on this Mac"))
-        lines.append("MIDI: " + (MidiClient.installed(sourcePath: url.path) != nil ? "ready" : Self.said(midi[url]) ?? "not made on this Mac"))
+        lines.append("MIDI: " + (written(url) != nil ? "ready" : Self.said(midi[url]) ?? "not made on this Mac"))
         return lines.joined(separator: "\n")
     }
 
@@ -599,7 +599,7 @@ final class DJToolDesk {
     }
 
     private func write(_ url: URL) async throws -> String {
-        if MidiClient.installed(sourcePath: url.path) != nil { return try midiFiles(url) }
+        if written(url) != nil { return try midiFiles(url) }
         if !Self.isGoing(midi[url]) {
             midi[url] = .going("starting")
             Task {
@@ -620,9 +620,21 @@ final class DJToolDesk {
         #if MOCA_LIVE_DEV
         if AgentAPI.isStudioPath(path) {
             guard let tempo = session.queue.results[url]?.bpm.map(Double.init) else { return .failure(.agent("its tempo is not known yet, try again in a minute")) }
-            if DJSetAgent.usesCloud, let set = await MidiClient(api: .cloud(tempo: tempo)).existing(sourcePath: path, progress: tell) { return .success(set) }
+            if DJSetAgent.usesCloud, let set = await MidiClient(api: .cloud(tempo: tempo)).existing(sourcePath: path, progress: tell) {
+                StudioSelection.local.remember(set, for: url)
+                return .success(set)
+            }
             if await StudioStartup.shared.route(for: path) == .studio {
-                return await MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo)).make(sourcePath: path, progress: tell)
+                let studio = MidiClient(api: AgentAPI(midiBase: AgentAPI.studio, studioTempo: tempo))
+                var made = await studio.make(sourcePath: path, progress: tell)
+                // Studio writes only from the stems it separated. The ones here may have come from the cloud or the older engine.
+                if case .failure(.needsStems) = made {
+                    midi[url] = .going("separating the stems first")
+                    if case .failure(let error) = await StemClient(base: AgentAPI.studio).separate(url, agentPath: path, progress: { _ in }) { return .failure(.agent(error.message)) }
+                    made = await studio.make(sourcePath: path, progress: tell)
+                }
+                if case .success(let set) = made { StudioSelection.local.remember(set, for: url) }
+                return made
             }
         }
         #endif
@@ -640,8 +652,16 @@ final class DJToolDesk {
         }
     }
 
+    /// The MIDI of a track, whichever engine wrote it. The last one Studio made for this file goes first, as in the player.
+    private func written(_ url: URL) -> MidiSet? {
+        #if MOCA_LIVE_DEV
+        if let set = StudioSelection.local.restored(for: url) { return set }
+        #endif
+        return MidiClient.installed(sourcePath: url.path)
+    }
+
     private func midiFiles(_ url: URL) throws -> String {
-        guard let set = MidiClient.installed(sourcePath: url.path) else {
+        guard let set = written(url) else {
             return "MIDI " + (Self.said(midi[url]) ?? "not made on this Mac. make_midi writes it, from the stems.")
         }
         let files = (FileManager.default.enumerator(at: set.directory, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "mid" }

@@ -73,7 +73,7 @@ enum CueDetector {
         var out: [Cue] = []
         for cue in cues {
             switch cue.kind {
-            case .intro, .cue:
+            case .intro, .cue, .verse, .preChorus, .chorus, .bridge, .solo:   // the last five are never detected, only heard
                 out.append(cue)
             case .build:
                 pendingBuild = cue

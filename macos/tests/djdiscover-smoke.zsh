@@ -162,7 +162,7 @@ port=$((49000 + RANDOM % 900)); python3 "$temp/moca.py" $port "$temp/log" & moca
 # The pretend Moca answers on another port.
 sed "s/47324/$port/" $M/DJSetAgent.swift > "$temp/DJSetAgent.swift"
 swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target arm64-apple-macosx12.0 -module-cache-path "$temp/cache" \
-  $M/{DJDiscover,DJPlaylist,DJTags,DJSound,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,Camelot,DJTrackSignals,DJCueCode,DJRekordboxLibrary,DJWaveformReader}.swift "$temp/DJSetAgent.swift" "$temp/Fixture.swift" -o "$temp/fixture"
+  $M/{DJDiscover,DJHeardSections,DJPlaylist,DJTags,DJSound,DJLiveSet,DJSetSchedule,DJTimedSet,DJAnalysisQueue,Camelot,DJTrackSignals,DJCueCode,DJRekordboxLibrary,DJWaveformReader}.swift "$temp/DJSetAgent.swift" "$temp/Fixture.swift" -o "$temp/fixture"
 "$temp/fixture"
 python3 - "$temp/log" <<'PY'
 import json, sys

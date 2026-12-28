@@ -9,7 +9,7 @@ nonisolated struct DJTrackMetadata {
     let duration: Double?
     var key: String? = nil
 }
-nonisolated enum CueKind { case intro, build, drop, breakdown, outro, cue }
+nonisolated enum CueKind { case intro, build, drop, breakdown, outro, cue, verse, preChorus, chorus, bridge, solo }
 nonisolated struct Cue {
     var kind: CueKind
     var time: Double

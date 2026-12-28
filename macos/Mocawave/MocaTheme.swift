@@ -49,6 +49,7 @@ enum MocaTheme {
         static let build = Color(red: 0.96, green: 0.70, blue: 0.10)
         static let drop = Color(red: 0.94, green: 0.27, blue: 0.27)
         static let breakdown = Color(red: 0.62, green: 0.38, blue: 0.98)
+        static let verse = Color(red: 0.16, green: 0.66, blue: 0.56)
     }
 
     /// Lows, mids and highs in the waveform: the blue, orange and white DJs know from the club players.

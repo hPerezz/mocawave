@@ -65,7 +65,7 @@ from claude import Failure, environment, find_claude  # noqa: E402
 from cloud import Problem as CloudProblem  # noqa: E402
 from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, MODEL, PORT, READER, TIMEOUT, astra_key, director, listener,  # noqa: E402
                              save, spare_key)
-from listening import CLOUD, astra_way, find_ffmpeg, folders, has_ears, listen, measure, parts, tags, waves  # noqa: E402
+from listening import CLOUD, astra_way, find_ffmpeg, folders, has_ears, listen, measure, parts, sections, tags, waves  # noqa: E402
 from prompts import PROMPT  # noqa: E402
 from tools import FROM_CLOUD, INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
 
@@ -230,10 +230,10 @@ class Handler(BaseHTTPRequestHandler):
             route, _, key = self.path[1:].partition("/")
             if route == "chat" and not key:
                 self.chat(body)
-            elif route in ("tags", "folders", "listen", "measure", "parts", "waves", "settings", "chats", "rekordbox", "plan") and not key:
+            elif route in ("tags", "folders", "listen", "measure", "parts", "sections", "waves", "settings", "chats", "rekordbox", "plan") and not key:
                 started = time.monotonic()
                 try:
-                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "waves": waves, "settings": settings, "chats": chats.change, "rekordbox": rekordbox, "plan": plan.look}[route](body))
+                    self.reply(200, {"tags": tags, "folders": folders, "listen": listen, "measure": measure, "parts": parts, "sections": sections, "waves": waves, "settings": settings, "chats": chats.change, "rekordbox": rekordbox, "plan": plan.look}[route](body))
                 except Failure as failure:
                     self.reply(502, failure.told())
                 print(f"{route}: {len(body.get('tracks') or [])} tracks, {time.monotonic() - started:.1f}s", flush=True)

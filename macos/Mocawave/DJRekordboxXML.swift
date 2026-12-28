@@ -171,6 +171,11 @@ nonisolated enum DJRekordboxXML {
         case .breakdown: return "Break"
         case .outro: return "Outro"
         case .cue: return "Cue"
+        case .verse: return "Verse"
+        case .preChorus: return "Pre-chorus"
+        case .chorus: return "Chorus"
+        case .bridge: return "Bridge"
+        case .solo: return "Solo"
         }
     }
 

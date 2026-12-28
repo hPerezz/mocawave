@@ -226,10 +226,10 @@ nonisolated enum DJTimedSetExport {
             if let label = cue.label, extras.contains(label) { return 1 }
             if cue.isManual { return 0 }
             switch cue.kind {
-            case .drop: return 2
-            case .breakdown: return 3
+            case .drop, .chorus: return 2
+            case .breakdown, .bridge: return 3
             case .outro: return 4
-            case .build: return 5
+            case .build, .preChorus, .verse, .solo: return 5
             case .intro, .cue: return 6
             }
         }

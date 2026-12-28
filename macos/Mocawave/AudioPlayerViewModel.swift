@@ -184,6 +184,7 @@ final class AudioPlayerViewModel: ObservableObject {
     private let playbackLoopIntervalNanoseconds: UInt64 = 50_000_000
     private let debugLogFlushDelayNanoseconds: UInt64 = 250_000_000
     private var volumeSubscription: AnyCancellable?
+    private var heardCues: AnyCancellable?
     private var audioEngine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
     /// Key shift for the whole mix (track and stems): mixer → time-pitch → output. Bypassed at unity speed and zero transposition.
@@ -2110,6 +2111,7 @@ final class AudioPlayerViewModel: ObservableObject {
         cueTask?.cancel()
         cueTask = nil
         cueRequestedURL = nil
+        heardCues = nil
         cueAnalysis = nil
         cuesJustDetected = false
         selectedCueID = nil
@@ -2129,6 +2131,7 @@ final class AudioPlayerViewModel: ObservableObject {
                 self.cuesJustDetected = false
                 self.cueAnalysis = stored
                 self.addDebugLog("Loaded \(stored.cues.count) cached cues")
+                await self.askForSections(url)
                 return
             }
             // The BPM hint only picks the tempo octave the user sees; wait briefly for it (it is usually
@@ -2155,12 +2158,30 @@ final class AudioPlayerViewModel: ObservableObject {
             self.addDebugLog(String(format: "Cues: %d in %.2fs (grid %.2f BPM)", result.cues.count,
                                     Date().timeIntervalSince(started), result.grid?.bpm ?? 0))
             await CueStore.shared.store(result, edited: edited, for: url)
+            await self.askForSections(url)
         }
+    }
+
+    /// After a moment on the same track, Astra may say better where its sections are. They take the place of these when they come.
+    private func askForSections(_ url: URL) async {
+        heardCues = NotificationCenter.default.publisher(for: .cuesStored).compactMap { $0.object as? URL }
+            .filter { $0.standardizedFileURL == url.standardizedFileURL }.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let now = await CueStore.shared.analysis(for: url)?.analysis, now.heard != nil, now.grid != nil,
+                          let self, self.currentURL == url, self.cueAnalysis?.heard != now.heard else { return }
+                    self.cuesJustDetected = true
+                    self.cueAnalysis = now
+                }
+            }
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        guard !Task.isCancelled, currentURL == url else { return }
+        NotificationCenter.default.post(name: .cuesOpened, object: url)
     }
 
     private func commitCueEdit(_ cues: [Cue]) {
         guard let url = currentURL else { return }
-        let analysis = CueAnalysis(grid: cueAnalysis?.grid, cues: cues.sorted { $0.time < $1.time })
+        let analysis = CueAnalysis(grid: cueAnalysis?.grid, cues: cues.sorted { $0.time < $1.time }, heard: cueAnalysis?.heard)
         cuesJustDetected = false
         cueAnalysis = analysis
         Task { await CueStore.shared.store(analysis, edited: true, for: url) }
@@ -2190,6 +2211,7 @@ final class AudioPlayerViewModel: ObservableObject {
         let tolerance = (beatGrid?.barPeriod ?? 2) / 2
         if let i = list.firstIndex(where: { abs($0.time - time) < tolerance }) {
             list[i].kind = kind
+            if !list[i].isManual { list[i].label = nil }
             list[i].isManual = true
             list[i].confidence = 1
             selectedCueID = list[i].id
@@ -2205,6 +2227,7 @@ final class AudioPlayerViewModel: ObservableObject {
         var list = cues
         guard let i = list.firstIndex(where: { $0.id == id }) else { return }
         list[i].time = snappedCueTime(time, snap: snap)
+        if !list[i].isManual { list[i].label = nil }   // what was heard was heard elsewhere
         list[i].isManual = true
         list[i].confidence = 1
         commitCueEdit(list)

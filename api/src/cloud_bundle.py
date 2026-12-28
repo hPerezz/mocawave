@@ -25,7 +25,7 @@ HOME = os.path.expanduser("~")
 
 # The version of each way of listening. Raise it when the instructions, the models or the arithmetic change enough for the
 # answers to differ: older ones stay in the cloud, and nobody gets them in place of a new one.
-LISTEN, PARTS, EARS = "listen-1", "parts-1", "mocawave-ears/1"
+LISTEN, PARTS, SECTIONS, EARS = "listen-1", "parts-1", "sections-1", "mocawave-ears/1"
 ASTRA = "gpt-6.3-astra"   # who heard what was made before each answer carried its own recipe
 # Measured by the app itself, in Swift. The ones not here carry a version of their own.
 RECIPES = {"energy": "track-info/1", "sound": EARS, "loudness": "mocawave-loudness/1", "overview": "mocawave-overview/1", "voices": f"{ASTRA}/{PARTS}"}
@@ -152,7 +152,10 @@ def gather(app, stem_folders, midi_folders, cache=None, really=None, stamps=None
                  "heard": heard and {"recipe": f"{ASTRA if heard.get('by') == 'astra' else 'claude'}/{LISTEN}", **heard}}
         marks = next((c for p in files if (c := cues.get(hashlib.sha256(p.encode()).hexdigest()))), None)
         mine = marks["analysis"] if marks and marks.get("edited") else None
-        found["sections"] = marks and not mine and {**marks["analysis"], "recipe": f"mocawave-cues/{marks.get('detectorVersion', 0)}", "at": marks.get("at")}
+        # Heard by Astra, or found by the app in the sound.
+        ear = marks and marks["analysis"].get("heard") or {}
+        found["sections"] = marks and not mine and {**marks["analysis"], "recipe": ear.get("recipe") or f"mocawave-cues/{marks.get('detectorVersion', 0)}",
+                                                    "at": ear.get("at") or marks.get("at")}
         found["overview"] = next((c for p in files if (c := overview.get(keys[p]))), None)
         out["tracks"].append({"id": track, "audio_id": audio, "title": meta.get("title") or os.path.splitext(os.path.basename(files[0]))[0], "artist": meta.get("artist"),
                               "seconds": meta.get("duration"), "bpm": meta.get("bpm"), "camelot": meta.get("key")})

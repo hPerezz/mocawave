@@ -66,7 +66,8 @@ def status(state):
         return good if yes else bad
     return "\n".join([
         said(seated, "Mocawave is open.", "Mocawave is closed. Everything except this, open_mocawave and Discover needs it open."),
-        "Listening: " + ("OpenAI's model, which costs money for each new track" if state["astra"] else "Claude, from what this Mac measures"),
+        "Listening: " + ("OpenAI's model on the ChatGPT plan, at no charge" if state["astra"] and state.get("listener") == "chatgpt"
+                          else "OpenAI's model, which costs money for each new track" if state["astra"] else "Claude, from what this Mac measures"),
         "Claude Code: " + said(state["claude"], "installed", "not installed, so Moca cannot answer inside the app"),
         "Cloud copy: " + said(cloud.get("ready") and cloud.get("email"), "signed in", "off")])
 

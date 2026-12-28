@@ -12,7 +12,7 @@ enum MocaTheme {
         static let introOutro = Color.white
         static let build = Color.white
         static let drop = Color.white
-        static let breakdown = Color.white
+        static let breakdown = Color.white, verse = Color.white
     }
 }
 SWIFT
@@ -97,7 +97,7 @@ SWIFT
 
 swiftc -module-cache-path "$temp/modules" -swift-version 6 -default-isolation MainActor \
     -target "$(uname -m)-apple-macosx12.0" \
-    "$temp/Dependencies.swift" "$repo/macos/Mocawave/Cues.swift" \
+    "$temp/Dependencies.swift" "$repo/macos/Mocawave/Cues.swift" "$repo/macos/Mocawave/DJHeardSections.swift" \
     "$repo/macos/Mocawave/Camelot.swift" "$repo/macos/Mocawave/DJAnalysisQueue.swift" \
     "$repo/macos/Mocawave/DJSetSchedule.swift" "$repo/macos/Mocawave/DJTrackName.swift" "$repo/macos/Mocawave/DJLiveSet.swift" "$repo/macos/Mocawave/DJTimedSet.swift" \
     "$repo/macos/Mocawave/DJTimedSetExport.swift" "$repo/macos/Mocawave/DJCueCode.swift" "$repo/macos/Mocawave/DJRekordboxXML.swift" \

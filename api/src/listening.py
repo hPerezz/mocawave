@@ -5,10 +5,10 @@ from pathlib import Path
 from claude import Failure, answer, environment
 import plan
 from cloud import Cloud
-from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS
+from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS, SECTIONS
 from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, cloud_setting, listener, made, saved, spare_key)
 from plan import PLAN
-from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, TAGS_PROMPT
+from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, SECTIONS_PROMPT, TAGS_PROMPT
 from tools import IDS, TEXT
 
 CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", cloud_setting,
@@ -226,11 +226,69 @@ def old_parts(row):
         return {"voice": spans[0], "solo": spans[1], "searched": True, "cost": 0, "recipe": row["recipe"], "at": row.get("made_at")}
 
 
+NAMES = ("intro", "verse", "pre-chorus", "chorus", "bridge", "solo", "build", "drop", "breakdown", "outro")
+SECTION_LIST = {"type": "array", "items": {"type": "object", "properties": {"start": {"type": "number"}, "name": {"type": "string", "enum": list(NAMES)}, "why": TEXT},
+                                           "required": ["start", "name", "why"], "additionalProperties": False}}
+
+
+def in_order(some, length=None):
+    """Sections from first to last, without the ones past the end or with the name of the one before."""
+    found = []
+    for row in sorted((r for r in some if r["name"] in NAMES and r["start"] >= 0 and (not length or r["start"] < length - 1)), key=lambda r: r["start"]):
+        if not found or row["name"] != found[-1]["name"]:
+            found.append({"start": round(row["start"], 2), "name": row["name"], "why": " ".join(row["why"].split())[:90].rstrip(" .")})
+    return found if len(found) > 1 else []
+
+
+def marked(found, recipe, at):
+    return {"sections": found, "recipe": recipe, "at": at} if found else None
+
+
+def old_sections(row):
+    """The sections of a track as somebody's Astra heard them."""
+    heard = row["data"].get("heard")
+    try:
+        return marked(in_order(heard["sections"]), row["recipe"], row.get("made_at"))
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+def sections(body):
+    """The sections of one track that was listened to before they were asked for."""
+    path = body.get("path")
+    if not isinstance(path, str) or Path(path).suffix.lower() not in AUDIO or not Path(path).is_file():
+        raise Failure("bad_request", "This track could not be read.")
+    recipe = f"{ASTRA}/{SECTIONS}"
+    if (row := reused(body, [path], sections=[recipe]).get(path, {}).get("sections")) and (old := old_sections(row)):
+        return {**old, "cost": 0}
+    way = astra_way()
+    if not way:
+        raise Failure("no_astra", "Finding sections needs Astra. Choose it in Settings.")
+    length = seconds(path)
+    if not length:
+        raise Failure("bad_request", "This track could not be read.")
+    schema = {"type": "object", "properties": {"sections": SECTION_LIST}, "required": ["sections"], "additionalProperties": False}
+    try:
+        heard, cost = ask_astra(way, path, length, "You hear one whole track. " + SECTIONS_PROMPT, json.dumps({"bpm": body.get("bpm"), "seconds": length}), schema, "medium")
+        found = in_order(heard["sections"], length)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Failure("failed", "Astra could not listen right now. Try again.")
+    return {"sections": found, "cost": cost, **stamped(recipe)}
+
+
 def astra(way, path, row, schema, words):
-    """The notes of one track."""
-    notes, cost = ask_astra(way, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`"),
+    """The notes of one track, and its sections."""
+    rows = schema["properties"]["tracks"]["items"]
+    rows = {**rows, "properties": {**rows["properties"], "sections": SECTION_LIST}, "required": [*rows["required"], "sections"]}
+    schema = {**schema, "properties": {"tracks": {"type": "array", "items": rows}}}
+    notes, cost = ask_astra(way, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`") + "\n\n" + SECTIONS_PROMPT,
                             json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False), schema)
-    return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost, **stamped(listen_recipe("astra"))}
+    made = stamped(listen_recipe("astra"))
+    try:
+        found = marked(in_order(notes["tracks"][0].pop("sections"), row["seconds"]), f"{ASTRA}/{SECTIONS}", made["at"])
+    except (KeyError, TypeError, AttributeError):   # the notes are good without them
+        found = None
+    return {**notes["tracks"][0], "id": row["id"], "by": "astra", "cost": cost, "heard": found, **made}
 
 
 def joined(spans, pause, shortest, length):
@@ -305,8 +363,12 @@ def listen(body):
     way = astra_way()
     # Astra hears best, so its notes are good for everyone. Whoever chose Astra gets only those.
     here = files(body)
-    found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), listen_recipe(chosen)])), sound=[EARS_RECIPE])
+    found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), listen_recipe(chosen)])), sound=[EARS_RECIPE],
+                   sections=[f"{ASTRA}/{SECTIONS}"])
     old = {id: notes for id, path in here.items() if (row := found.get(path, {}).get("heard")) and (notes := old_notes(id, row))}
+    for id, notes in old.items():
+        if row := found[here[id]].get("sections"):
+            notes["heard"] = old_sections(row)
     known = {id: levels for id in old if (row := found[here[id]].get("sound")) and (levels := old_levels(row))}
     body = {**body, "tracks": [t for t in body.get("tracks") or [] if not isinstance(t, dict) or t.get("id") not in old]}
     tracks, paths, heard = measured(body, alone=way is not None)

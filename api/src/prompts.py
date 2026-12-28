@@ -94,6 +94,12 @@ voice: every stretch with singing or speech. Pauses under 6 seconds do not split
 solo: every stretch where a sax or a trumpet leads.
 Empty lists when there is none."""
 
+SECTIONS_PROMPT = """Mark the sections of the track in `sections`, for the DJ who will mix it: `start` in seconds from the start of the \
+file, where its first beat lands, `name`, and `why`, what enters or leaves there, in under 12 words. Listen for when drums, bass and \
+lead voices come and go. A club track, even with a voice, has only intro, build, drop, breakdown and outro; a song has only intro, verse, \
+pre-chorus, chorus, bridge, solo and outro. The first starts where the music starts. Two in a row never share a name: what only varies inside a section is not a \
+new one."""
+
 DIRECT_PROMPT = """You find new music for a DJ inside Mocawave. You get the tracks of one folder, playlist, set or library, or a single \
 track, with what somebody who listened wrote about them, the stars and words of the DJ, and what the sets of other DJs suggest around \
 them. You direct the search: work out what holds this music together, choose the roads, look, and bring back about ten tracks the DJ \

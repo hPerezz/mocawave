@@ -129,6 +129,9 @@ final class DJSignalQueue: ObservableObject {
         stored = NotificationCenter.default.publisher(for: .cuesStored).compactMap { $0.object as? URL }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] url in Task { @MainActor in await self?.reread(url) } }
+        opened = NotificationCenter.default.publisher(for: .cuesOpened).compactMap { $0.object as? URL }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] url in Task { @MainActor in await self?.findSections(url) } }
         // Told before it changes, so it looks right after.
         resting = self.rest.$reason.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -136,7 +139,36 @@ final class DJSignalQueue: ObservableObject {
         }
     }
 
-    private var stored: AnyCancellable?
+    private var stored: AnyCancellable?, opened: AnyCancellable?
+    private var askedSections = Set<URL>()
+
+    /// Astra hears the sections of the track on the player, when it was listened to before they were asked for. Only on the
+    /// plan, where it costs nothing: on a key, new tracks bring theirs and the others keep the ones found here.
+    private func findSections(_ url: URL) async {
+        let track = url.standardizedFileURL
+        if !earsKnown, let found = await DJSetAgent.state() { astra = found.astra; onPlan = found.onPlan; earsKnown = true }
+        // One nobody listened to yet brings its sections along when its turn comes.
+        guard onPlan, hearProblem == nil, heard[track] != nil, askedSections.insert(track).inserted else { return }
+        let bpm = bars[track].map { Int((240 / $0.period).rounded()) }
+        do {
+            if case .first = await CueStore.shared.wantsEars(url) { await CueStore.shared.hear(try await DJSetAgent.sections(url, bpm: bpm), in: url) }
+            if case .second(let first, let grid) = await CueStore.shared.wantsEars(url) {
+                // Asked on their own, the times come out steadier than in the notes: these stay, and two that agree are enough.
+                var starts = [first.sections.map(\.start)], found = first
+                for _ in 0..<2 where found.again == nil {
+                    found = try await DJSetAgent.sections(url, bpm: bpm, fresh: true)
+                    let now = found.sections.map(\.start)
+                    found.again = starts.first { grid.beat(of: $0) != nil && grid.beat(of: $0) == grid.beat(of: now) }
+                    starts.append(now)
+                }
+                found.again = found.again ?? []   // no two agreed: the "1" stays, and nobody asks again
+                await CueStore.shared.hear(found, in: url)
+            }
+        } catch {
+            // The plan is at its limit or the internet is gone: the detector's are there, and a later visit asks again.
+            askedSections.remove(track)
+        }
+    }
 
     private func reread(_ url: URL) async {
         let url = url.standardizedFileURL
@@ -540,6 +572,7 @@ final class DJSignalQueue: ObservableObject {
                 heard = next
                 write(next, to: heardFile)
                 keep(found.sounds, of: batch.map(\.url))
+                for (index, item) in batch.enumerated() { if let sections = found.sections["t\(index + 1)"] { await CueStore.shared.hear(sections, in: item.url) } }
                 hearing = 0
                 if let problem = found.problem {
                     stopHearing(problem, asking: batch.map(\.url).filter { heard[$0] == nil })
@@ -723,7 +756,7 @@ final class DJSignalQueue: ObservableObject {
 
     private func analysis(_ url: URL, bpm: Int?) async -> CueAnalysis? {
         let stored = await CueStore.shared.analysis(for: url)
-        var analysis = stored?.isCurrent == true ? stored?.analysis : nil
+        var analysis = stored?.isCurrent == true ? stored?.analysis : nil   // what waits for its bars is never current
         if analysis == nil {
             let found = await Task.detached(priority: .utility) { () -> CueAnalysis? in
                 let accessed = url.startAccessingSecurityScopedResource()

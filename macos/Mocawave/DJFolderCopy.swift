@@ -87,14 +87,18 @@ enum DJCarried { static let type = UTType(exportedAs: "com.mocawave.playlist-reo
 extension View {
     /// Takes the track being dragged over this line of the left menu. `moves` says whether it leaves where it was, for the
     /// sign beside the mouse. `opens` is what a closed folder does when something waits over it, on its way to a list inside.
-    func takesTrack(_ dragged: Binding<URL?>, moves: @escaping (URL) -> Bool = { _ in false }, opens: @escaping () -> (() -> Void)? = { nil },
-                    _ take: @escaping (URL) -> Void) -> some View { modifier(DJTakesTrack(dragged: dragged, moves: moves, opens: opens, take: take)) }
+    /// `files` takes what is dragged from the Finder.
+    func takesTrack(_ dragged: Binding<URL?>, moves: @escaping (URL) -> Bool = { _ in false }, opens: @escaping (_ files: Bool) -> (() -> Void)? = { _ in nil },
+                    files: (([URL]) -> Void)? = nil, _ take: @escaping (URL) -> Void) -> some View {
+        modifier(DJTakesTrack(dragged: dragged, moves: moves, opens: opens, files: files, take: take))
+    }
 }
 
 private struct DJTakesTrack: ViewModifier {
     @Binding var dragged: URL?
     let moves: (URL) -> Bool
-    let opens: () -> (() -> Void)?
+    let opens: (Bool) -> (() -> Void)?
+    let files: (([URL]) -> Void)?
     let take: (URL) -> Void
     @State private var over = false
     @State private var waiting: Task<Void, Never>?
@@ -102,7 +106,7 @@ private struct DJTakesTrack: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay { if over { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 2).background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 6)).allowsHitTesting(false) } }
-            .onDrop(of: [DJCarried.type], delegate: Taker(dragged: $dragged, over: $over, waiting: $waiting, moves: moves, opens: opens, take: take))
+            .onDrop(of: [DJCarried.type, .fileURL], delegate: Taker(dragged: $dragged, over: $over, waiting: $waiting, moves: moves, opens: opens, files: files, take: take))
     }
 
     struct Taker: DropDelegate {
@@ -110,13 +114,18 @@ private struct DJTakesTrack: ViewModifier {
         @Binding var over: Bool
         @Binding var waiting: Task<Void, Never>?
         let moves: (URL) -> Bool
-        let opens: () -> (() -> Void)?
+        let opens: (Bool) -> (() -> Void)?
+        let files: (([URL]) -> Void)?
         let take: (URL) -> Void
 
-        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [DJCarried.type]) && (dragged != nil || opens() != nil) }
+        /// A drag that was let go outside leaves its track behind, so what is over the line now decides.
+        private func fromFinder(_ info: DropInfo) -> Bool { !info.hasItemsConforming(to: [DJCarried.type]) }
+        private func takes(_ info: DropInfo) -> Bool { fromFinder(info) ? files != nil : dragged != nil }
+
+        func validateDrop(info: DropInfo) -> Bool { takes(info) || opens(fromFinder(info)) != nil }
         func dropEntered(info: DropInfo) {
-            over = dragged != nil
-            guard dragged == nil, let open = opens() else { return }
+            over = takes(info)
+            guard !over, let open = opens(fromFinder(info)) else { return }
             waiting?.cancel()
             waiting = Task {
                 try? await Task.sleep(nanoseconds: 500_000_000)
@@ -124,12 +133,18 @@ private struct DJTakesTrack: ViewModifier {
             }
         }
         func dropUpdated(info: DropInfo) -> DropProposal? {
-            guard let dragged else { return DropProposal(operation: .cancel) }
+            guard takes(info) else { return DropProposal(operation: .cancel) }
+            guard !fromFinder(info), let dragged else { return DropProposal(operation: .copy) }
             return DropProposal(operation: moves(dragged) ? .move : .copy)
         }
         func dropExited(info: DropInfo) { leave() }
         func performDrop(info: DropInfo) -> Bool {
             defer { dragged = nil; leave() }
+            guard takes(info) else { return false }
+            if fromFinder(info) {
+                DJLibraryImport.collect(info.itemProviders(for: [.fileURL])) { [files] in files?($0.compactMap { $0 }) }
+                return true
+            }
             guard let dragged else { return false }
             take(dragged)
             return true
