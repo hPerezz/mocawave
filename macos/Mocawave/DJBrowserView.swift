@@ -1416,8 +1416,9 @@ struct DJBrowserView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .onDrop(of: [DJCarried.type], delegate: PlaylistRowDrop(
-                target: url, dragged: $draggedTrack, insertion: $insertion,
+            .onDrop(of: [DJCarried.type, .fileURL], delegate: PlaylistRowDrop(
+                target: url, dragged: $draggedTrack, insertion: $insertion, places: session.playlistURLs.contains(folder),
+                files: { take($0, into: .folder(folder), beside: .init(track: url, after: $1)) },
                 move: { source, after in
                     guard dragFolder == folder else { return false }
                     return session.moveTrack(folder: folder, source: source, target: url, after: after)
@@ -1645,7 +1646,9 @@ struct DJBrowserView: View {
         return true
     }
 
-    private func take(_ files: [URL], into place: DJBrowserSession.Source) { Task { await session.take(files, into: place) } }
+    private func take(_ files: [URL], into place: DJBrowserSession.Source, beside spot: DJBrowserSession.Spot? = nil) {
+        Task { await session.take(files, into: place, beside: spot) }
+    }
 
     private func importItems(_ items: [URL?]) {
         session.source = .all
@@ -1770,17 +1773,24 @@ private struct PlaylistRowDrop: DropDelegate {
     let target: URL
     @Binding var dragged: URL?
     @Binding var insertion: PlaylistInsertion?
+    /// Whether files go where the pointer is. A folder of the Mac only gets them.
+    let places: Bool
+    let files: ([URL], Bool) -> Void
     let move: (URL, Bool) -> Bool
 
+    /// The row covers the page, so files it does not take go nowhere.
+    private func fromFinder(_ info: DropInfo) -> Bool { !info.hasItemsConforming(to: [DJCarried.type]) }
+
     func validateDrop(info: DropInfo) -> Bool {
-        guard let dragged else { return false }
-        return dragged != target && info.hasItemsConforming(to: [DJCarried.type])
+        if fromFinder(info) { return info.hasItemsConforming(to: [.fileURL]) }
+        return dragged != nil && dragged != target
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard validateDrop(info: info) else { return DropProposal(operation: .cancel) }
-        insertion = PlaylistInsertion(target: target, after: info.location.y >= DJBrowserTrackRow.height / 2)
-        return DropProposal(operation: .move)
+        let files = fromFinder(info)
+        if places || !files { insertion = PlaylistInsertion(target: target, after: info.location.y >= DJBrowserTrackRow.height / 2) }
+        return DropProposal(operation: files ? .copy : .move)
     }
 
     func dropExited(info: DropInfo) {
@@ -1792,8 +1802,13 @@ private struct PlaylistRowDrop: DropDelegate {
             dragged = nil
             insertion = nil
         }
-        guard validateDrop(info: info), let dragged else { return false }
-        return move(dragged, info.location.y >= DJBrowserTrackRow.height / 2)
+        guard validateDrop(info: info) else { return false }
+        let after = info.location.y >= DJBrowserTrackRow.height / 2
+        if fromFinder(info) {
+            DJLibraryImport.collect(info.itemProviders(for: [.fileURL])) { [files] in files($0.compactMap { $0 }, after) }
+            return true
+        }
+        return dragged.map { move($0, after) } ?? false
     }
 }
 
