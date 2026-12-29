@@ -45,6 +45,9 @@ def clone(path, folder, expected):
 
 
 def confirm(plan):
+    if plan["action"] in ("organize", "delete"):
+        from rekordbox_organize import message
+        return ask(message(plan))
     if plan["action"] == "library":
         names = ", ".join(plan["names"])[:240]
         return ask(f"Criar no rekordbox deste Mac?\n{names}\n{plan['count']} faixa(s), {plan['imported']} nova(s) na coleção.\n"
@@ -59,11 +62,12 @@ def confirm(plan):
 def ask(message):
     # Data only as argv. Dismissing, timing out or failing to show the dialog all mean no.
     script = '''on run argv
-        set choice to display dialog (item 1 of argv) with title "Mocawave 1.6" buttons {"Cancelar", "Gravar"} default button "Cancelar" cancel button "Cancelar" with icon caution giving up after 60
+        set choice to display dialog (item 1 of argv) with title "Mocawave 1.6" buttons {"Cancelar", (item 2 of argv)} default button "Cancelar" cancel button "Cancelar" with icon caution giving up after 60
         if not (gave up of choice) then return button returned of choice
     end run'''
-    answer = subprocess.run(["/usr/bin/osascript", "-e", script, message], text=True, capture_output=True, timeout=70)
-    return answer.returncode == 0 and answer.stdout.strip() == "Gravar"
+    button = "Apagar playlist" if message.startswith("APAGAR a playlist") else "Gravar"
+    answer = subprocess.run(["/usr/bin/osascript", "-e", script, message, button], text=True, capture_output=True, timeout=70)
+    return answer.returncode == 0 and answer.stdout.strip() == button
 
 
 def chat_playlist(db, xml, args):
@@ -111,7 +115,10 @@ def edit(path, args, version, rehearsal=False):
         require(fingerprint(path) == version, "The library changed. Preview again.")
         xml = db.playlist_xml
         require(xml and xml.automatic_sync == "0", "Missing playlist index or automatic sync is enabled.")
-        if "app" in args:
+        if "manage" in args:
+            from rekordbox_organize import local
+            checks, result = local(db, args["manage"])
+        elif "app" in args:
             from rekordbox_app import add_to_library
             checks, result = add_to_library(db, args["app"], "rehearse" if rehearsal else "library")
             progress("rehearse" if rehearsal else "verify")
@@ -125,6 +132,9 @@ def edit(path, args, version, rehearsal=False):
         db.commit()
         os.replace(staged, path.with_name(XML))
     with database(path) as check:
+        if "tree_check" in result:
+            from rekordbox_organize import verify_local
+            verify_local(check, result.pop("tree_check"))
         if "markers" in result:
             from rekordbox_cues import check_local
             check_local(check, result.pop("markers"))
@@ -135,7 +145,7 @@ def edit(path, args, version, rehearsal=False):
     return result
 
 
-def change(path, args, write):
+def change(path, args, write, confirm_name=None):
     idle(path)
     version = fingerprint(path)
     params = {k: v for k, v in args.items() if k != "preview"}
@@ -149,6 +159,8 @@ def change(path, args, write):
         plan["folder"] = params.get("folder")
     if not write:
         return dict(plan, saved=False, preview=token)
+    if plan["action"] == "delete":
+        require(confirm_name == plan["name"], "Repeat the exact playlist name to delete it.")
     progress("confirm")
     require(confirm(plan), "Cancelled. Nothing saved.")
     progress("backup")
@@ -190,7 +202,16 @@ def app_export(args):
 def run(name, args):
     if name == "app_export":
         return app_export(args)
-    require("app" not in args, "Invalid request.")
+    require("app" not in args and "manage" not in args, "Invalid request.")
+    if name in ("rekordbox_organize", "rekordbox_delete_playlist"):
+        from rekordbox_organize import run as organize
+        return organize(name, args, change, ask, find)
+    if name == "rekordbox_export_status":
+        from rekordbox_jobs import status
+        return status(args["job"])
+    if name == "rekordbox_export_usb" and "preview" in args and args.get("background") is True:
+        from rekordbox_jobs import start
+        return start(args)
     if name == "rekordbox_usb":
         import rekordbox_usb
         return rekordbox_usb.inspect(args)
@@ -216,6 +237,10 @@ def run(name, args):
 if __name__ == "__main__":
     try:
         name, args = json.load(sys.stdin)
+        if len(sys.argv) == 3 and sys.argv[1] == "--job":
+            from rekordbox_jobs import worker
+            worker(sys.argv[2], run, args)
+            sys.exit()
         result = run(name, args)
     except Refused as error:
         result = {"error": str(error)}

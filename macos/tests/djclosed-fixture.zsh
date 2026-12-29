@@ -107,7 +107,8 @@ import CryptoKit
         precondition(exports[old]?.cues == [manual])
         precondition(exports[stale]?.cues.isEmpty == true)
         precondition(exports[noCues]?.cues.isEmpty == true)
-        for excluded in [missing, unsupported, noDuration] {
+        precondition(exports[noDuration]?.duration == nil && exports[noDuration]?.cues == marker.cues)
+        for excluded in [missing, unsupported] {
             precondition(exports[excluded] == nil)
         }
         try await Task.sleep(for: .milliseconds(100))

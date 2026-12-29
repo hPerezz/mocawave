@@ -262,6 +262,95 @@ class PlaylistTests(unittest.TestCase):
             tracks = rb.run("rekordbox_usb", dict(device="usb-test", playlist=tree["items"][0]["id"]))
             self.assertEqual([x["title"] for x in tracks["items"]], ["Título 2", "Título 1"])
 
+    def organize(self, device, **kwargs):
+        name = "rekordbox_organize"
+        args = dict(device=device, **kwargs)
+        plan = rb.run(name, args)
+        self.assertFalse(plan["saved"])
+        self.assertRaises(rb.Refused, rb.run, name, dict(args, preview="stale"))
+        return rb.run(name, dict(args, preview=plan["preview"]))
+
+    def remove(self, device, playlist, name):
+        tool = "rekordbox_delete_playlist"
+        args = dict(device=device, playlist=playlist)
+        plan = rb.run(tool, args)
+        self.assertEqual(plan["name"], name)
+        args["preview"] = plan["preview"]
+        self.assertRaises(rb.Refused, rb.run, tool, args)
+        self.assertRaises(rb.Refused, rb.run, tool, dict(args, confirm_name="wrong"))
+        self.assertTrue(rb.run(tool, dict(args, confirm_name=name))["saved"])
+
+    def test_job_status(self):
+        import rekordbox_jobs as jobs
+        root = self.path.parent / "jobs"
+        root.mkdir()
+        job = "b" * 32
+        def work(name, args):
+            self.assertEqual(name, "rekordbox_export_usb")
+            rb.progress("copy", 1, 2)
+            self.assertEqual(rb.run("rekordbox_export_status", dict(job=job))["current"], 1)
+            return dict(saved=True, tracks=2)
+        with patch.object(jobs, "ROOT", root), patch.object(sys, "argv", ["rb", "--job", job]):
+            jobs.save(job, dict(state="starting"))
+            self.assertRaises(rb.Refused, jobs.status, "../master.db")
+            jobs.worker(job, work, {})
+            self.assertEqual(jobs.status(job)["state"], "verified")
+            jobs.worker(job, lambda name,args: dict(saved=False), {})
+            self.assertEqual(jobs.status(job)["state"], "failed")
+
+    def test_manage_local(self):
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_delete_playlist", dict(device="local", playlist="r10"))
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_delete_playlist", dict(device="local", playlist="r11"))
+        result = self.organize("local", archive="_2026", folders=["GENRE", "Momentos/Abertura"],
+                               playlists=[dict(folder="GENRE", name="House", tracks=["rb2","rb1"])])
+        self.assertTrue(result["saved"])
+        self.assertEqual(len(result["moved"]), 2)
+        with rb.database(self.path) as db:
+            p = db.get_playlist(Name="House").one()
+            pid = "r"+p.ID
+            self.assertEqual(rb.songs(p), ["2","1"])
+            self.assertEqual(db.get_playlist(ID="10").ParentID, db.get_playlist(Name="_2026").one().ID)
+        self.organize("local", moves=[dict(playlist=pid, folder="Momentos/Abertura")])
+        self.remove("local",pid,"House")
+        self.assertEqual(rb.run("rekordbox_search", {})["total"], 2)
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_playlists", dict(id=pid))
+
+    @unittest.skipUnless(usb.CLI.is_file(), "install rbx-cli")
+    def test_manage_usb(self):
+        root = self.path.parent.resolve()
+        target = root / "usb"
+        target.mkdir()
+        source = root / "a.wav"
+        with wave.open(str(source), "wb") as w:
+            w.setparams((2, 2, 44100, 0, "NONE", "NONE"))
+            w.writeframes(bytes(44100 * 4 * 10))
+        device = dict(name="TEST", can_export=True, free=10**9, libraries=["PIONEER"], format="FAT32")
+        params = dict(destination="usb-test", lists=[dict(name="Old", tracks=[dict(path=str(source), cues=MARKERS, genre="House")])])
+        with patch.object(usb, "device", return_value=(target, device)), patch.object(rb, "ask", return_value=True), \
+             patch.object(usb, "get_rekordbox_pid", return_value=0), patch.object(append, "BACKUPS", root / "usb-backups"), \
+             patch.object(append, "get_rekordbox_pid", return_value=0), patch("rekordbox_organize.get_rekordbox_pid",return_value=0):
+            self.assertTrue(rb.app_export(params)["saved"])
+            device["existing"] = True
+            self.organize("usb-test", archive="_backup", by_genre="GENRE", genre_map={"House":"Groove"}, folders=["Momentos"])
+            def lists():
+                return {p["name"]:p for p in usb.inspect(dict(device="usb-test"))["items"]}
+            items = lists()
+            self.assertEqual(items["Old"]["parent"],items["_backup"]["id"])
+            self.assertEqual(items["Groove"]["parent"],items["GENRE"]["id"])
+            self.organize("usb-test", moves=[dict(playlist=items["Groove"]["id"],folder="Momentos")])
+            self.assertEqual(lists()["Groove"]["parent"],items["Momentos"]["id"])
+            before = append.version(target)
+            with patch.object(rb, "ask", return_value=False):
+                with self.assertRaisesRegex(rb.Refused, "Cancelled"):
+                    self.remove("usb-test",items["Old"]["id"],"Old")
+            self.assertEqual(before, append.version(target))
+            self.remove("usb-test",items["Old"]["id"],"Old")
+            self.assertNotIn("Old",lists())
+            self.assertEqual(lists()["Groove"]["count"],1)
+            with append.modern(target/append.CATALOG) as db:
+                self.assertEqual(db.get_cue().count(),3)
+            self.assertEqual(len(list(target.rglob("*.wav"))),1)
+
     def test_refusals(self):
         for changes in [dict(tracks=["rb3"]), dict(tracks=["rb1","rb1"]), dict(tracks=["rb1","rb123"]),
                         dict(tracks=[]), dict(name=" "), dict(folder="r11"), dict(playlist="r10")]:

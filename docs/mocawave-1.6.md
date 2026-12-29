@@ -196,7 +196,7 @@ Algumas contas ainda não ouvem áudio. A OpenAI aceita isso em apps que rodam n
 
 Feche o rekordbox e clique em **Exportar** no set, na playlist ou na pasta de playlists. O seletor mostra os pendrives USB conectados e atualiza quando você conecta outro. Selecione o destino, clique em **Exportar** e confira a janela de confirmação do Mac.
 
-- **Local · rekordbox** cria playlists na raiz da coleção. O app usa o caminho do áudio para reconhecer faixas e cadastra as que faltam. Ele testa em uma cópia e guarda um backup antes de gravar. Se o nome já existir, escolha outro. Reabra o rekordbox e analise as faixas novas. Os cues da coleção ficam como estavam.
+- **Local · rekordbox** cria playlists na raiz da coleção. O app usa o caminho do áudio para reconhecer faixas e cadastra as que faltam. Ele testa em uma cópia e guarda um backup antes de gravar. Se o nome já existir, escolha outro. Reabra o rekordbox e analise as faixas novas. O app acrescenta cues nas faixas sem marcações e preserva o conjunto inteiro de cues em faixas já marcadas. A contagem mostra quantos pontos novos foram gravados.
 - **Pendrive** copia os áudios e cria Device Library e OneLibrary. Se as duas bibliotecas já existem, o app guarda os índices anteriores em `~/Library/Application Support/Mocawave rekordbox/USB Backups/` e acrescenta playlists com nomes novos. Se só uma biblioteca estiver presente, a exportação fica bloqueada. Uma nova exportação pode copiar novamente áudios já presentes no pendrive.
 - **Pasta USB neste Mac** gera a mesma estrutura em uma pasta nova em `~/Music/Mocawave/USB Exports`. É uma forma de conferir a exportação sem gravar num dispositivo.
 
@@ -204,11 +204,13 @@ O rodapé da biblioteca mostra a etapa, o tempo decorrido e a contagem de faixas
 
 Para o XDJ-RR e o CDJ-3000, deixe ativo **FAT32 + WAV**. Esse perfil exige FAT32 no pendrive e usa ffmpeg para gerar cópias PCM estéreo de 16 bits a 44,1 kHz. Reserve cerca de 10,6 MB por minuto no Mac e no dispositivo, mais espaço para os índices. Sem o perfil, o app mantém o formato dos arquivos. O player precisa conseguir decodificá-los.
 
-O exportador USB analisa os arquivos novamente. Não transfere os cues personalizados do Mocawave. Ele confere ordem, áudios e os dois índices separadamente. Faça um teste no aparelho antes de tocar. No XDJ-RR, selecione a porta USB, abra **Playlists** e confira o nome da lista e a ordem. Carregue uma faixa em cada deck, teste a reprodução e confira a onda e o BPM. Ver os arquivos em **Folder** não confirma a leitura da playlist.
+O exportador USB usa os pontos de entrada, memory cues e hot cues da análise do Mocawave conforme **Ajustes › rekordbox**. O pad A marca a entrada. “IN ?” indica uma entrada incerta. Se não encontrar um tempo de entrada, o app marca o zero da faixa. Um pad cujo trecho não foi detectado fica vazio. As listas exportadas em versões anteriores ficam como estavam. Para testar uma nova cópia, use outro nome de playlist.
+
+O app confere ordem, áudios, os arquivos de análise DAT e EXT e a OneLibrary. No XDJ-RR, confira o carregamento automático de hot cues e o Auto Cue do player. [Orientações da Pioneer DJ](https://community.pioneerdj.com/hc/en-us/community/posts/22979266832537-Cue-points-of-songs-in-rekordbox-exported-does-not-show-in-xdj-rr). Faça um teste no aparelho antes de tocar. No XDJ-RR, selecione a porta USB, abra **Playlists** e confira o nome da lista e a ordem. Carregue uma faixa em cada deck, teste a reprodução e confira a onda e o BPM. Ver os arquivos em **Folder** não confirma a leitura da playlist.
 
 ### Exportação por arquivos com cues
 
-Escolha **Salvar arquivos XML e .m3u8** para usar o fluxo anterior, incluindo cues e a opção de nivelar o volume. A gravação direta e o USB dispensam os passos abaixo.
+Escolha **Salvar arquivos XML e .m3u8** para usar o fluxo anterior, incluindo cues e a opção de nivelar o volume. O M3U8 guarda a ordem. Importe o XML para levar os cues. Cada playlist ganha um XML próprio ao lado do M3U8, além do XML compartilhado. A gravação direta e o USB dispensam os passos abaixo.
 
 Só na primeira vez, nas Preferências do rekordbox:
 
@@ -289,6 +291,17 @@ Para instalar o exportador opcional a partir do código, rode `zsh scripts/setup
 - Para acrescentar playlists, o pendrive precisa ter as duas bibliotecas. O app faz um backup dos índices no Mac e recusa nomes já usados na raiz.
 
 O conector verifica os arquivos, os índices e a ordem. Não há garantia de que todos os cues, grids, codecs ou aparelhos sejam compatíveis. Teste no player antes de tocar ao vivo.
+
+### Organizar o rekordbox e o USB pelo chat
+
+Feche o rekordbox para alterar a biblioteca. A prévia simula cada destino separadamente em cópias. Confira as listas antes de confirmar no Mac. Uma gravação no Mac e outra no pendrive são operações independentes. O backup cobre os índices, sem copiar o áudio.
+
+- Peça “mostre meus pendrives e as playlists do MEU_PENDRIVE”. A ferramenta `rekordbox_usb` mostra o identificador do dispositivo, os ids de playlist `u` e, ao abrir cada uma, os ids de faixa `ut`. No Mac, `rekordbox_playlists` usa `r` e `rb`.
+- Peça “simule arquivar a raiz em _2026 e criar GENRE e Momentos no Mac e no MEU_PENDRIVE”. Use `rekordbox_organize` com `archive` e `folders`. A estrutura e os nomes anteriores permanecem dentro da pasta de arquivo. Os áudios ficam no lugar.
+- Para gerar listas dentro de GENRE, use `by_genre` com o nome da pasta. As faixas das playlists comuns entram uma vez por gênero. Cada biblioteca usa suas próprias tags, inclusive quando as bibliotecas do mesmo USB têm faixas diferentes. Use `genre_map` para agrupar variações do mesmo gênero. Faixas sem tag vão para **Sem gênero** por padrão.
+- Para Momentos, defina os critérios no chat. Por exemplo, “proponha Abertura, Pico e Encerramento a partir da energia e do BPM. Mostre a ordem e aguarde”. Em `playlists`, cada item recebe `folder`, `name` e a sequência de ids em `tracks`. Para mover uma playlist comum já existente, use `moves` em operação separada do arquivamento. Caminhos como `Momentos/Abertura` criam subpastas.
+- `rekordbox_delete_playlist` apaga uma única playlist comum. Confira o nome, destino, id e quantidade. A gravação exige o token da prévia, o nome exato em `confirm_name` e o botão **Apagar playlist** no Mac. Os arquivos e as faixas da coleção permanecem. Pastas e listas inteligentes ficam protegidas.
+- Para exportar uma playlist ou pasta do Mocawave, use `export_to_device` e acompanhe com `export_status`. Esse status mostra a última exportação do app na sessão. Para uma playlist já no rekordbox, use `rekordbox_export_usb` e, após aprovar a prévia, `background=true` para receber um id de tarefa e acompanhar em `rekordbox_export_status`. Confira a confirmação no Mac antes de sair. Aguarde o resultado verificado e ejete pelo Finder.
 
 ## 7. Ajustes
 

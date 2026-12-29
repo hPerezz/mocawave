@@ -198,12 +198,24 @@ RB_EDIT = dict(
     name={"type": "string", "description": "Create a new playlist with this name. Omit playlist."},
     folder={"type": "string", "description": "Optional parent folder r id when creating."},
     playlist={"type": "string", "description": "Append to a regular playlist by r id. Omit name and folder."})
+RB_DEVICE = {"type": "string", "description": "local for this Mac's rekordbox or the mounted usb id from rekordbox_usb. One destination per preview."}
+RB_MOVES = {"type": "array", "maxItems": 200, "items": {"type": "object", "properties": {"playlist": TEXT, "folder": TEXT}, "required": ["playlist","folder"], "additionalProperties": False}}
+RB_LISTS = {"type": "array", "maxItems": 200, "items": {"type": "object", "properties": {
+    "name": TEXT, "folder": TEXT, "tracks": {"type": "array", "items": TEXT, "maxItems": 2000, "minItems": 1}},
+    "required": ["name","tracks"], "additionalProperties": False}}
 LOCAL_REKORDBOX = [
-    outside(tool("rekordbox_usb", "List mounted USB volumes and export readiness. With a device id, read its DJ playlists from a copy. Add a u playlist id for ordered tracks. USB ids are separate from the Mac library.",
+    outside(tool("rekordbox_organize", "Preview first. Archive all root playlists and folders together under a NEW archive name, preserving subfolders. Create folders (nested paths with /), by_genre (new lists from existing regular playlists grouped by stored genre in this folder), or playlists with ordered rb track ids locally or ut ids on this USB. For Moments, use explicit track selections. Moves take regular playlist ids r or u and folder paths (empty for root), separate from archive. Show preview and destination, repeat unchanged with preview token only after explicit approval. Mac confirms. Backs up indexes, never moves audio.",
+                 ["device"], device=RB_DEVICE, archive=TEXT, folders={"type":"array","items":TEXT}, by_genre=TEXT, genre_map={"type":"object", "description":"Optional source genre to preferred playlist name aliases. Use an empty key for untagged tracks.", "additionalProperties": TEXT}, moves=RB_MOVES, playlists=RB_LISTS, preview=TEXT), destroys=True),
+    outside(tool("rekordbox_delete_playlist", "Remove one regular playlist only. Never removes tracks, files or folders. First call with only device and playlist id. Show the exact destination, id, name and count. Require explicit user confirmation before repeating with preview and exact confirm_name. A second confirmation appears on the Mac.",
+                 ["device","playlist"], device=RB_DEVICE, playlist=TEXT, confirm_name=TEXT, preview=TEXT), destroys=True),
+    outside(tool("rekordbox_export_status", "Check the job id from a background rekordbox_export_usb. Only verified means the indexes were saved.", ["job"], job=TEXT), reads=True),
+    outside(tool("rekordbox_usb", "List mounted USB volumes and export readiness. With a device id, read its DJ playlists from a copy. Add a u playlist id for ordered tracks with ut ids and genre. USB ids are separate from the Mac library.",
                  device=TEXT, playlist=TEXT, **RB_PAGE), reads=True),
     outside(tool("rekordbox_export_usb", "Prepare both CDJ library formats from regular rekordbox playlists with local audio. First omit preview. To save after explicit approval, repeat with the returned token and confirm on the Mac. Close rekordbox. Adds new playlists when both indexes are present and backs them up on this Mac.",
                  ["device", "playlists"], device={"type": "string", "description": "mac for a fresh USB folder in Music/Mocawave/USB Exports or a device id with can_export=true from rekordbox_usb"},
-                 playlists={"type": "array", "items": TEXT, "description": "r ids from rekordbox_playlists"}, preview=TEXT), destroys=True),
+                 playlists={"type": "array", "items": TEXT, "description": "r ids from rekordbox_playlists"}, preview=TEXT,
+                 compatible={"type":"boolean","description":"Use FAT32 + WAV for XDJ-RR. Use same value in preview and save."},
+                 background={"type":"boolean","description":"Use true on save for a job id. Follow with rekordbox_export_status."}), destroys=True),
     outside(tool("rekordbox_search", "Search the full rekordbox collection on this Mac, including tracks in no playlist. Text matches title, artist, genre or comment. Returns rb ids. Key matches the stored notation exactly.",
                  query=TEXT, key=TEXT, bpm_min={"type": "number"}, bpm_max={"type": "number"}, stars_min=NUMBER, **RB_PAGE), reads=True),
     outside(tool("rekordbox_playlists", "Read fresh rekordbox folders and playlists with r ids. Give a playlist id to read its tracks in order. Default 50 per page.", id=TEXT, **RB_PAGE), reads=True),

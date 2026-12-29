@@ -16,7 +16,13 @@ class Refused(Exception):
 
 def progress(phase, current=0, total=0):
     """Only the streaming app request opts in. MCP expects a single JSON answer."""
-    if sys.argv[1:] == ["--progress"]:
+    if len(sys.argv) == 3 and sys.argv[1] == "--job":
+        from rekordbox_jobs import save
+        try:
+            save(sys.argv[2], dict(state="running", phase=phase, current=current, total=total))
+        except OSError:
+            pass  # Reporting must not interrupt publishing the indexes.
+    elif sys.argv[1:] == ["--progress"]:
         print(json.dumps(dict(phase=phase, current=current, total=total)), flush=True)
 
 
