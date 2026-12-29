@@ -137,7 +137,7 @@ struct DJExportNotice: View {
                     } else {
                         Text("Export not completed").font(.headline)
                     }
-                    Text(verbatim: job.playlistNames).lineLimit(2).help(job.playlistNames)
+                    Text(verbatim: job.playlistNames).lineLimit(2).tip(job.playlistNames)
                     if job.running {
                         DJActivityMeter(done: job.step.current, total: job.step.total)
                         if job.destination.hasPrefix("usb") {
@@ -160,7 +160,7 @@ struct DJExportNotice: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if !job.running {
                     Button(action: job.dismissNotice) { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).help("Dismiss").accessibilityLabel("Dismiss")
+                        .buttonStyle(.plain).tip("Dismiss").accessibilityLabel("Dismiss")
                 }
             }
             .font(.callout)
@@ -277,7 +277,7 @@ private struct DJDestinationPicker: View {
             Text("Export to rekordbox").font(.headline)
             Spacer()
             Button { scan += 1 } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.plain).disabled(scanning).help("Refresh USB drives")
+                .buttonStyle(.plain).disabled(scanning).tip("Refresh USB drives")
         }
         if sources.count == 1 {
             TextField("Playlist name", text: $name).onChange(of: name) { _ in job.clear() }

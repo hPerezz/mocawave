@@ -108,7 +108,7 @@ struct DJActivityFooter: View {
                         }
                         .lineLimit(1).frame(maxHeight: .infinity).contentShape(Rectangle())
                     }
-                    .help("Show activity").accessibilityIdentifier(first.id)
+                    .tip("Show activity").accessibilityIdentifier(first.id)
                     .popover(isPresented: $expanded, arrowEdge: .top) { details(rows) }
                 }
                 controls(first)
@@ -127,7 +127,7 @@ struct DJActivityFooter: View {
         }
         if let dismiss = row.dismiss {
             Button(action: dismiss) { Image(systemName: "xmark").frame(width: 18, height: 22) }
-                .buttonStyle(.plain).help("Dismiss").accessibilityLabel("Dismiss")
+                .buttonStyle(.plain).tip("Dismiss").accessibilityLabel("Dismiss")
         }
     }
 

@@ -104,7 +104,7 @@ final class DJSetFromListsTests: XCTestCase {
         XCTAssertFalse(session.loosePlaylists.contains(a))
         let whole = try await DJSetExport.run(.group(name), session: session, store: store, library: session.sets, level: false, music: music) { _ in }
         XCTAssertEqual([whole.lists, whole.tracks, whole.left], [2, session.tracks(in: name).count, 0])
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: whole.folder.path).sorted(), ["Lists A.m3u8", "Lists B.m3u8"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: whole.folder.path).sorted(), ["Lists A.m3u8", "Lists A.xml", "Lists B.m3u8", "Lists B.xml"])
         func tree(_ file: URL) throws -> [String] {
             try XMLDocument(contentsOf: file).nodes(forXPath: "/DJ_PLAYLISTS/PLAYLISTS//NODE[@Type='1']").compactMap { node in
                 var names: [String] = [], at: XMLNode? = node
