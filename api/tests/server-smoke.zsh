@@ -65,7 +65,10 @@ class OpenAI(http.server.BaseHTTPRequestHandler):
         times = {"voice": [{"from": 1.7, "to": 9}, {"from": 0, "to": 0.4}], "solo": [{"from": 0, "to": 1}]}
         spots = [{"start": s, "name": n, "why": "Bass  enters."} for s, n in ((0.8, "drop"), (0, "intro"), (0.9, "drop"), (9, "outro"))]
         if alone: times = {"sections": spots}
-        if words: note["sections"] = spots
+        if words:
+            assert "parts" in body["text"]["format"]["schema"]["properties"]["tracks"]["items"]["required"]
+            note["sections"] = spots
+            note["parts"] = {"voice": [{"from": 0, "to": 10, "confidence": "high"}], "solo": []}
         answer = {"output": [{"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": json.dumps(times if words is None else {"tracks": [note]})}]}],
                   "usage": {"input_tokens": 1000, "output_tokens": 100}} if good else {"error": {"code": "invalid_api_key"}}
         data = json.dumps(answer).encode()
@@ -123,6 +126,8 @@ assert json.load(call("/"))["astra"] and heard["tracks"][0]["by"] == "astra" and
 assert heard["tracks"][0]["traits"] == ["No Vocals"] and heard["tracks"][0]["cost"] == 0.012 and heard["unheard"] == ["t2"], heard
 # Sections come with the notes, in order, inside the track and never the same twice in a row. Alone, for a track heard before.
 told = heard["tracks"][0]["heard"]; assert when(told) == "gpt-6.3-astra/sections-1"
+parts = heard["tracks"][0]["parts"]; assert when(parts) == "gpt-6.3-astra/parts-2"
+assert parts == {"voice": [{"from": 0, "to": 2, "confidence": "high"}], "solo": [], "searched": True}
 assert told == {"sections": [{"start": 0, "name": "intro", "why": "Bass enters"}, {"start": 0.8, "name": "drop", "why": "Bass enters"}]} and "sections" not in heard["tracks"][0], told
 found = json.load(call("/sections", {"path": str(temp / "song.wav"), "bpm": 120})); assert when(found) == "gpt-6.3-astra/sections-1" and found == {**told, "cost": 0.012}, found
 assert status("/sections", {"path": str(temp / "claude")}) == 502 and status("/sections", {}) == 502

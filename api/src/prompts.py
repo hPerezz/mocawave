@@ -88,6 +88,13 @@ the voice comes in and for instruments you are unsure of."""
 ALONE = """You hear the whole track, and your ears are the only evidence: this time nothing was measured, so ignore what follows \
 about measurements."""
 
+TIMINGS_PROMPT = """In parts, give the audible start (from) and end (to) of each passage in seconds from the file start.
+Use the actual first syllable or note and last audible release, before rounding to musical bars. Ignore faint echoes.
+voice covers singing and speech, including pickups. Join pauses shorter than six seconds.
+solo covers a distinct foreground instrumental solo such as sax, trumpet, guitar, piano or a lead synth.
+Exclude accompaniment, repeating backing riffs and ordinary drops. Return empty arrays when absent.
+For each passage use confidence high for clear boundaries, medium for uncertain edges, low for a doubtful event."""
+
 PARTS_PROMPT = """You hear one whole track, %d seconds long. A DJ needs to know when things happen, in seconds from the start, as \
 exact as you can.
 voice: every stretch with singing or speech. Pauses under 6 seconds do not split a stretch.

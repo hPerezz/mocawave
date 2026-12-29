@@ -22,11 +22,15 @@ enum StemExport {
         return music.resolvingSymlinksInPath().appendingPathComponent("Mocawave/Stems", isDirectory: true)
     }
 
+    static func directory(for name: String) -> URL {
+        root.appendingPathComponent(sanitize(name), isDirectory: true)
+    }
+
     static func destination(for request: Request) -> URL {
         let track = sanitize(request.trackName)
         var name = "\(track) - \(request.kind.rawValue.capitalized)"
         if let bpm = request.bpm, bpm > 0 { name += " \(formatBPM(bpm))bpm" }
-        return root.appendingPathComponent(track, isDirectory: true).appendingPathComponent(name + ".wav")
+        return directory(for: track).appendingPathComponent(name + ".wav")
     }
 
     /// The exported file, writing it first if it's missing or older than the cached stem.

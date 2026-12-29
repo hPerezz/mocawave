@@ -6,7 +6,15 @@ import Foundation
 enum DJSetExport {
     /// A playlist or folder is known by its address in the library, a folder of playlists by its name.
     enum Item: Hashable { case set(UUID), list(URL), group(String) }
-    struct Saved: Sendable { let folder, library: URL; let tracks, cues: Int; var left = 0, lists = 1 }
+    struct Saved: Sendable { let folder, library: URL; let tracks, cues: Int; var left = 0, lists = 1; var confidence = "" }
+
+    nonisolated static func confidence(in tracks: [DJRekordboxXML.Track]) -> String {
+        let pads = tracks.flatMap(\.hot)
+        let review = pads.filter { $0.confidence == .medium }.count
+        let omitted = tracks.reduce(0) { $0 + $1.skippedPads.count }
+        guard !pads.isEmpty || omitted > 0 else { return "" }
+        return String(localized: "Hot cues · \(pads.count - review) high · \(review) medium (?) · \(omitted) low, skipped")
+    }
     enum Step { case reading(Int, Int), copying(Int, Int), writing }
     struct Problem: LocalizedError { let errorDescription: String? }
 
@@ -33,6 +41,10 @@ enum DJSetExport {
             if !Task.isCancelled { step(.reading(done, total)) }
         }
         try Task.checkCancellation()
+        if DJTimedSetExport.Cues.chosen == .all {
+            await session.signals.readStemTimes(everything)
+            try Task.checkCancellation()
+        }
         step(.writing)
         let closed = await DJClosedAnalysis.lookupForExport(tracks, metadataDirectory: session.queue.cacheDirectory)
         let sources = open.merging(closed) { first, measured in first.cues.isEmpty ? measured : first }
@@ -151,7 +163,8 @@ enum DJSetExport {
             var seen = Set<URL>()
             let went = ready.sorted { $0.key < $1.key }.flatMap(\.value).filter { !whole || seen.insert($0.url).inserted }
             return Saved(folder: folder, library: try DJTimedSetExport.saveLibrary(playlists, musicRoot: music),
-                         tracks: went.count, cues: went.reduce(0) { $0 + $1.cues.count }, left: own.count - went.count, lists: mine.count)
+                         tracks: went.count, cues: went.reduce(0) { $0 + $1.cues.count }, left: own.count - went.count, lists: mine.count,
+                         confidence: confidence(in: went))
         }.value
         try Task.checkCancellation()
         switch item {

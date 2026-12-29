@@ -64,12 +64,29 @@ struct Fixture {
         let named = try DJTimedSetExport.prepare(entries: doubtful, metadata: metadata, cues: [:], anchor: nil, impact: 0).tracks.flatMap(\.cues).compactMap(\.label)
         precondition(named == ["IN", "OUT 16 bars ?", "IN ?"])
         // The pads: one letter and colour per moment, the same on every track.
-        let parts = [first: DJTrackParts(voice: [.init(from: 10, to: 20), .init(from: 70, to: 85), .init(from: 90, to: 93)], kick: 5, low: 3),
-                     second: DJTrackParts(solo: [.init(from: 30, to: 50)], low: 1)]
+        let grid = DJTrackParts.Grid(lines: [0], period: 2, sure: true)
+        let parts = [first: DJTrackParts(voice: [.init(from: 10.4, to: 20, confidence: .high), .init(from: 70.1, to: 85, confidence: .high), .init(from: 90, to: 93)], kick: 5.04, low: 3, grid: grid, drumKick: 5),
+                     second: DJTrackParts(solo: [.init(from: 30.9, to: 49.9)], low: 1, grid: grid)]
         let keyed = [first: DJTrackMetadata(title: "One", artist: nil, duration: 100, key: "6A")]
         let padded = try DJTimedSetExport.prepare(entries: entries, metadata: keyed, cues: [:], parts: parts, anchor: nil, impact: 0).tracks
-        precondition(padded[0].hot.map(\.code) == [.enter, .leave, .kick, .voice, .voiceEnds] && padded[0].hot.map(\.time) == [0, 80, 5, 10, 85])
-        precondition(padded[0].cues.filter { $0.label == "VOX OUT" }.map(\.time).sorted() == [20, 85])
+        precondition(padded[0].hot.map(\.code) == [.enter, .leave, .kick, .voice, .voiceEnds] && padded[0].hot.map(\.time) == [0, 80, 5, 10, 86])
+        precondition(padded[0].cues.filter { $0.label == "VOX OUT" }.map(\.time).sorted() == [20, 86])
+        precondition(padded[1].hot.suffix(2).map(\.time) == [30, 50] && padded[1].hot.last?.label == "SOLO OUT ?")
+        let map = DJTrackParts.Grid(lines: [0.3, 2.5, 4.7, 6.6], period: 2, sure: false)
+        precondition(map.snap(3.7, .voice) == 2.5 && map.snap(3.7, .voiceEnds) == 4.7)
+        precondition(map.snap(4.7, .soloEnds) == 4.7 && map.snap(4.1, .breakdown) == 4.7)
+        precondition(map.snap(0.1, .voice) == 0 && map.snap(0.1, .voiceEnds) == 0.3)
+        var test = DJTrackParts(voice: [.init(from: 3, to: 20, confidence: .high)],
+                                solo: [.init(from: 1, to: 15, confidence: .low)], grid: map)
+        let uncertain = try DJTimedSetExport.prepare(entries: entries, metadata: metadata, cues: [:], parts: [first:test], anchor:nil, impact:0).tracks[0]
+        precondition(uncertain.hot.last?.label == "VOX OUT ?" && uncertain.skippedPads.map(\.code) == [.solo,.soloEnds])
+        precondition(!uncertain.cues.contains { $0.label?.contains("SOLO") == true })
+        test.grid = grid
+        test.stemVoice = [.init(from: 2.8, to: 18, confidence: .high)]
+        let merged = test.passageCues(duration: 100).map(\.cue)
+        precondition(merged[0].time == 2 && merged[0].confidence == .high && merged[1].time == 20 && merged[1].confidence == .medium)
+        test.grid = nil
+        precondition(test.passageCues(duration: 100).allSatisfy { $0.cue.confidence == .low })
         precondition(padded[1].hot.first?.label == "IN low -2dB" && padded[1].hot.map(\.code.letter) == ["A", "E", "F"])
         let pads = String(decoding: try DJRekordboxXML.encode(name: "Pads", tracks: padded), as: UTF8.self)
         precondition(pads.contains("Tonality=\"6A\"") && pads.contains("Name=\"IN\" Type=\"0\" Start=\"0.000\" Num=\"0\" Red=\"40\""))

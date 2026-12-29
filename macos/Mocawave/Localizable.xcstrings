@@ -201,12 +201,22 @@
         }
       }
     },
-    "%lld without voice and solo cues": {
+    "Prepared": {
+      "localizations": {
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Preparados" } }
+      }
+    },
+    "Hot cues · %lld high · %lld medium (?) · %lld low, skipped": {
+      "localizations": {
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Hot cues · %lld alta · %lld média (?) · %lld baixa, omitidos" } }
+      }
+    },
+    "%lld without Astra timing": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld sem cues de voz e solo"
+            "value": "%lld sem tempos do Astra"
           }
         }
       }

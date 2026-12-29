@@ -45,12 +45,14 @@ final class DJDestinationExport: ObservableObject {
     func finish(_ answer: DJExportReply) { receipt = answer }
 
     private(set) var jobID = ""
+    private(set) var confidence = ""
 
     func start(_ item: DJSetExport.Item, destination: String, compatible: Bool, lists: [[String: Any]], place: String? = nil, session: DJBrowserSession,
                prepare: (@MainActor (DJDestinationExport) async throws -> [[String: Any]])? = nil) {
         guard !running else { return }
         problem = nil
         receipt = nil
+        confidence = ""
         playlistNames = lists.compactMap { $0["name"] as? String }.joined(separator: ", ")
         listCount = lists.count
         self.place = place ?? (destination == "local" ? "rekordbox" : "USB")
@@ -168,7 +170,10 @@ extension DJDestinationExport {
         if destination == "mac" { return String(localized: "\(what) ready to copy to a USB drive") }
         return String(localized: "\(what) saved to \(destination == "local" ? "rekordbox" : receipt?.destination ?? place)")
     }
-    var tally: String { String(localized: "\(receipt?.count ?? 0) tracks, \(receipt?.cues ?? 0) cues") }
+    var tally: String {
+        let total = String(localized: "\(receipt?.count ?? 0) tracks, \(receipt?.cues ?? 0) cues")
+        return confidence.isEmpty ? total : total + " · " + String(localized: "Prepared") + " " + confidence
+    }
     /// What is left to do, which is not in this app.
     var next: String {
         destination == "local" ? String(localized: "New tracks still need to be analyzed in rekordbox.")
@@ -539,12 +544,14 @@ extension DJDestinationExport {
                 if case .reading(let done, let total) = action { job.reading(done, of: total) }
             }
             job.reading(0, of: 0)
+            if include == .all { _ = await session.signals.loudness(for: urls) }
             let metadata = session.queue.results
             let parts = Dictionary(uniqueKeysWithValues: urls.compactMap { url in
                 session.signals.timeline(url, bars: bars).map { (url, $0) }
             })
             let schedule = set.map { DJSetSchedule($0, durations: durations, bars: bars) }
-            return try lists.map { title, order in
+            var prepared: [URL: DJRekordboxXML.Track] = [:]
+            let payload: [[String: Any]] = try lists.map { title, order in
                 let entries = schedule?.entries ?? order.map { url in
                     DJTimedSet.Entry(url: url, start: 0, duration: durations[url] ?? 0, overlap: 0,
                                      cueIn: bars[url]?.time(0) ?? 0, sureIn: bars[url]?.sure ?? false)
@@ -552,6 +559,7 @@ extension DJDestinationExport {
                 let result = try DJTimedSetExport.prepare(entries: entries, metadata: metadata, cues: sources.mapValues(\.cues),
                     parts: parts, anchor: set?.anchor, impact: schedule?.landing ?? 0, include: include, timed: set != nil)
                 let rows = result.tracks.map { track -> [String: Any] in
+                    if prepared[track.url] == nil { prepared[track.url] = track }
                     let info = metadata[track.url]
                     var row: [String: Any] = ["path": track.url.path, "title": track.title, "artist": track.artist]
                     row["duration"] = track.duration
@@ -565,6 +573,8 @@ extension DJDestinationExport {
                 }
                 return ["name": title, "tracks": rows]
             }
+            job.confidence = DJSetExport.confidence(in: Array(prepared.values))
+            return payload
         }
     }
 }

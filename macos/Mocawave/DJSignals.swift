@@ -32,6 +32,14 @@ final class DJSignalQueue: ObservableObject {
     /// Volume, low end and cut peaks of each file, and when its voices and solos play. Each in a file of its own.
     @Published private(set) var loudness: [URL: DJLoudness] = [:]
     @Published private(set) var parts: [URL: DJTrackParts] = [:]
+    private var stemTimes: [URL: DJStemTiming.Evidence] = [:]
+
+    func readStemTimes(_ tracks: [URL]) async {
+        for url in tracks {
+            guard !Task.isCancelled else { return }
+            stemTimes[url] = await DJStemTiming.shared.read(url)
+        }
+    }
     /// Looking for voices and solos in several tracks.
     @Published private(set) var parting: Parting?
     struct Parting: Equatable { var done = 0; var total: Int; var problem: DJSetAgent.Problem? }
@@ -68,7 +76,7 @@ final class DJSignalQueue: ObservableObject {
     }
 
     /// Files that are the same as another, and which one. What was heard in one was heard in all.
-    var copies: [URL: URL] = [:] { didSet { if copies != oldValue { heard = shared(heard); sounds = shared(sounds); shareOpinions(); mixes = DJMixBook(book.mixes ?? [:], links: book.links ?? [], copies: copies) } } }
+    var copies: [URL: URL] = [:] { didSet { if copies != oldValue { heard = shared(heard); sounds = shared(sounds); parts = shared(parts); shareOpinions(); mixes = DJMixBook(book.mixes ?? [:], links: book.links ?? [], copies: copies) } } }
     /// The mixes the DJ judged, ready to be asked.
     private(set) lazy var mixes = DJMixBook(book.mixes ?? [:], links: book.links ?? [], copies: copies)
 
@@ -155,12 +163,17 @@ final class DJSignalQueue: ObservableObject {
         guard onPlan, hearProblem == nil, heard[track] != nil, askedSections.insert(track).inserted else { return }
         let bpm = bars[track].map { Int((240 / $0.period).rounded()) }
         do {
-            if case .first = await CueStore.shared.wantsEars(url) { await CueStore.shared.hear(try await DJSetAgent.sections(url, bpm: bpm), in: url) }
+            func listen(fresh: Bool = false) async throws -> DJHeardSections {
+                let (sections, timing) = try await DJSetAgent.sections(url, bpm: bpm, fresh: fresh)
+                if let timing, parts[track]?.found != true { keepParts([track: timing]) }
+                return sections
+            }
+            if case .first = await CueStore.shared.wantsEars(url) { await CueStore.shared.hear(try await listen(), in: url) }
             if case .second(let first, let grid) = await CueStore.shared.wantsEars(url) {
                 // Asked on their own, the times come out steadier than in the notes: these stay, and two that agree are enough.
                 var starts = [first.sections.map(\.start)], found = first
                 for _ in 0..<2 where found.again == nil {
-                    found = try await DJSetAgent.sections(url, bpm: bpm, fresh: true)
+                    found = try await listen(fresh: true)
                     let now = found.sections.map(\.start)
                     found.again = starts.first { grid.beat(of: $0) != nil && grid.beat(of: $0) == grid.beat(of: now) }
                     starts.append(now)
@@ -332,13 +345,29 @@ final class DJSignalQueue: ObservableObject {
 
     /// What is known of when things play: voices and solos as they were heard, kick and low end as measured here.
     func timeline(_ url: URL, bars: [URL: DJBars]? = nil) -> DJTrackParts? {
-        guard parts[url] != nil || loudness[url] != nil else { return nil }
+        let grid = (bars ?? self.bars)[url]
+        guard parts[url] != nil || loudness[url] != nil || grid != nil || stemTimes[url] != nil else { return nil }
         var known = parts[url] ?? DJTrackParts()
+        known.grid = grid.map { .init(lines: $0.cueLines ?? $0.lines, period: $0.period, sure: $0.sure) }
+        known.stemVoice = stemTimes[url]?.voice
+        known.drumKick = stemTimes[url]?.kick
         known.kick = known.kick ?? loudness[url]?.kick
         known.bar = known.bar ?? (bars ?? self.bars)[url].flatMap { $0.sure ? $0.period : nil } ?? loudness[url]?.bar
         // Two ways of measuring do not compare, so only this one.
         known.low = loudness[url]?.low
         return known
+    }
+
+    private func keepParts(_ results: [URL: DJTrackParts]) {
+        guard !results.isEmpty else { return }
+        var next = parts
+        for (url, found) in results where found.searched == true {
+            var known = next[url] ?? DJTrackParts()
+            (known.voice, known.solo, known.searched, known.recipe, known.at) = (found.voice, found.solo, true, found.recipe, found.at)
+            next[url] = known
+        }
+        parts = shared(next)
+        write(parts, to: partsFolder.appendingPathComponent("DJParts.json"))
     }
 
     func unheardParts(_ tracks: [URL]) -> [URL] { tracks.filter { parts[$0]?.found != true } }
@@ -362,10 +391,7 @@ final class DJSignalQueue: ObservableObject {
                 for await (url, result) in group {
                     switch result {
                     case .success(let found):
-                        var known = parts[url] ?? DJTrackParts()
-                        (known.voice, known.solo, known.searched, known.recipe, known.at) = (found.voice, found.solo, true, found.recipe, found.at)
-                        parts[url] = known
-                        write(parts, to: partsFolder.appendingPathComponent("DJParts.json"))
+                        keepParts([url: found])
                         parting?.done += 1
                     case .failure(let error):
                         if !Task.isCancelled { parting?.problem = error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "Astra could not listen right now. Try again.")) }
@@ -576,6 +602,10 @@ final class DJSignalQueue: ObservableObject {
                 heard = next
                 write(next, to: heardFile)
                 keep(found.sounds, of: batch.map(\.url))
+                var timings: [URL: DJTrackParts] = [:]
+                for (index, item) in batch.enumerated() { timings[item.url] = found.parts["t\(index + 1)"] }
+                keepParts(timings)
+                await readStemTimes(batch.map(\.url))
                 for (index, item) in batch.enumerated() { if let sections = found.sections["t\(index + 1)"] { await CueStore.shared.hear(sections, in: item.url) } }
                 listeningTracks = []
                 if let problem = found.problem {
@@ -780,7 +810,7 @@ final class DJSignalQueue: ObservableObject {
 extension DJBars {
     /// The grid Analyze draws, counted from the phrase its drops and breaks agree on. Most tracks start on
     /// it; one with a pickup is cued at its first whole phrase.
-    init?(_ analysis: CueAnalysis?) {
+    nonisolated init?(_ analysis: CueAnalysis?) {
         guard let grid = analysis?.grid, grid.bpm.isFinite, grid.bpm > 0, grid.downbeat.isFinite else { return nil }
         // A first beat a hair before the file starts is still bar 1.
         let first = grid.downbeats?.isEmpty == false ? 0 : Int((-grid.downbeat / grid.barPeriod - 0.06).rounded(.up))
@@ -793,5 +823,6 @@ extension DJBars {
         let start = first + (Double(votes[0]) * 1.5 >= Double(votes[most]) ? 0 : most)
         let map = grid.downbeats.map { Array($0.dropFirst(start)) } ?? []
         self.init(lines: map.isEmpty ? [grid.time(ofBar: start)] : map, period: grid.barPeriod, sure: grid.isSure)
+        cueLines = grid.downbeats?.isEmpty == false ? grid.downbeats : [grid.downbeat]
     }
 }

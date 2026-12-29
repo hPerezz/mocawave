@@ -142,6 +142,10 @@ struct DJSetExportReady: View {
                 if open != .cues { HStack(spacing: 3) { ForEach(pads, id: \.self) { pad($0) } }.accessibilityHidden(true) }
             }
             if open == .cues {
+                if !result.confidence.isEmpty {
+                    Text(verbatim: result.confidence).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(pads, id: \.self) { code in
                         HStack(spacing: 7) {

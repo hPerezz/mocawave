@@ -145,9 +145,11 @@ nonisolated enum DJTimedSetExport {
                 }
             }
 
-            var hot: [DJHotCue] = []
-            func pad(_ code: DJCueCode, _ time: Double, _ label: String? = nil) {
-                hot.append(.init(code: code, time: time, label: label))
+            var hot: [DJHotCue] = [], skipped: [DJHotCue] = []
+            func pad(_ code: DJCueCode, _ time: Double, _ label: String? = nil, _ confidence: DJCueConfidence = .high) {
+                let point = DJHotCue(code: code, time: time, label: label, confidence: confidence)
+                if confidence == .low { skipped.append(point) }
+                else if time.isFinite && time >= 0 && time < duration { hot.append(point) }
             }
 
             let mine = parts[url] ?? parts[entry.url]
@@ -161,7 +163,7 @@ nonisolated enum DJTimedSetExport {
             if !timed && intro != nil { enter = intro?.label ?? "IN" }
             if start >= 0 && start < duration {
                 add(start, enter)
-                pad(.enter, start, enter)
+                pad(.enter, start, enter, enter.contains("?") ? .medium : .high)
             }
             if timed, index + 1 < entries.count {
                 let planned = entry.cueOut ?? entries[index + 1].start - entry.start
@@ -170,7 +172,7 @@ nonisolated enum DJTimedSetExport {
                 let late = planned >= duration, time = late ? outro ?? planned : planned
                 let label = "OUT" + (entry.bars.map { " \($0) bars" } ?? "") + (entry.sureOut && !late ? "" : " ?")
                 add(time, label)
-                pad(.leave, time, label)
+                pad(.leave, time, label, label.contains("?") ? .medium : .high)
             }
             if isAnchor {
                 add(relativeImpact, "IMPACT")
@@ -178,23 +180,32 @@ nonisolated enum DJTimedSetExport {
             }
             if include == .all {
                 let found = (cues[entry.url] ?? cues[url] ?? []).filter { $0.isManual || $0.confidence > 0.5 }.sorted { $0.time < $1.time }
-                if let kick = mine?.kick, kick > start + 1 { add(kick, "KICK"); pad(.kick, kick) }
-                if let first = found.first(where: { $0.kind == .breakdown }) { pad(.breakdown, first.time) }
-                for (all, opens, closes) in [(mine?.voice ?? [], DJCueCode.voice, DJCueCode.voiceEnds), (mine?.solo ?? [], .solo, .soloEnds)] {
-                    // A stray word or an echo is not a passage, unless it is all there is.
-                    let long = all.filter { $0.to - $0.from >= 6 }, spans = long.isEmpty ? all : long
-                    guard let first = spans.first, let last = spans.last else { continue }
-                    pad(opens, first.from)
-                    pad(closes, last.to)
-                    for span in spans.prefix(2) + spans.dropFirst(2).suffix(1) {
-                        add(span.from, opens.name)
-                        add(span.to, closes.name)
-                    }
+                if let kick = mine?.drumKick ?? mine?.kick, kick > start + 1, kick < duration {
+                    let agrees = mine?.kick.map { abs($0 - kick) <= 0.08 } ?? false
+                    let trust: DJCueConfidence = mine?.drumKick != nil && !agrees ? .medium : .high
+                    let label = trust.label("KICK")
+                    add(kick, label)
+                    pad(.kick, kick, label, trust)
+                }
+                if let first = found.first(where: { $0.kind == .breakdown && $0.time >= 0 && $0.time < duration }) {
+                    let time = first.isManual ? first.time : mine?.grid?.snap(first.time, .breakdown) ?? first.time
+                    let trust: DJCueConfidence = first.isManual || (mine?.grid?.sure == true && first.confidence >= 0.8) ? .high : .medium
+                    pad(.breakdown, time, trust.label("BREAK"), trust)
+                }
+                for point in mine?.passageCues(duration: duration) ?? [] {
+                    let cue = point.cue
+                    if point.hot { pad(cue.code, cue.time, cue.label, cue.confidence) }
+                    if cue.confidence != .low { add(cue.time, cue.label ?? cue.code.name) }
                 }
             }
             for cue in include == .all ? cues[entry.url] ?? cues[url] ?? [] : [] {
                 guard (0...1).contains(cue.confidence), cue.isManual || cue.confidence > 0.5,
                       cue.time.isFinite, cue.time >= 0, cue.time < duration else { continue }
+                var cue = cue
+                if !cue.isManual && cue.kind == .breakdown, let aligned = mine?.grid?.snap(cue.time, .breakdown) {
+                    guard aligned < duration else { continue }
+                    cue.time = aligned
+                }
                 let milliseconds = (cue.time * 1000).rounded(.down)
                 guard !marks.contains(where: { ($0.time * 1000).rounded(.down) == milliseconds }) else { continue }
                 marks.append(cue)
@@ -206,7 +217,7 @@ nonisolated enum DJTimedSetExport {
             paths.append(played.path)
             tracks.append(.init(url: played, title: title, artist: artist, duration: duration, cues: marks,
                                 bytes: try? played.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                                key: info?.key.map { KeyNotation.current.text($0) }, hot: include == .none ? [] : hot))
+                                key: info?.key.map { KeyNotation.current.text($0) }, hot: include == .none ? [] : hot, skippedPads: skipped))
             schedule.append([String(index + 1), csv(title), csv(artist), seconds(entry.start),
                              seconds(entry.start + duration), seconds(duration), seconds(entry.overlap),
                              isAnchor ? seconds(impact) : ""].joined(separator: ","))
@@ -229,7 +240,7 @@ nonisolated enum DJTimedSetExport {
         guard marks.count > cueLimit else { return marks }
         func rank(_ cue: Cue) -> Int {
             // Written here, unlike the artist's own, which never give way.
-            if let label = cue.label, extras.contains(label) { return 1 }
+            if let label = cue.label, extras.contains(label.replacingOccurrences(of: " ?", with: "")) { return 1 }
             if cue.isManual { return 0 }
             switch cue.kind {
             case .drop, .chorus: return 2

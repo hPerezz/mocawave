@@ -12,6 +12,7 @@ nonisolated enum DJRekordboxXML {
         /// As the artist reads keys. A WAV often has nowhere to keep one, and the players then show none.
         var key: String? = nil
         var hot: [DJHotCue] = []
+        var skippedPads: [DJHotCue] = []
         var bpm: Int? = nil
     }
 

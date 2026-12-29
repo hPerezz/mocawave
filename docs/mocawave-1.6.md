@@ -242,9 +242,17 @@ Nos players, cada letra quer dizer sempre a mesma coisa. Se a faixa não tem aqu
 | H | vermelho | OUT | Entra a próxima |
 
 **IN low -2dB** avisa que, com o volume igualado, o bumbo e o baixo dessa faixa são 2 dB mais fracos que os da anterior.
-KICK e o aviso de grave o app mede sozinho. Para marcar VOX e SOLO, abra **Cues** na janela de exportar e
-clique em **Achar**: o GPT-6.3 Astra ouve cada faixa (cerca de US$ 0,07 por faixa na sua chave; o áudio vai para a OpenAI). A voz
-costuma ficar a poucos segundos do ponto certo. O solo é menos exato, então confira de ouvido.
+O app mede KICK e o grave localmente. Quando você usa **Analisar** com o Astra, ele procura também voz e solo
+na mesma chamada que envia o áudio para a OpenAI. O Mocawave aproveita stems compatíveis já salvos no Mac
+para conferir a voz e o bumbo. Essa conferência não inicia uma separação.
+
+Para VOX e SOLO, a entrada vai para o tempo 1 anterior e a saída para o próximo. Se o ponto já cair no 1,
+ele fica ali. O app usa a grade atual da faixa. Cues de confiança alta vão sem aviso, os de confiança média
+levam **?** para você conferir de ouvido e os de confiança baixa ficam fora da exportação. Sem grade,
+o app deixa esses botões vazios.
+
+Faixas antigas mantêm a análise salva. Para buscar os trechos que faltam, abra **Cues › Achar** na janela
+de exportar. Essa busca pode enviar o áudio ao Astra separadamente e gerar custo se você usa sua chave.
 
 **Mesmo volume**, na mesma janela, cria cópias em **Música › Mocawave › Same volume** com o volume
 igualado e os picos cortados consertados. Seus arquivos não mudam. Cada cópia ocupa cerca de 100 MB, e no rekordbox elas

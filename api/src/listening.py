@@ -1,5 +1,5 @@
 """What Moca knows about a track: tags, folders, notes by ear, measurements, and when voices and solos play."""
-import base64, concurrent.futures, json, os, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, concurrent.futures, json, math, os, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 from claude import Failure, answer, environment
@@ -8,7 +8,7 @@ from cloud import Cloud
 from cloud_bundle import EARS as EARS_RECIPE, LISTEN, PARTS, SECTIONS
 from config.settings import (ASTRA, ASTRA_PRICE, ASTRA_URL, AUDIO, EARS, LABELS, LISTENERS, astra_key, cloud_setting, listener, made, saved, spare_key)
 from plan import PLAN
-from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, SECTIONS_PROMPT, TAGS_PROMPT
+from prompts import ALONE, FOLDERS_PROMPT, HEARING, LISTEN_PROMPT, PARTS_PROMPT, READING, SECTIONS_PROMPT, TAGS_PROMPT, TIMINGS_PROMPT
 from tools import IDS, TEXT
 
 CLOUD = Cloud(os.environ.get("MOCA_CLOUD") or Path.home() / "Library/Application Support/Mocawave Cloud", cloud_setting,
@@ -173,6 +173,8 @@ def stamped(recipe):
 
 
 def listen_recipe(chosen):
+    if not LISTENERS[chosen]:
+        return f"{ASTRA}/listen-2"
     return f"{LISTENERS[chosen] or ASTRA}/{LISTEN}"
 
 
@@ -218,11 +220,38 @@ def old_levels(row):
         return {**{name: data[name] for name in LEVELS}, "recipe": row["recipe"], "at": row.get("made_at")}
 
 
+PART_RECIPES = [f"{ASTRA}/parts-2", f"{ASTRA}/{PARTS}"]
+CONFIDENCE = ["low", "medium", "high"]
+SPAN = {"type": "array", "items": {"type": "object", "properties": {
+    "from": {"type": "number"}, "to": {"type": "number"}, "confidence": {"type": "string", "enum": CONFIDENCE}},
+    "required": ["from", "to", "confidence"], "additionalProperties": False}}
+TIMINGS = {"type": "object", "properties": {"voice": SPAN, "solo": SPAN},
+           "required": ["voice", "solo"], "additionalProperties": False}
+
+
+def timings(data, length, at):
+    """Keep raw seconds for mixing. The device grid is only applied at export."""
+    if not isinstance(data, dict):
+        return None
+    result = {}
+    for kind, pause, shortest in (("voice", 6, 1.5), ("solo", 12, 5)):
+        items = data.get(kind)
+        if not isinstance(items, list) or not all(
+            isinstance(s, dict) and s.get("confidence") in CONFIDENCE and
+            all(type(s.get(k)) in (int, float) and math.isfinite(s[k]) for k in ("from", "to")) and
+            0 <= s["from"] < min(s["to"], length) for s in items):
+            return None
+        result[kind] = joined(items, pause, shortest, length)
+    return dict(result, searched=True, recipe=PART_RECIPES[0], at=at)
+
+
 def old_parts(row):
     data = row["data"]
     spans = [data.get(name, []) for name in ("voice", "solo")]
     if data.get("searched") is True and all(isinstance(some, list) and all(
-            isinstance(s, dict) and all(isinstance(s.get(end), (int, float)) for end in ("from", "to")) for s in some) for some in spans):
+            isinstance(s, dict) and s.get("confidence", "medium") in CONFIDENCE and
+            all(type(s.get(end)) in (int, float) and math.isfinite(s[end]) for end in ("from", "to"))
+            and 0 <= s["from"] < s["to"] for s in some) for some in spans):
         return {"voice": spans[0], "solo": spans[1], "searched": True, "cost": 0, "recipe": row["recipe"], "at": row.get("made_at")}
 
 
@@ -259,31 +288,40 @@ def sections(body):
     if not isinstance(path, str) or Path(path).suffix.lower() not in AUDIO or not Path(path).is_file():
         raise Failure("bad_request", "This track could not be read.")
     recipe = f"{ASTRA}/{SECTIONS}"
-    if (row := reused(body, [path], sections=[recipe]).get(path, {}).get("sections")) and (old := old_sections(row)):
-        return {**old, "cost": 0}
+    previous = reused(body, [path], sections=[recipe], voices=PART_RECIPES).get(path, {})
+    if (row := previous.get("sections")) and (old := old_sections(row)):
+        parts = old_parts(previous["voices"]) if "voices" in previous else None
+        return {**old, "cost": 0, **({"parts": parts} if parts else {})}
     way = astra_way()
     if not way:
         raise Failure("no_astra", "Finding sections needs Astra. Choose it in Settings.")
     length = seconds(path)
     if not length:
         raise Failure("bad_request", "This track could not be read.")
-    schema = {"type": "object", "properties": {"sections": SECTION_LIST}, "required": ["sections"], "additionalProperties": False}
+    schema = {"type": "object", "properties": {"sections": SECTION_LIST, "parts": TIMINGS}, "required": ["sections", "parts"], "additionalProperties": False}
     try:
-        heard, cost = ask_astra(way, path, length, "You hear one whole track. " + SECTIONS_PROMPT, json.dumps({"bpm": body.get("bpm"), "seconds": length}), schema, "medium")
+        heard, cost = ask_astra(way, path, length, "You hear one whole track. " + SECTIONS_PROMPT + "\n" + TIMINGS_PROMPT, json.dumps({"bpm": body.get("bpm"), "seconds": length}), schema, "medium")
         found = in_order(heard["sections"], length)
     except (ValueError, KeyError, TypeError, AttributeError):
         raise Failure("failed", "Astra could not listen right now. Try again.")
-    return {"sections": found, "cost": cost, **stamped(recipe)}
+    result = {"sections": found, "cost": cost, **stamped(recipe)}
+    if spans := timings(heard.get("parts"), length, result["at"]):
+        result["parts"] = spans
+    return result
 
 
 def astra(way, path, row, schema, words):
     """The notes of one track, and its sections."""
     rows = schema["properties"]["tracks"]["items"]
-    rows = {**rows, "properties": {**rows["properties"], "sections": SECTION_LIST}, "required": [*rows["required"], "sections"]}
+    rows = {**rows, "properties": {**rows["properties"], "sections": SECTION_LIST, "parts": TIMINGS}, "required": [*rows["required"], "sections", "parts"]}
     schema = {**schema, "properties": {"tracks": {"type": "array", "items": rows}}}
-    notes, cost = ask_astra(way, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`") + "\n\n" + SECTIONS_PROMPT,
+    notes, cost = ask_astra(way, path, row["seconds"], LISTEN_PROMPT.replace("HEARING `voice`", (HEARING if "voice" in row else ALONE) + " `voice`") + "\n\n" + SECTIONS_PROMPT + "\n" + TIMINGS_PROMPT,
                             json.dumps({"vocabulary": words, "tracks": [row]}, ensure_ascii=False), schema)
     made = stamped(listen_recipe("astra"))
+    item = notes["tracks"][0]
+    spans = timings(item.pop("parts", None), row["seconds"], made["at"])
+    if spans:
+        item["parts"] = spans
     try:
         found = marked(in_order(notes["tracks"][0].pop("sections"), row["seconds"]), f"{ASTRA}/{SECTIONS}", made["at"])
     except (KeyError, TypeError, AttributeError):   # the notes are good without them
@@ -294,14 +332,15 @@ def astra(way, path, row, schema, words):
 def joined(spans, pause, shortest, length):
     """Stretches in order, with short silences closed and stray moments left out."""
     found = []
-    for start, end in sorted((max(0, s["from"]), min(length, s["to"])) for s in spans):
+    for s in sorted(spans, key=lambda s: s["from"]):
+        start, end = max(0, s["from"]), min(length, s["to"])
         if end <= start:
             continue
-        if found and start - found[-1][1] <= pause:
-            found[-1][1] = max(found[-1][1], end)
+        if found and start - found[-1]["to"] <= pause and s.get("confidence") == found[-1].get("confidence"):
+            found[-1]["to"] = max(found[-1]["to"], end)
         else:
-            found.append([start, end])
-    return [{"from": round(a, 2), "to": round(b, 2)} for a, b in found if b - a >= shortest]
+            found.append({**s, "from": start, "to": end})
+    return [{**s, "from": round(s["from"], 2), "to": round(s["to"], 2)} for s in found if s["to"] - s["from"] >= shortest]
 
 
 def parts(body):
@@ -311,7 +350,7 @@ def parts(body):
     if not isinstance(path, str) or Path(path).suffix.lower() not in AUDIO or not Path(path).is_file():
         raise Failure("bad_request", "This track could not be read.")
     recipe = f"{ASTRA}/{PARTS}"
-    if (row := reused(body, [path], voices=[recipe]).get(path, {}).get("voices")) and (old := old_parts(row)):
+    if (row := reused(body, [path], voices=PART_RECIPES).get(path, {}).get("voices")) and (old := old_parts(row)):
         return old
     way = astra_way()
     if not way:
@@ -363,10 +402,12 @@ def listen(body):
     way = astra_way()
     # Astra hears best, so its notes are good for everyone. Whoever chose Astra gets only those.
     here = files(body)
-    found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), listen_recipe(chosen)])), sound=[EARS_RECIPE],
-                   sections=[f"{ASTRA}/{SECTIONS}"])
+    found = reused(body, list(here.values()), heard=list(dict.fromkeys([listen_recipe("astra"), f"{ASTRA}/{LISTEN}", listen_recipe(chosen)])), sound=[EARS_RECIPE],
+                   sections=[f"{ASTRA}/{SECTIONS}"], voices=PART_RECIPES)
     old = {id: notes for id, path in here.items() if (row := found.get(path, {}).get("heard")) and (notes := old_notes(id, row))}
     for id, notes in old.items():
+        if row := found[here[id]].get("voices"):
+            notes["parts"] = old_parts(row)
         if row := found[here[id]].get("sections"):
             notes["heard"] = old_sections(row)
     known = {id: levels for id in old if (row := found[here[id]].get("sound")) and (levels := old_levels(row))}

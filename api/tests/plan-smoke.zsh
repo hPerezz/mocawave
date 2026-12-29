@@ -45,6 +45,10 @@ for line in sys.stdin:
             spent = "usage" in str(problem).lower()
             say(method="error", params={"error": problem, "willRetry": False}); say(method="turn/completed", params={"turn": {"status": "failed", "error": problem}}); continue
         note = {"id": "x", "traits": ["No Vocals"], "about": "Calm.", "vocals": "none", "known": False, "genres": [], "moods": [], "moments": [], "sounds": []}
+        if not parts:
+            spec = given["outputSchema"]["properties"]["tracks"]["items"]
+            assert "parts" in spec["required"] and "sections" in spec["required"]
+            note["parts"] = {"voice": [], "solo": []}
         answer = {"voice": [{"from": 0, "to": 9}], "solo": []} if parts else {"tracks": [note]}
         say(method="item/completed", params={"item": {"type": "agentMessage", "text": json.dumps(answer)}})
         say(method="turn/completed", params={"turn": {"status": "completed"}})
@@ -89,7 +93,8 @@ state = call("/settings", {"listener": "chatgpt"})
 assert state["listener"] == "chatgpt" and state["astra"] and state["spare"] is False, state
 assert call("/plan", {}) == {"status": "ready", "message": None, "used": 40, "until": 1950000000} and turns() == 0
 heard = call("/listen", ask)
-assert [row["by"] for row in heard["tracks"]] == ["astra"] * 2 and heard["tracks"][0]["recipe"] == "gpt-6.3-astra/listen-1" and heard["problem"] is None, heard
+assert [row["by"] for row in heard["tracks"]] == ["astra"] * 2 and heard["tracks"][0]["recipe"] == "gpt-6.3-astra/listen-2" and heard["problem"] is None, heard
+assert turns() == 2 and all(row["parts"]["searched"] for row in heard["tracks"])
 assert all(row["cost"] == 0 for row in heard["tracks"]) and call("/parts", {"path": songs[0]["path"]})["voice"] == [{"from": 0, "to": 2}]
 # Nothing left: it stops before asking, says when it comes back, and the saved key is not touched.
 mode("empty")

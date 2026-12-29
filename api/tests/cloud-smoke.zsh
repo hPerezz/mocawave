@@ -171,8 +171,9 @@ try:
         got = ask("listen", wanted); note = got["tracks"][0]
         assert (note["about"], note["by"], note["recipe"], note["at"]) == ("From A.", "astra", "gpt-6.3-astra/listen-1", "2026-12-01T10:00:00Z") and got["unheard"] == [], got
         assert got["sounds"]["t1"]["bass"] == 0.5 and note["genres"] == ["Deep House"] and ask("measure", wanted)["sounds"]["t1"]["recipe"] == "mocawave-ears/1"
-        assert note["heard"] == {"sections": spots, "recipe": "gpt-6.3-astra/sections-1", "at": "2026-12-01T10:00:00Z"} and ask("sections", {"path": one, "cloud": True}) == {**note["heard"], "cost": 0}, note
+        assert note["heard"] == {"sections": spots, "recipe": "gpt-6.3-astra/sections-1", "at": "2026-12-01T10:00:00Z"} and ask("sections", {"path": one, "cloud": True}) == {**note["heard"], "parts": note["parts"], "cost": 0}, note
         spans = ask("parts", {"path": one, "cloud": True}); assert spans["voice"] == [{"from": 1, "to": 2}] and spans["cost"] == 0 and "kick" not in spans, spans
+        assert note["parts"] == spans
     # The small waves too, only of the version the app reads, and only when a copy in the cloud was asked for.
     wave = {"bars": [0.5] * 96, "low": [9] * 96, "mid": [8] * 96, "high": [7] * 96}
     add("220", "waveform", "mocawave-waveform/3", wave); add("330", "waveform", "mocawave-waveform/2", {"bars": [0.5] * 96})

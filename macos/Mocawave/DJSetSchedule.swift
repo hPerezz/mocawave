@@ -6,6 +6,8 @@ nonisolated struct DJBars: Equatable, Sendable {
     /// Real bar lines, or just the first one when the tempo never moves. `period` carries on from the last.
     let lines: [Double]
     let period: Double
+    /// The whole grid, including pickups before the first full phrase.
+    var cueLines: [Double]? = nil
     /// The beat and the "1" are clear, or the artist marked them.
     var sure = true
 

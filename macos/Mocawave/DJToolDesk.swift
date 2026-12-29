@@ -205,7 +205,7 @@ final class DJToolDesk {
             let count = job.step.total > 0 ? " \(job.step.current)/\(job.step.total)" : ""
             return "\(heading) | \(job.step.title)\(count) | \(Int(-job.started.timeIntervalSinceNow))s"
         }
-        if let reply = job.receipt { return "\(heading) | verified | \(reply.destination ?? "") | \(reply.count ?? 0) tracks | \(reply.cues ?? 0) cues" }
+        if let reply = job.receipt { return "\(heading) | verified | \(reply.destination ?? "") | \(job.tally)" }
         return "\(heading) | not verified | \(job.problem ?? "")"
     }
 
@@ -538,10 +538,21 @@ final class DJToolDesk {
         let cues = await DJClosedAnalysis.lookupForExport([url], metadataDirectory: session.queue.cacheDirectory)[url]?.cues ?? []
         lines.append(cues.isEmpty ? "Sections: open it in the player to find them."
                      : "Sections: " + cues.sorted { $0.time < $1.time }.map { "\(DJSetClock.length($0.time)) \($0.kind.rawValue)\($0.label.map { " (\($0))" } ?? "")" }.joined(separator: ", "))
-        if let parts = signals.timeline(url) {
+        await signals.readStemTimes([url])
+        let grid = await CueStore.shared.analysis(for: url).flatMap { $0.isCurrent ? DJBars($0.analysis) : nil }
+        if let parts = signals.timeline(url, bars: grid.map { [url: $0] }) {
             func said(_ spans: [DJTrackParts.Span]) -> String { spans.isEmpty ? "none" : spans.map { "\(DJSetClock.length($0.from))–\(DJSetClock.length($0.to))" }.joined(separator: ", ") }
             if parts.found { lines.append("Voices: \(said(parts.voice)). Solos: \(said(parts.solo)).") }
-            if let kick = parts.kick { lines.append("Kick from \(DJSetClock.length(kick))") }
+            if let kick = parts.drumKick ?? parts.kick { lines.append("Kick from \(DJSetClock.length(kick))") }
+            let pads = parts.passageCues(duration: session.queue.results[url]?.duration ?? .infinity).filter(\.hot)
+            if !pads.isEmpty {
+                lines.append("Downbeat: \(parts.grid == nil ? "unknown" : parts.grid?.sure == true ? "confident" : "review"). Vocal stem: \(parts.stemVoice == nil ? "unavailable" : "measured").")
+                for point in pads {
+                    let cue = point.cue
+                    let time = cue.confidence == .low ? "skipped" : String(format: "%.3fs", cue.time)
+                    lines.append("\(cue.code.letter) \(cue.code.name) · \(time) · \(cue.confidence.rawValue)")
+                }
+            }
         }
         lines.append("Stems: " + (await StemStore.shared.cached(for: url) != nil ? "ready" : Self.said(stems[url]) ?? "not made on this Mac"))
         lines.append("MIDI: " + (written(url) != nil ? "ready" : Self.said(midi[url]) ?? "not made on this Mac"))

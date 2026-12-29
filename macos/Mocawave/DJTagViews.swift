@@ -190,7 +190,7 @@ struct DJPartsButton: View {
                 }
             } else if !missing.isEmpty {
                 HStack(spacing: 8) {
-                    Text("\(missing.count) without voice and solo cues").foregroundColor(.secondary)
+                    Text("\(missing.count) without Astra timing").foregroundColor(.secondary)
                     Spacer(minLength: 4)
                     if signals.astra {
                         Button { signals.findParts(tracks) } label: { signals.onPlan ? Text("Find") : Text("Find · \(price(missing))") }
