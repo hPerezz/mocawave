@@ -302,12 +302,20 @@ O conector verifica os arquivos, os índices e a ordem. Não há garantia de que
 
 ### Organizar o rekordbox e o USB pelo chat
 
+Para conferir a ordem e os arquivos disponíveis em várias playlists de uma vez, peça um inventário.
+Use `playlist_inventory` no Mocawave, `rekordbox_playlists(inventory=true)` no Mac ou
+`rekordbox_usb(device=…, inventory=true)` no pendrive. Escolha o dispositivo antes com `rekordbox_usb()`.
+Ao mudar de página, passe a mesma `version`. Se a seleção mudou, comece de novo na primeira página.
+Essas consultas não exportam arquivos nem autorizam gravações.
+
 Feche o rekordbox para alterar a biblioteca. A prévia simula cada destino separadamente em cópias. Confira as listas antes de confirmar no Mac. Uma gravação no Mac e outra no pendrive são operações independentes. O backup cobre os índices, sem copiar o áudio.
 
 - Peça “mostre meus pendrives e as playlists do MEU_PENDRIVE”. A ferramenta `rekordbox_usb` mostra o identificador do dispositivo, os ids de playlist `u` e, ao abrir cada uma, os ids de faixa `ut`. No Mac, `rekordbox_playlists` usa `r` e `rb`.
 - Peça “simule arquivar a raiz em _2026 e criar GENRE e Momentos no Mac e no MEU_PENDRIVE”. Use `rekordbox_organize` com `archive` e `folders`. A estrutura e os nomes anteriores permanecem dentro da pasta de arquivo. Os áudios ficam no lugar.
-- Para gerar listas dentro de GENRE, use `by_genre` com o nome da pasta. As faixas das playlists comuns entram uma vez por gênero. Cada biblioteca usa suas próprias tags, inclusive quando as bibliotecas do mesmo USB têm faixas diferentes. Use `genre_map` para agrupar variações do mesmo gênero. Faixas sem tag vão para **Sem gênero** por padrão.
-- Para Momentos, defina os critérios no chat. Por exemplo, “proponha Abertura, Pico e Encerramento a partir da energia e do BPM. Mostre a ordem e aguarde”. Em `playlists`, cada item recebe `folder`, `name` e a sequência de ids em `tracks`. Para mover uma playlist comum já existente, use `moves` em operação separada do arquivamento. Caminhos como `Momentos/Abertura` criam subpastas.
+- Para dividir a coleção entre `_2025` e `_2026`, use `moves` em vez de arquivar a raiz inteira. Cada item recebe o id de uma pasta ou playlist comum em `playlist`. Use `folder` para escolher a pasta de destino e `new_name` para renomear. É possível fazer as duas coisas juntas. A pasta leva todas as suas subpastas e playlists. A prévia mostra os caminhos de origem e destino.
+- Omitir `folder` mantém o item onde está. Uma string vazia o leva para a raiz. Os caminhos são resolvidos na ordem dos movimentos. Use cada id uma única vez. Depois desses movimentos, o Mocawave cria as pastas e playlists solicitadas. Listas inteligentes só acompanham a pasta que as contém ou o arquivamento da raiz.
+- Para gerar listas por gênero, use `by_genre` com um caminho como `2027/01 Genres`. As faixas das playlists comuns entram uma vez por gênero. Cada biblioteca usa suas próprias tags, inclusive quando as bibliotecas do mesmo USB têm faixas diferentes. Use `genre_map` para agrupar variações do mesmo gênero. Faixas sem tag vão para **Sem gênero** por padrão.
+- Para Momentos, defina os critérios no chat. Por exemplo, “proponha Abertura, Pico e Encerramento a partir da energia e do BPM. Mostre a ordem e aguarde”. Em `playlists`, cada item recebe `folder`, `name` e a sequência de ids em `tracks`. Caminhos como `2027/Momentos/Abertura` criam subpastas.
 - `rekordbox_delete_playlist` apaga uma única playlist comum. Confira o nome, destino, id e quantidade. A gravação exige o token da prévia, o nome exato em `confirm_name` e o botão **Apagar playlist** no Mac. Os arquivos e as faixas da coleção permanecem. Pastas e listas inteligentes ficam protegidas.
 - Para exportar uma playlist ou pasta do Mocawave, use `export_to_device` e acompanhe com `export_status`. Esse status mostra a última exportação do app na sessão. Para uma playlist já no rekordbox, use `rekordbox_export_usb` e, após aprovar a prévia, `background=true` para receber um id de tarefa e acompanhar em `rekordbox_export_status`. Confira a confirmação no Mac antes de sair. Aguarde o resultado verificado e ejete pelo Finder.
 
@@ -356,4 +364,5 @@ Sem conta, tudo funciona e fica guardado só neste Mac. Com uma conta, uma cópi
 | O copinho se mexe ou cai sem parar | Corrigimos um defeito assim no build 88. Feche o app, rode `git pull` e o script de novo. Se continuar, mande um vídeo e a versão do macOS |
 | "Quit Mocawave 1.6 first" | Feche o app e rode o script de novo. Há uma versão nova para instalar |
 | O chat diz que o Mocawave está fechado | Abra o app e peça de novo. Se mudou a pasta do projeto de lugar, conecte outra vez em **Ajustes › IA** |
+| O chat lê o rekordbox, mas não encontra `rekordbox_organize` | Se `rekordbox_playlists` mostra `folder_management`, a ferramenta já está instalada. Abra uma nova conversa ou reconecte o MCP do Mocawave para atualizar a lista de ferramentas. |
 | As faixas não ganham descrição | Veja **Ajustes › Status**: falta o Claude, o ffmpeg ou os modelos |

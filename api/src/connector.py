@@ -7,7 +7,7 @@ Moca is started when it is off; the app is not: only the tool open_mocawave does
 
 scripts/setup-chats.zsh adds it to the chats. By hand: python3 api/src/connector.py
 """
-import importlib, json, subprocess, sys, threading, time, urllib.error, urllib.request
+import importlib.util, json, subprocess, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -61,8 +61,28 @@ def rekordbox(name, given):
         return {"text": "No verified result from rekordbox. Check the library before retrying.", "error": True}
 
 
+catalogue_lock = threading.Lock()
+definitions = Path(tools.__file__)
+loaded = None
+
+
 def catalogue():
-    return tools.OUTSIDE + tools.LOCAL_REKORDBOX
+    """Check on request too. A reconnect or a tools/list can beat the polling thread."""
+    global loaded, tools
+    with catalogue_lock:
+        try:
+            stat = definitions.stat()
+            stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+            if stamp != loaded:
+                # Build a separate module so partially written files never replace the live catalogue.
+                spec = importlib.util.spec_from_file_location("tools", definitions)
+                candidate = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(candidate)
+                if candidate.OUTSIDE and candidate.LOCAL_REKORDBOX and candidate.INSTRUCTIONS:
+                    tools, loaded = candidate, stamp
+        except Exception:  # An update is still in progress. Retry at the next request or poll.
+            pass
+        return tools.OUTSIDE + tools.LOCAL_REKORDBOX
 
 
 def call(name, given):
@@ -85,20 +105,12 @@ def say(message):
 
 def watch(every=2):
     """A chat stays open for hours. When Mocawave is updated meanwhile, read the tools again and tell the chat."""
-    file = Path(tools.__file__)
-    seen, told = file.stat().st_mtime_ns, catalogue()
+    told = catalogue()
     while True:
         time.sleep(every)
-        try:
-            now = file.stat().st_mtime_ns
-            if now == seen:
-                continue
-            importlib.reload(tools)
-        except Exception:   # half written, or away for a moment: look again
-            continue
-        seen = now
-        if greeted.is_set() and catalogue() != told:
-            told = catalogue()
+        current = catalogue()
+        if greeted.is_set() and current != told:
+            told = current
             say({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
 

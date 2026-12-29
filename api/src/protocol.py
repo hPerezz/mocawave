@@ -52,7 +52,8 @@ def answer(message, tools, call, headers=None, instructions=None, tells=False):
         if modern:
             result = {"resultType": "complete", **result, "_meta": {FIELD + "serverInfo": SERVER}}
             if lasts:
-                result.update(ttlMs=300_000, cacheScope="public")
+                # Sessionless local clients do not get list_changed. Match the connector poll interval.
+                result.update(ttlMs=2_000 if tells and method == "tools/list" else 300_000, cacheScope="public")
         return 200, {"jsonrpc": "2.0", "id": id, "result": result}
 
     told = {"instructions": instructions} if instructions else {}

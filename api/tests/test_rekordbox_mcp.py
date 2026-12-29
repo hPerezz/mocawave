@@ -298,6 +298,51 @@ class PlaylistTests(unittest.TestCase):
             jobs.worker(job, lambda name,args: dict(saved=False), {})
             self.assertEqual(jobs.status(job)["state"], "failed")
 
+    def test_folder_tree(self):
+        self.organize("local", folders=["Sets/Clube", "_2025"],
+                      playlists=[dict(folder="Sets/Clube", name="Pico", tracks=["rb2", "rb1"])])
+        def lists():
+            result = rb.run("rekordbox_playlists", {})
+            self.assertEqual(result["folder_management"]["tool"], "rekordbox_organize")
+            return {p["name"]: p for p in result["items"]}
+        old = lists()
+        club, peak = old["Clube"]["id"], old["Pico"]["id"]
+        before = rb.fingerprint(self.path)
+        for moves in [
+            [dict(playlist="r10", folder="Sets")],
+            [dict(playlist="r10", folder="Sets/Clube/X")],
+            [dict(playlist=club, folder="Sets/Clube")],
+            [dict(playlist="r10", new_name="_2025")],
+            [dict(playlist="r10", new_name="bad/name")],
+            [dict(playlist="r10", new_name="A"), dict(playlist="r10", folder="B")],
+            [dict(playlist="r10", folder="Sets/Clube/Pico")],
+            [dict(playlist="r11", new_name="X")],
+            [dict(playlist="u10", folder="_2025")],
+            [dict(playlist="r10")],
+        ]:
+            with self.subTest(moves=moves):
+                self.assertRaises(rb.Refused, rb.run, "rekordbox_organize", dict(device="local", moves=moves))
+        self.assertEqual(before, rb.fingerprint(self.path))
+        result = self.organize("local", moves=[dict(playlist="r10", folder="_2026", new_name="Festas"),
+                                               dict(playlist=club, new_name="São Paulo")],
+                               folders=["2027/Sets", "2027/Momentos"])
+        self.assertEqual(result["moved"][0]["to_path"], "_2026/Festas")
+        self.assertEqual(result["renamed"][1]["to_path"], "_2026/Festas/São Paulo")
+        saved = lists()
+        self.assertEqual(saved["Festas"]["id"], "r10")
+        self.assertEqual(saved["Festas"]["parent"], saved["_2026"]["id"])
+        self.assertEqual(saved["São Paulo"]["id"], club)
+        self.assertEqual(saved["São Paulo"]["parent"], "r10")
+        self.assertEqual(saved["Pico"]["parent"], club)
+        first = rb.run("rekordbox_playlists", dict(inventory=True, limit=1))
+        full = rb.run("rekordbox_playlists", dict(inventory=True, version=first["version"]))
+        self.assertEqual(full["missing"], ["rb1", "rb2"])
+        self.assertEqual(next(row for row in full["items"] if row["id"] == peak)["tracks"], ["rb2", "rb1"])
+        self.assertEqual([t["id"] for t in rb.run("rekordbox_playlists", dict(id=peak))["items"]], ["rb2", "rb1"])
+        self.organize("local", moves=[dict(playlist=club, folder="")])
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_playlists", dict(inventory=True, version=first["version"]))
+        self.assertIsNone(lists()["São Paulo"]["parent"])
+
     def test_manage_local(self):
         self.assertRaises(rb.Refused, rb.run, "rekordbox_delete_playlist", dict(device="local", playlist="r10"))
         self.assertRaises(rb.Refused, rb.run, "rekordbox_delete_playlist", dict(device="local", playlist="r11"))
@@ -331,21 +376,34 @@ class PlaylistTests(unittest.TestCase):
              patch.object(append, "get_rekordbox_pid", return_value=0), patch("rekordbox_organize.get_rekordbox_pid",return_value=0):
             self.assertTrue(rb.app_export(params)["saved"])
             device["existing"] = True
-            self.organize("usb-test", archive="_backup", by_genre="GENRE", genre_map={"House":"Groove"}, folders=["Momentos"])
+            self.organize("usb-test", archive="_backup", by_genre="2027/GENRE", genre_map={"House":"Groove"}, folders=["Momentos"])
             def lists():
                 return {p["name"]:p for p in usb.inspect(dict(device="usb-test"))["items"]}
             items = lists()
+            inventory = usb.inspect(dict(device="usb-test", inventory=True))
+            self.assertEqual(inventory["uniqueTracks"], 1)
+            self.assertEqual(inventory["missing"], [])
+            self.assertRaises(rb.Refused, usb.inspect, dict(device="usb-test", inventory=True, version="changed"))
             self.assertEqual(items["Old"]["parent"],items["_backup"]["id"])
             self.assertEqual(items["Groove"]["parent"],items["GENRE"]["id"])
+            self.assertEqual(items["GENRE"]["parent"],items["2027"]["id"])
+            self.organize("usb-test", moves=[dict(playlist=items["GENRE"]["id"], folder="_backup", new_name="Gêneros anteriores"),
+                                             dict(playlist=items["Old"]["id"], new_name="Set anterior")])
+            saved = lists()
+            self.assertEqual(saved["Gêneros anteriores"]["parent"], items["_backup"]["id"])
+            self.assertEqual(saved["Gêneros anteriores"]["id"], items["GENRE"]["id"])
+            self.assertEqual(saved["Groove"]["parent"], items["GENRE"]["id"])
+            self.assertEqual(saved["Set anterior"]["id"], items["Old"]["id"])
+            self.assertEqual(saved["Set anterior"]["count"], 1)
             self.organize("usb-test", moves=[dict(playlist=items["Groove"]["id"],folder="Momentos")])
             self.assertEqual(lists()["Groove"]["parent"],items["Momentos"]["id"])
             before = append.version(target)
             with patch.object(rb, "ask", return_value=False):
                 with self.assertRaisesRegex(rb.Refused, "Cancelled"):
-                    self.remove("usb-test",items["Old"]["id"],"Old")
+                    self.remove("usb-test",items["Old"]["id"],"Set anterior")
             self.assertEqual(before, append.version(target))
-            self.remove("usb-test",items["Old"]["id"],"Old")
-            self.assertNotIn("Old",lists())
+            self.remove("usb-test",items["Old"]["id"],"Set anterior")
+            self.assertNotIn("Set anterior",lists())
             self.assertEqual(lists()["Groove"]["count"],1)
             with append.modern(target/append.CATALOG) as db:
                 self.assertEqual(db.get_cue().count(),3)

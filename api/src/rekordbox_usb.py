@@ -14,7 +14,7 @@ from pathlib import Path
 from pyrekordbox.utils import get_rekordbox_pid
 from rekordbox import alive
 from rekordbox_cues import check_device, collection_points
-from rekordbox_tools import Refused, page, progress, require, songs
+from rekordbox_tools import Refused, inventory, page, progress, require, songs
 
 CLI = Path(__file__).resolve().parents[1] / ".local/rbx-cli"
 if not CLI.is_file():
@@ -88,6 +88,8 @@ def device(uid):
 
 
 def inspect(args):
+    tree = args.get("inventory") is True or "version" in args
+    require(not tree or "device" in args and "playlist" not in args, "Choose a device and omit playlist for inventory.")
     if "device" not in args:
         require("playlist" not in args, "Give the USB device id.")
         return {"devices": [d for _, d in devices()], "exporter_installed": CLI.is_file()}
@@ -124,7 +126,23 @@ def inspect(args):
         return page(rows, args)
     lists = [dict(id="u" + str(p["id"]), name=p["name"], folder=p["folder"], count=len(p["trackIds"]),
                   parent="u" + str(p["parentId"]) if p["parentId"] else None) for p in book["playlists"]]
-    return dict(page(lists, args), databases=book["databases"], tracks=book["trackCount"])
+    if tree:
+        for row, item in zip(lists, book["playlists"]):
+            if not row["folder"]:
+                row["tracks"] = ["ut"+str(i) for i in item["trackIds"]]
+        audio_paths = {"ut"+str(t["id"]): t.get("path") for t in book["tracks"]}
+        def available(key):
+            name = audio_paths.get(key)
+            if not name:
+                return False
+            file = path / name.lstrip("/")
+            return ".." not in file.parts and file.resolve().is_relative_to(path) and file.is_file() and os.access(file, os.R_OK)
+        result = inventory(lists, args, available, args["device"])
+        require(before == stamps(), "USB changed during inventory. Try again.")
+        result["catalog"] = "Device Library" if book["databases"].get("deviceLibrary") else "OneLibrary"
+    else:
+        result = page(lists, args)
+    return dict(result, databases=book["databases"], tracks=book["trackCount"])
 
 
 def request_for(db, ids, library):

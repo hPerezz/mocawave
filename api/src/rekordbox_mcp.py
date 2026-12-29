@@ -1,4 +1,4 @@
-"""Additive edits only. Rehearse on a copy, then require a matching preview and a Mac dialog."""
+"""Rehearse playlist edits on a copy, then require a matching preview and a Mac dialog."""
 import fcntl
 import hashlib
 import json
@@ -227,7 +227,13 @@ def run(name, args):
             if name == "rekordbox_search":
                 return search(db, args)
             if name in ("rekordbox_playlists", "rekordbox_history"):
-                return browse(db, args, name == "rekordbox_history")
+                result = browse(db, args, name == "rekordbox_history")
+                if name == "rekordbox_playlists" and "id" not in args:
+                    # Older clients can keep a stale tools/list even after a connector update.
+                    result["folder_management"] = {
+                        "tool": "rekordbox_organize", "actions": ["create", "move", "rename", "archive"],
+                        "if_tool_missing": "Reconnect Mocawave MCP or start a fresh chat to refresh the tool list."}
+                return result
             require(name == "rekordbox_export_usb", "Unknown rekordbox tool.")
             import rekordbox_usb
             request, stamps = rekordbox_usb.request_for(db, args["playlists"], path.parent)

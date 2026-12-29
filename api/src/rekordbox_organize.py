@@ -49,10 +49,23 @@ def group_genres(nodes, genres, args):
     return groups
 
 
+def lineage(tree, key):
+    chain = []
+    while key:
+        require(key in tree and key not in chain, "Invalid folder hierarchy.")
+        chain.append(key)
+        key = tree[key].parent
+    return reversed(chain)
+
+
+def full_path(tree, key):
+    return "/".join(tree[k].name for k in lineage(tree, key))
+
+
 def plan(nodes, args, tracks, genres):
     """Virtual ids keep previews independent of the ids allocated by each catalog."""
     tree = dict(nodes)
-    report = dict(action="organize", destination=args["device"], created=[], moved=[])
+    report = dict(action="organize", destination=args["device"], created=[], moved=[], renamed=[])
     if "delete" in args:
         key = args["delete"]
         node = tree.get(key)
@@ -82,28 +95,41 @@ def plan(nodes, args, tracks, genres):
                 parent = match[0] if match else add(parent, name, 1)
             return parent
 
-        def move(key, dest):
-            require(key in nodes and nodes[key].parent != dest and not child(dest, nodes[key].name), INVALID)
-            tree[key] = replace(nodes[key], parent=dest, seq=len(tree)+len(report["moved"])+1)
-            report["moved"].append(dict(id=key, name=nodes[key].name, into=tree[dest].name if dest else None))
+        def move(key, dest, name):
+            old = tree[key]
+            require(key not in lineage(tree, dest), "A folder cannot go inside itself or its descendants.")
+            require(old.parent != dest or old.name != name, "That name and folder are unchanged.")
+            require(not any(k != key for k in child(dest, name)), "Name already in use in the destination folder.")
+            seq = old.seq
+            if old.parent != dest:
+                seq = 1 + max((n.seq for n in tree.values() if n.parent == dest), default=-1)
+                report["moved"].append(dict(id=key, name=name, into=tree[dest].name if dest else None))
+            if old.name != name:
+                report["renamed"].append(dict(id=key, name=old.name, new_name=name))
+            tree[key] = replace(old, name=name, parent=dest, seq=seq)
 
         if "archive" in args:
             require(not args.get("moves"), "Archive and individual moves are separate operations.")
             backup = add("", clean(args["archive"]), 1)
             for key in sorted(nodes, key=lambda k: nodes[k].seq):
                 if not nodes[key].parent:
-                    move(key, backup)
-        for path in args.get("folders", []):
-            folder(path)
+                    move(key, backup, nodes[key].name)
         seen = set()
         for row in args.get("moves", []):
-            key = row["playlist"]
-            require(key in nodes and nodes[key].kind == 0 and key not in seen, INVALID)
+            require(isinstance(row, dict) and not set(row) - {"playlist", "folder", "new_name"}
+                    and ("folder" in row or "new_name" in row), INVALID)
+            key = row.get("playlist")
+            require(isinstance(key, str) and key in nodes and nodes[key].kind in (0, 1) and key not in seen,
+                    "Choose each existing folder or regular playlist once, from this destination.")
             seen.add(key)
-            move(key, folder(row["folder"]))
+            dest = folder(row["folder"]) if "folder" in row else tree[key].parent
+            move(key, dest, clean(row["new_name"]) if "new_name" in row else tree[key].name)
+        for path in args.get("folders", []):
+            folder(path)
         lists = list(args.get("playlists", []))
         if "by_genre" in args:
-            path = clean(args["by_genre"])
+            path = args["by_genre"]
+            require(path, INVALID)
             groups = group_genres(nodes, genres, args)
             names = {}
             for genre in groups:
@@ -118,6 +144,11 @@ def plan(nodes, args, tracks, genres):
             require(isinstance(order, list) and 0 < len(order) <= 2000 and len(set(order)) == len(order)
                     and all(key in tracks for key in order), "Choose distinct tracks from this destination.")
             add(folder(row.get("folder", "")), clean(row["name"]), 0, order)
+        for row in report["moved"] + report["renamed"]:
+            key = row["id"]
+            row.update(folder=bool(nodes[key].kind), from_path=full_path(nodes, key), to_path=full_path(tree, key))
+        for i, row in enumerate(report["created"]):
+            row["path"] = full_path(tree, "+" + str(i))
     require(tree != nodes, "Nothing would change.")
     # Renumber only siblings affected by the operation.
     affected = {n.parent for k, n in nodes.items() if tree.get(k) != n}
@@ -160,6 +191,8 @@ def local(db, args):
         if n == before.get(key):
             continue
         row = db.get_playlist(ID=key[1:])
+        if row.Name != n.name:
+            db.rename_playlist(row, n.name)
         row.ParentID = n.parent[1:] or "root"
         row.Seq = n.seq+1
         row.updated_at = datetime.now()
@@ -213,7 +246,8 @@ def apply_usb(folder, args):
     expected = mapped(tree, ids)
     removed = before.keys() - tree.keys()
     editor.restructure({int(k[1:]): (int(n.parent[1:] or 0), n.seq) for k, n in expected.items() if n != before.get(k)},
-                       {int(k[1:]) for k in removed})
+                       {int(k[1:]) for k in removed},
+                       {int(k[1:]): n.name for k,n in tree.items() if k in before and n.name != before[k].name})
     editor.save(file)
     after = usbdb.Database.from_file(file)
     require(legacy_tree(after) == expected and after.tracks == old.tracks and after.history_entries == old.history_entries,
@@ -239,7 +273,9 @@ def apply_usb(folder, args):
             lookup = {g.genre_id: g.name for g in db.get_genre()}
             groups = group_genres(current, {"ut"+str(t.content_id): lookup.get(t.genre_id) for t in db.get_content()}, args)
             generated = {fold(g) for g in group_genres(before, legacy_genres, args)}
-            root = next(k for k,n in tree.items() if not n.parent and fold(n.name) == fold(args["by_genre"]))
+            root = ""
+            for part in args["by_genre"].split("/"):
+                root = next(k for k,n in tree.items() if n.parent == root and n.kind == 1 and fold(n.name) == fold(part))
             for k,n in tree.items():
                 if k not in before and n.parent == root and not n.kind and fold(n.name) in generated:
                     genre_lists[k] = tuple(t for g in groups if fold(g) == fold(n.name) for t in groups[g])
@@ -262,6 +298,7 @@ def apply_usb(folder, args):
         for key, node in wanted.items():
             if key in current and node != current[key]:
                 row = db.get_playlist(playlist_id=int(key[1:]))
+                row.name = node.name
                 row.playlist_id_parent = int(node.parent[1:] or 0)
                 row.sequenceNo = node.seq
         for key in removed:
@@ -278,9 +315,14 @@ def message(report):
     if report["action"] == "delete":
         return (f'APAGAR a playlist “{report["name"]}” ({report["playlist"]}) em {report["destination"]}?\n'
                 f'{report["count"]} entradas. Os áudios ficam na coleção. Backup antes da gravação.')
-    created = ", ".join(r["name"] for r in report["created"])[:220]
-    return (f'Organizar playlists em {report["destination"]}?\nMover {len(report["moved"])} · Criar {len(report["created"])}\n'
-            f'{created}\nBackup antes da gravação. Nenhum áudio será movido ou apagado.')
+    changes = dict.fromkeys(f'{r["from_path"]} → {r["to_path"]}' for r in report["moved"] + report["renamed"])
+    lines = list(changes) + ["+ " + r["path"] for r in report["created"]]
+    details = "\n".join(lines[:5])[:380]
+    if len(lines) > 5 or len(details) == 380:
+        details += "…"
+    return (f'Organizar playlists em {report["destination"]}?\nMover {len(report["moved"])} · '
+            f'Renomear {len(report["renamed"])} · Criar {len(report["created"])}\n'
+            f'{details}\nBackup antes da gravação. Nenhum áudio será movido ou apagado.')
 
 
 def run(name, args, change, ask, find):

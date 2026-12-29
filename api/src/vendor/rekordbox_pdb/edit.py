@@ -501,8 +501,11 @@ class PdbEditor:
         row = struct.pack("<III", entry_index, track_id, playlist_id)
         self._append_row(TableType.PLAYLIST_ENTRIES, row, 12)
 
-    def restructure(self, positions: dict[int, tuple[int, int]], remove: set[int]) -> None:
-        """Patch the tree and clear presence bits for removed playlists and their links."""
+    def restructure(self, positions: dict[int, tuple[int, int]], remove: set[int],
+                    renames: dict[int, str] | None = None) -> None:
+        """Replace variable-length names without changing ids or touching their track links."""
+        renames = renames or {}
+        replacements = []
         for table in (TableType.PLAYLIST_TREE, TableType.PLAYLIST_ENTRIES):
             for node, off in zip(self.db.rows(table), self.db.row_locations(table)):
                 page = off // self.page_size
@@ -512,7 +515,9 @@ class PdbEditor:
                     self._put(off + 8, "<I", order)
                     self._mark_table_touched(table, page)
                 key = node.id if table == TableType.PLAYLIST_TREE else node.playlist_id
-                if key not in remove:
+                if table == TableType.PLAYLIST_TREE and key in renames:
+                    replacements.append(bytes(self._buf[off:off + 20]) + encode_string(renames[key]))
+                elif key not in remove:
                     continue
                 start = page * self.page_size
                 n = self._slot_count(start)
@@ -528,4 +533,6 @@ class PdbEditor:
                         break
                 else:
                     raise ValueError("Missing playlist row")
+        for row in replacements:
+            self._append_row(TableType.PLAYLIST_TREE, row, _align4(len(row)))
         self._db = None

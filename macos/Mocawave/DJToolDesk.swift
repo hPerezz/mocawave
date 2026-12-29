@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Does for the chats outside the app (Claude, ChatGPT, Codex) what they ask through Mocawave's connector. The names,
@@ -75,6 +76,7 @@ final class DJToolDesk {
         case "browse_disk": return try browse(input)
         case "add_to_library": return try await addToLibrary(input)
         case "list_playlists": return playlists
+        case "playlist_inventory": return try await inventory(input)
         case "get_playlist": return try playlist(input)
         case "add_to_playlist": return try addToPlaylist(input)
         case "remove_from_playlist": return try removeFromPlaylist(input)
@@ -492,6 +494,47 @@ final class DJToolDesk {
             return DJSetSource(id: .rekordbox(item.id), name: item.name, tracks: session.rekordboxTracks(item.id))
         }
         throw Refusal(text: "There is no playlist with the id \(id.isEmpty ? "nothing" : id). See list_playlists.")
+    }
+
+    private func inventory(_ input: [String: Any]) async throws -> String {
+        let groups = session.playlistGroups
+        let lists = groups.flatMap(\.lists) + session.loosePlaylists
+        let ids = Set((input["playlists"] as? [String]) ?? [])
+        let known = Set(lists.map { Self.id(folder: $0) } + groups.map { Self.id(group: $0.name) })
+        guard input["playlists"] == nil || !ids.isEmpty && ids.isSubset(of: known) else {
+            throw Refusal(text: "Choose Mocawave playlist or group ids from list_playlists.")
+        }
+        let offset = input["offset"] as? Int ?? 0, limit = input["limit"] as? Int ?? 50
+        guard offset >= 0, (1...100).contains(limit) else { throw Refusal(text: "Use a nonnegative offset and limit 1 to 100.") }
+        var rows: [[String: Any]] = [], paths: [String: URL] = [:]
+        for url in lists {
+            let id = Self.id(folder: url), folder = session.shelf.group(of: url)
+            let parent = folder.map { Self.id(group: $0) }
+            guard ids.isEmpty || ids.contains(id) || parent.map(ids.contains) == true else { continue }
+            let tracks = (session.folders[url] ?? []).map { track in
+                let key = session.names.id(of: track)
+                paths[key] = track
+                return key
+            }
+            var row: [String: Any] = ["id": id, "name": session.listName(url), "tracks": tracks]
+            row["folder"] = folder
+            row["parent"] = parent
+            row["status"] = session.playlistStatus[url]
+            rows.append(row)
+        }
+        let missing = await Task.detached(priority: .utility) { [paths] in
+            paths.keys.filter { !FileManager.default.isReadableFile(atPath: paths[$0]!.path) }.sorted()
+        }.value
+        let snapshot = try JSONSerialization.data(withJSONObject: [rows, missing] as [Any], options: .sortedKeys)
+        let version = SHA256.hash(data: snapshot).map { String(format: "%02x", $0) }.joined()
+        guard input["version"] == nil || input["version"] as? String == version else {
+            throw Refusal(text: "The playlist selection changed. Start again with the first page.")
+        }
+        let page = Array(rows.dropFirst(offset).prefix(limit))
+        let visible = Set(page.flatMap { $0["tracks"] as? [String] ?? [] })
+        let response: [String: Any] = ["source": "mocawave", "version": version, "offset": offset, "total": rows.count,
+                                       "items": page, "missing": missing.filter(visible.contains), "uniqueTracks": paths.count]
+        return String(decoding: try JSONSerialization.data(withJSONObject: response, options: .sortedKeys), as: UTF8.self)
     }
 
     private func playlist(_ input: [String: Any]) throws -> String {

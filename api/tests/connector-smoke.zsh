@@ -56,6 +56,13 @@ local = {t["name"]: t["annotations"] for t in tools if t["name"].startswith("rek
 assert set(local) == {"rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_export_status", "rekordbox_usb", "rekordbox_export_usb", "rekordbox_search", "rekordbox_playlists", "rekordbox_history", "rekordbox_preview_playlist", "rekordbox_write_playlist"}
 assert local["rekordbox_write_playlist"]["destructiveHint"] and not local["rekordbox_write_playlist"]["readOnlyHint"]
 assert local["rekordbox_preview_playlist"]["readOnlyHint"]
+organize = next(t for t in tools if t["name"] == "rekordbox_organize")
+move = organize["inputSchema"]["properties"]["moves"]["items"]
+assert move["required"] == ["playlist"] and set(move["properties"]) == {"playlist", "folder", "new_name"}
+assert local["rekordbox_organize"]["destructiveHint"]
+assert next(t for t in tools if t["name"] == "playlist_inventory")["annotations"]["readOnlyHint"]
+for name in ("rekordbox_playlists", "rekordbox_usb"):
+    assert "inventory" in next(t for t in tools if t["name"] == name)["inputSchema"]["properties"]
 assert "preview" in chat.use("rekordbox_write_playlist", tracks=["rb1"])["content"][0]["text"]
 assert "setup-rekordbox" in chat.use("rekordbox_search")["content"][0]["text"]
 status, catalogue = http("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
@@ -117,7 +124,8 @@ assert chat.use("list_sets")["content"][0]["text"] == "second did list_sets"
 new = Chat()
 found = new.say("server/discover", {"_meta": META})["result"]
 assert found["resultType"] == "complete" and found["supportedVersions"][0] == NEW and found["ttlMs"] and found["cacheScope"] == "public"
-assert new.say("tools/list", {"_meta": META})["result"]["resultType"] == "complete"
+fresh = new.say("tools/list", {"_meta": META})["result"]
+assert fresh["resultType"] == "complete" and fresh["ttlMs"] == 2_000
 assert new.say("tools/call", {"_meta": META, "name": "list_sets", "arguments": {}})["result"]["resultType"] == "complete"
 old = new.say("tools/list", {"_meta": {**META, F + "protocolVersion": "1900-01-01"}})["error"]
 assert old["code"] == -32022 and NEW in old["data"]["supported"]
@@ -151,7 +159,7 @@ CONNECTOR=$box/moved/api/src/connector.py python3 - <<'PY'
 import json, os, pathlib, select, subprocess, sys
 file = pathlib.Path(os.environ["CONNECTOR"]).with_name("tools.py")
 new = file.read_text()
-file.write_text(new + "\nOUTSIDE = [t for t in OUTSIDE if t['name'] != 'discover_like']\n")
+file.write_text(new + "\nLOCAL_REKORDBOX = [t for t in LOCAL_REKORDBOX if t['name'] != 'rekordbox_organize']\n")
 child = subprocess.Popen([sys.executable, os.environ["CONNECTOR"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def say(method, id=None, **params):
     child.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, "params": params, **({"id": id} if id else {})}) + "\n")
@@ -161,13 +169,14 @@ def names():
     return {t["name"] for t in say("tools/list", 2)["tools"]}
 assert say("initialize", 1, protocolVersion="2025-06-18", capabilities={})["capabilities"] == {"tools": {"listChanged": True}}
 say("notifications/initialized")
-assert "discover_like" not in names()
-file.write_text("OUTSIDE = [")   # half written: nothing is said and nothing breaks
-assert not select.select([child.stdout], [], [], 3)[0] and "discover_like" not in names()
+assert "rekordbox_organize" not in names()
+file.write_text("OUTSIDE = []\n")   # incomplete but syntactically valid update
+assert not select.select([child.stdout], [], [], 3)[0] and "discover_like" in names()
 file.write_text(new)
+assert "rekordbox_organize" in names()  # immediately, before the next poll
 assert select.select([child.stdout], [], [], 8)[0], "the chat was not told"
 assert json.loads(child.stdout.readline()) == {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
-assert "discover_like" in names()
+assert "rekordbox_organize" in names()
 child.stdin.close()
 assert child.wait(5) == 0
 print("an open chat: told of the new tools")

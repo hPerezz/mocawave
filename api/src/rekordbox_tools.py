@@ -59,6 +59,17 @@ def page(rows, args):
     return dict(total=len(rows), offset=start, items=rows[start:start + size])
 
 
+def inventory(rows, args, available, source):
+    """Hash the whole ordered selection, not just this page. No paths leave the reader."""
+    used = {key for row in rows for key in row.get("tracks", [])}
+    missing = {key for key in used if not available(key)}
+    version = hashlib.sha256(json.dumps([source, rows, sorted(missing)], sort_keys=True).encode()).hexdigest()
+    require(args.get("version", version) == version, "Playlist inventory changed. Read the first page again.")
+    result = page(rows, args)
+    visible = {key for row in result["items"] for key in row.get("tracks", [])}
+    return dict(result, source=source, version=version, missing=sorted(visible & missing), uniqueTracks=len(used))
+
+
 def search(db, args):
     for key in ("query", "key"):
         require(isinstance(args.get(key, ""), str), f"{key} must be text.")
@@ -86,6 +97,8 @@ def songs(row):
 
 
 def browse(db, args, history):
+    tree = args.get("inventory") is True or "version" in args
+    require(not tree or not history and "id" not in args, "Use inventory on the playlist tree only.")
     prefix = "h" if history else "r"
     rows = [r for r in (db.get_history() if history else db.get_playlist()) if alive(r)]
     if "id" in args:
@@ -103,9 +116,18 @@ def browse(db, args, history):
         return page([dict(id="h" + r.ID, name=r.Name, date=r.DateCreated, count=len(songs(r)))
                      for r in rows if r.Attribute != FOLDER], args)
     rows.sort(key=lambda r: (r.ParentID or "", r.Seq or 0, r.ID))
-    return page([dict(id="r" + r.ID, name=r.Name, folder=r.Attribute == FOLDER, smart=r.Attribute == SMART,
+    result = [dict(id="r" + r.ID, name=r.Name, folder=r.Attribute == FOLDER, smart=r.Attribute == SMART,
                       parent="r" + r.ParentID if r.ParentID and r.ParentID != "root" else None,
-                      count=len(songs(r)) if r.Attribute == 0 else None) for r in rows], args)
+                      count=len(songs(r)) if r.Attribute == 0 else None) for r in rows]
+    if not tree:
+        return page(result, args)
+    for row, item in zip(rows, result):
+        if row.Attribute == 0:
+            item["tracks"] = ["rb" + i for i in songs(row)]
+        elif row.Attribute == SMART:
+            item["dynamic"] = True  # not a static ordering. Read it separately by id.
+    paths = {"rb"+r.ID: r.FolderPath for r in db.get_content() if alive(r) and r.FolderPath and r.FolderPath.startswith("/")}
+    return inventory(result, args, lambda key: key in paths and os.path.isfile(paths[key]) and os.access(paths[key], os.R_OK), "local")
 
 
 def resolve(db, ids):
