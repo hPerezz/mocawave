@@ -132,21 +132,18 @@ struct DJProgramExportView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             if let saved { ready(saved) } else { start }
         }
         .font(.system(size: 12))
         .fixedSize(horizontal: false, vertical: true)
-        .padding(16).frame(width: 350, alignment: .leading)
+        .padding(16).frame(width: 340, alignment: .leading)
         .solidPopover()
         .onDisappear { working?.cancel() }
     }
 
     @ViewBuilder private var start: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Export to \(program.name)").font(.headline)
-            Text("\(lists.reduce(0) { $0 + $1.count }) tracks").foregroundStyle(.secondary)
-        }
+        DJExportHeading(title: "Export", tracks: lists.reduce(0) { $0 + $1.count })
         if program == .serato {
             Text("Makes a new crate with the order. Cues stay out: Serato DJ keeps them inside the music files, which Mocawave never changes.").foregroundStyle(.secondary)
         } else if DJTimedSetExport.Cues.chosen == .none {
@@ -155,17 +152,11 @@ struct DJProgramExportView: View {
             Text("Goes with the order, the key and the cues.").foregroundStyle(.secondary)
         }
         if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-        HStack(spacing: 8) {
-            if working != nil {
-                if let reading {
-                    ProgressView(value: Double(reading.done), total: Double(max(1, reading.total))) { Text("Reading the tracks · \(reading.done) of \(reading.total)") }.controlSize(.small)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            Spacer(minLength: 0)
-            Button(problem == nil ? "Export" : "Try again", action: send).buttonStyle(.borderedProminent)
-                .disabled(working != nil || lists.allSatisfy(\.isEmpty))
+        if working != nil {
+            if let reading { Text("Reading the tracks · \(reading.done) of \(reading.total)").monospacedDigit() }
+            DJActivityMeter(fraction: reading.map { Double($0.done) / Double(max(1, $0.total)) } ?? 0)
+        } else {
+            DJExportAction(title: problem == nil ? "Export to \(program.name)" : "Try again", disabled: lists.allSatisfy(\.isEmpty), action: send)
         }
     }
 

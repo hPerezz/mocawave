@@ -8,6 +8,7 @@ trap 'rm -rf -- "$scratch"' EXIT
     print 'import Foundation'
     print 'import Combine'
     awk '/^nonisolated struct DJExportReply:/, /^}/' "$repo/macos/Mocawave/DJSetAgent.swift"
+    grep -v '^import' "$repo/macos/Mocawave/DJExportProgress.swift"
     awk '/^struct DJSetExportView:/ { exit } { print }' "$repo/macos/Mocawave/DJExportDestination.swift"
     # Substitute only storage initializers so the actual model logic runs without touching user preferences or caches.
     awk '

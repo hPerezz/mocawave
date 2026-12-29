@@ -92,7 +92,10 @@ struct DJLiveSetView: View {
                         GeometryReader { geometry in
                             list(set, schedule: previewed(set, durations: lengths) ?? schedule, wide: geometry.size.width >= 760)
                         }
-                        Divider()
+                        VStack(spacing: 0) {
+                            DJActivityFooter(session: session, job: session.destinationExport)
+                            Divider()
+                        }
                         DJSetPreview(set: set, schedule: schedule, metadata: session.queue.results, signals: signals,
                                      waveforms: session.waveformQueue, vm: store.selected.viewModel,
                                      selection: session.selection,

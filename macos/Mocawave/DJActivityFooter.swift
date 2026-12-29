@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One compact row below the current page. Open it to see concurrent work and full messages.
+/// One compact row right above the total of the page. Open it to see concurrent work and full messages.
 struct DJActivityFooter: View {
     @ObservedObject var session: DJBrowserSession
     @ObservedObject var job: DJDestinationExport
@@ -14,7 +14,8 @@ struct DJActivityFooter: View {
         var busy = false
         var done = 0
         var total = 0
-        var since: Date?
+        /// The whole job, when it has several steps.
+        var fraction: Double?
         var dismiss: (() -> Void)?
     }
 
@@ -23,17 +24,15 @@ struct DJActivityFooter: View {
         let queue = session.queue, signals = session.signals
         if job.showNotice {
             if job.running {
-                rows.append(Activity(id: "export", icon: "square.and.arrow.up", title: job.step.title,
-                                     detail: job.playlistNames, busy: true, done: job.step.current,
-                                     total: job.step.total, since: job.started))
-            } else if let result = job.receipt {
-                var details = [job.playlistNames, result.destination ?? "", String(localized: "\(result.count ?? 0) tracks, \(result.cues ?? 0) cues")]
-                if job.destination.hasPrefix("usb") { details.append(String(localized: "Eject in Finder before unplugging.")) }
-                rows.append(Activity(id: "export", icon: "checkmark.circle.fill", title: String(localized: "Export verified"),
-                                     detail: details.joined(separator: " · "), tint: .green, dismiss: job.dismissNotice))
+                rows.append(Activity(id: "export", icon: "square.and.arrow.up", title: job.doing,
+                                     detail: "\(job.playlistNames) → \(job.place)", busy: true, fraction: job.progress.fraction))
+            } else if job.receipt != nil {
+                rows.append(Activity(id: "export", icon: "checkmark.circle.fill", title: job.outcome,
+                                     detail: "\(job.tally). \(job.next)", tint: .green, dismiss: job.dismissNotice))
             } else if let problem = job.problem {
-                rows.append(Activity(id: "export", icon: "exclamationmark.triangle.fill", title: String(localized: "Export not completed"),
-                                     detail: problem, tint: .orange, dismiss: job.dismissNotice))
+                rows.append(Activity(id: "export", icon: "exclamationmark.triangle.fill",
+                                     title: job.cancelled ? String(localized: "Export cancelled") : String(localized: "Export not completed"),
+                                     detail: job.cancelled ? "" : problem, tint: .orange, dismiss: job.dismissNotice))
             }
         }
         if session.importsInProgress > 0 || !session.scanning.isEmpty {
@@ -91,15 +90,13 @@ struct DJActivityFooter: View {
                 GeometryReader { space in
                     Button { expanded.toggle() } label: {
                         HStack(spacing: 9) {
-                            Image(systemName: first.icon).foregroundStyle(first.tint)
-                            Text(verbatim: first.title).fontWeight(.medium).layoutPriority(1)
+                            mark(first)
+                            Text(verbatim: first.title).fontWeight(.medium).monospacedDigit().layoutPriority(1)
                             if !first.detail.isEmpty { Text(verbatim: first.detail).foregroundStyle(.secondary) }
                             Spacer(minLength: 0)
                             if first.busy {
-                                DJActivityMeter(done: first.done, total: first.total)
-                                    .frame(width: max(100, min(200, space.size.width * 0.26)))
+                                meter(first).frame(width: max(100, min(220, space.size.width * 0.26)))
                             }
-                            if let since = first.since { Text(since, style: .timer).monospacedDigit().fixedSize() }
                             if rows.count > 1 {
                                 Text(verbatim: "+\(rows.count - 1)").fontWeight(.medium)
                                     .padding(.horizontal, 6).padding(.vertical, 2).background(.primary.opacity(0.1), in: Capsule())
@@ -114,14 +111,25 @@ struct DJActivityFooter: View {
                 controls(first)
             }
             .buttonStyle(.plain).font(.system(size: 12))
-            .padding(.horizontal, 18).frame(height: 34)
+            .padding(.horizontal, 18).frame(height: 38)
             .background(.primary.opacity(0.035))
             .overlay(alignment: .top) { Divider() }
             .onDisappear { expanded = false }
+            .onChange(of: job.running) { running in
+                guard !running, job.showNotice else { return }
+                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: rows.first?.title ?? "", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            }
         }
     }
 
+    @ViewBuilder private func mark(_ row: Activity) -> some View {
+        if row.id == "export" { DJExportMark(job: job) } else { Image(systemName: row.icon).foregroundStyle(row.tint).accessibilityHidden(true) }
+    }
+
+    private func meter(_ row: Activity) -> DJActivityMeter { row.fraction.map { DJActivityMeter(fraction: $0) } ?? DJActivityMeter(done: row.done, total: row.total) }
+
     @ViewBuilder private func controls(_ row: Activity) -> some View {
+        if row.id == "export" { DJExportFollowUp(job: job).fixedSize() }
         if row.id == "libraryImportFeedback", let undo = session.takeBack {
             Button("Undo", action: undo).buttonStyle(.link)
         }
@@ -139,13 +147,13 @@ struct DJActivityFooter: View {
                     ForEach(rows) { row in
                         Divider()
                         HStack(alignment: .top) {
-                            Image(systemName: row.icon).foregroundStyle(row.tint)
+                            mark(row)
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(verbatim: row.title).fontWeight(.medium)
                                 if !row.detail.isEmpty { Text(verbatim: row.detail).foregroundStyle(.secondary).textSelection(.enabled) }
-                                if row.busy { DJActivityMeter(done: row.done, total: row.total) }
-                                if row.id == "export", job.running, job.destination.hasPrefix("usb") {
-                                    Text("Keep rekordbox closed and the drive connected.").foregroundStyle(.secondary)
+                                if row.busy { meter(row) }
+                                if row.id == "export", job.running {
+                                    Text("Keep rekordbox closed until the export finishes.").foregroundStyle(.secondary)
                                 }
                                 if row.id == "listen" || row.id == "read" {
                                     Button("Not analyzed") { expanded = false; session.openNotAnalyzed() }.buttonStyle(.link)

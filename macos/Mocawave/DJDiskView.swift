@@ -163,6 +163,7 @@ struct DJDiskView<Menu: View>: View {
                     .background(DJScrollKeeper(places: session.places, key: [AnyHashable("disk"), AnyHashable(path), AnyHashable(flat)]))
                 }
             }
+            DJActivityFooter(session: session, job: session.destinationExport)
             DJTableFooter(summary: [String(localized: "\(here.count) tracks"), disk.connected ? disk.free.map { String(localized: "\($0.inBytes) free") } : String(localized: "Not connected")].compactMap { $0 }.joined(separator: " · ")) {
                 if session.holds(path) {
                     Label("In the library", systemImage: "checkmark").font(.system(size: 12)).foregroundStyle(.secondary)

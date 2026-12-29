@@ -678,6 +678,9 @@ struct DJBrowserView: View {
         }
     }
 
+    /// What the app is doing, right above the total. Sets and disks have it above their own bars.
+    private var activity: some View { DJActivityFooter(session: session, job: session.destinationExport) }
+
     /// How much music the page holds, under its table.
     private var summary: String? {
         guard liveSetID == nil, session.query.isEmpty else { return nil }
@@ -824,14 +827,15 @@ struct DJBrowserView: View {
                         .id(id)
                 } else if session.source == .discover, found == nil {
                     DJDiscoverView(session: session, discover: session.discover, player: store.selected.viewModel)
+                    activity
                 } else if case .disk(let path) = session.source, found == nil {
                     diskPage(path)
                 } else {
                     tableFilters
                     trackList
+                    activity
                     tableFooter
                 }
-                DJActivityFooter(session: session, job: session.destinationExport)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
