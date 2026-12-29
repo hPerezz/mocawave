@@ -69,6 +69,8 @@ final class DJToolDesk {
             return "Done.\n" + (try await tools(set.id).run("get_set", [:]).text)
         case "export_set": return try await export(set(input))
         case "export_playlist": return try await export(playlist: input)
+        case "export_to_device": return try startExport(input)
+        case "export_status": return try exportStatus(input)
         case "list_disks": return disks
         case "browse_disk": return try browse(input)
         case "add_to_library": return try await addToLibrary(input)
@@ -165,6 +167,46 @@ final class DJToolDesk {
         let set = library.sets.first { $0.id == id }
         return minutes == nil ? "Made \(Self.id(id)), called \(name). It is empty, with \(tracks.count) tracks to choose from on its bench. Plan it with build_set."
             : "Made \(Self.id(id)), called \(set?.name ?? name): a first version with \(set?.order.count ?? 0) of \(tracks.count) tracks, the rest on its bench. Look at it with get_set and mend what does not work."
+    }
+
+    private func startExport(_ input: [String: Any]) throws -> String {
+        let job = session.destinationExport
+        guard !job.running else { throw Refusal(text: "Export in progress. Use export_status.") }
+        let device = try word(input, "device")
+        guard device == "mac" || device == "local" || device.hasPrefix("usb") else {
+            throw Refusal(text: "Use a device id from rekordbox_usb, mac or local.")
+        }
+        let item: DJSetExport.Item
+        let lists: [(String, [URL])]
+        let selected = try source(input)
+        switch selected.id {
+        case .folder(let url):
+            item = .list(url)
+            lists = [(selected.name, selected.tracks)]
+        case .group(let group):
+            item = .group(group)
+            lists = session.playlists(in: group).map { (session.listName($0), session.folders[$0] ?? []) }
+        default: throw Refusal(text: "For a rekordbox playlist use rekordbox_export_usb.")
+        }
+        guard !lists.isEmpty, !lists.contains(where: { $0.1.isEmpty }), input["name"] == nil || lists.count == 1 else {
+            throw Refusal(text: "Choose nonempty playlists. A custom name needs one playlist.")
+        }
+        job.export(item, sources: lists, name: input["name"] as? String ?? lists[0].0, destination: device,
+                   compatible: input["compatible"] as? Bool ?? true, session: session, store: store)
+        return "Started \(job.jobID). Confirm on the Mac. Use export_status to check the result."
+    }
+
+    private func exportStatus(_ input: [String: Any]) throws -> String {
+        let job = session.destinationExport
+        guard !job.jobID.isEmpty else { return "No app export in this session." }
+        if let id = input["job"] as? String, id != job.jobID { throw Refusal(text: "Unknown job. Only the latest app export is available.") }
+        let heading = "\(job.jobID) | \(job.playlistNames) | \(job.destination)"
+        if job.running {
+            let count = job.step.total > 0 ? " \(job.step.current)/\(job.step.total)" : ""
+            return "\(heading) | \(job.step.title)\(count) | \(Int(-job.started.timeIntervalSinceNow))s"
+        }
+        if let reply = job.receipt { return "\(heading) | verified | \(reply.destination ?? "") | \(reply.count ?? 0) tracks | \(reply.cues ?? 0) cues" }
+        return "\(heading) | not verified | \(job.problem ?? "")"
     }
 
     private func export(playlist input: [String: Any]) async throws -> String {

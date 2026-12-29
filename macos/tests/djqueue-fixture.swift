@@ -1,5 +1,5 @@
 // Run from the repository root:
-// swiftc -swift-version 6 macos/Mocawave/DJAnalysisQueue.swift macos/tests/djqueue-fixture.swift -o /tmp/djqueue-fixture
+// swiftc -swift-version 6 macos/Mocawave/Camelot.swift macos/Mocawave/DJAnalysisQueue.swift macos/tests/djqueue-fixture.swift -o /tmp/djqueue-fixture
 // /tmp/djqueue-fixture
 import AVFoundation
 import CryptoKit
@@ -133,10 +133,12 @@ private actor ReadGate {
         activeQueue.enqueue([activeFile, activeFile], refreshActive: true)
         activeQueue.enqueue([activeFile], refreshActive: true)
         precondition(activeQueue.pending == [activeFile])
+        precondition(activeQueue.active == activeFile && activeQueue.batchTotal == 1)
         await gate.unblock()
         while !activeQueue.pending.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
         precondition(activeQueue.results[activeFile]?.duration == 3)
         precondition(activeQueue.failed.isEmpty)
+        precondition(activeQueue.active == nil)
         let calls = await gate.calls
         precondition(calls == 2)
         try FileManager.default.copyItem(at: good, to: missing)

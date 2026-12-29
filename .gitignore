@@ -5,3 +5,6 @@
 cloud.env
 .DS_Store
 __pycache__/
+
+# Optional local USB exporter (installed separately).
+/api/.local/

@@ -133,6 +133,32 @@ def rekordbox(_):
     return found
 
 
+def export_destination(body, emit=None):
+    python = READER / ".venv/bin/python"
+    if not python.exists():
+        raise Failure("no_reader", "To read rekordbox, run zsh scripts/setup-rekordbox.zsh in Terminal, once.")
+    command = [str(python), "-B", str(Path(__file__).with_name("rekordbox_mcp.py"))]
+    if emit:
+        command.append("--progress")
+    result = None
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, env=environment()) as process:
+        with process.stdin:
+            json.dump(["app_export", body], process.stdin)
+        for line in process.stdout:
+            event = json.loads(line)
+            if "phase" in event:
+                if emit:
+                    emit(event)
+            else:
+                result = event
+    if process.returncode or not result:
+        raise Failure("failed", "Export not verified. Check the destination before retrying.")
+    if result.get("error"):
+        raise Failure("export", result["error"])
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -228,7 +254,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(413, {"error": "too_big", "message": "This request is too big."})
             body = json.loads(self.rfile.read(size))
             route, _, key = self.path[1:].partition("/")
-            if route == "chat" and not key:
+            if route == "rekordbox" and key == "export":
+                if self.headers.get("Accept") == "application/x-ndjson":
+                    return self.export_stream(body)
+                try:
+                    self.reply(200, export_destination(body))
+                except Failure as failure:
+                    self.reply(422, failure.told())
+            elif route == "chat" and not key:
                 self.chat(body)
             elif route in ("tags", "folders", "listen", "measure", "parts", "sections", "waves", "settings", "chats", "rekordbox", "plan") and not key:
                 started = time.monotonic()
@@ -267,6 +300,31 @@ class Handler(BaseHTTPRequestHandler):
 
     def mcp(self, tools, call, body, instructions=None):
         self.reply(*protocol.answer(body, tools, call, self.headers, instructions))
+
+    def export_stream(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        connected = True
+
+        def send(event):
+            nonlocal connected
+            if connected:
+                try:
+                    self.wfile.write(json.dumps(event).encode() + b"\n")
+                    self.wfile.flush()
+                except OSError:
+                    # Keep draining the reader so a closed window cannot interrupt a save.
+                    connected = False
+
+        try:
+            send(export_destination(body, send))
+        except Failure as failure:
+            send(failure.told())
+        except Exception:
+            send({"error": "failed", "message": "Export not verified. Check the destination before retrying."})
 
     def direct(self, body):
         """Astra looks for new music and says what it is doing. It stops when the app goes away."""

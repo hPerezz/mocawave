@@ -81,7 +81,9 @@ final class DJSignalQueue: ObservableObject {
 
     private var labelWork: [URL] = [], shapeWork: [(URL, Int?)] = []
     private var askedLabels = Set<URL>(), askedShapes = Set<URL>()
-    private var labelling = false, shaping = false
+    @Published private(set) var labellingTrack: URL?
+    private var labelling: Bool { labellingTrack != nil }
+    private var shaping = false
     private let file: URL
     private var bookFile: URL { file.deletingLastPathComponent().appendingPathComponent("DJTags.json") }
     private var sortTask: Task<Void, Never>?
@@ -96,7 +98,9 @@ final class DJSignalQueue: ObservableObject {
     private var askedMeasure = Set<URL>()
     private var hearWork: [(url: URL, row: [String: Any])] = []
     private var askedHear = Set<URL>(), unlabelled = Set<URL>()
-    private var hearing = 0, earsKnown = false
+    @Published private(set) var listeningTracks: [URL] = []
+    private var hearing: Int { listeningTracks.count }
+    private var earsKnown = false
 
     /// What a set or a click asked for: it goes first, and does not stop with the rest.
     private var wanted = Set<URL>()
@@ -557,7 +561,7 @@ final class DJSignalQueue: ObservableObject {
         guard ready.count == min(size, open.count) || !labelsRun else { return }
         let batch = ready.map { hearWork[$0] }
         for index in ready.reversed() { hearWork.remove(at: index) }
-        hearing = batch.count
+        listeningTracks = batch.map(\.url)
         Task {
             do {
                 let found = try await DJSetAgent.listen(batch.enumerated().map { index, item in
@@ -573,12 +577,12 @@ final class DJSignalQueue: ObservableObject {
                 write(next, to: heardFile)
                 keep(found.sounds, of: batch.map(\.url))
                 for (index, item) in batch.enumerated() { if let sections = found.sections["t\(index + 1)"] { await CueStore.shared.hear(sections, in: item.url) } }
-                hearing = 0
+                listeningTracks = []
                 if let problem = found.problem {
                     stopHearing(problem, asking: batch.map(\.url).filter { heard[$0] == nil })
                 } else { nextHear() }
             } catch {
-                hearing = 0
+                listeningTracks = []
                 stopHearing(error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "Moca could not listen. Try again.")), asking: batch.map(\.url))
             }
         }
@@ -674,10 +678,10 @@ final class DJSignalQueue: ObservableObject {
 
     private func nextLabel() {
         guard !labelling, let url = take(1, from: &labelWork).batch.first else { return }
-        labelling = true
+        labellingTrack = url
         Task {
             let state = await TrackInfoClient.shared.fetch(url) { _ in }
-            labelling = false
+            labellingTrack = nil
             switch state {
             case .ready(let info):
                 var energy: Int?

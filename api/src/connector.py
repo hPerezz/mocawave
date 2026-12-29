@@ -2,7 +2,7 @@
 """Mocawave's connector for the chats on this Mac: Claude Code, Claude Desktop, Codex, the ChatGPT app, any MCP client.
 
 The chat starts this program and talks to it over standard input and output, one JSON message a line. Presenting itself
-and listing the tools need nothing else running. A tool call goes to Moca, on 127.0.0.1, which passes it to the app.
+and listing the tools need nothing else running. Local rekordbox tools use the reader directly. Other tools go to Moca on 127.0.0.1.
 Moca is started when it is off; the app is not: only the tool open_mocawave does that.
 
 scripts/setup-chats.zsh adds it to the chats. By hand: python3 api/src/connector.py
@@ -14,7 +14,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True   # it may live inside the app, which must stay as it was signed
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import protocol  # noqa: E402
-from config.settings import PORT, STARTER, TOOL_TIMEOUT  # noqa: E402
+from config.settings import PORT, READER, STARTER, TOOL_TIMEOUT  # noqa: E402
 import tools  # noqa: E402
 
 MOCA = f"http://127.0.0.1:{PORT}"
@@ -43,7 +43,30 @@ def awake():
         return False
 
 
+def rekordbox(name, given):
+    python = READER / ".venv/bin/python"
+    if not python.exists():
+        return {"text": "Run zsh scripts/setup-rekordbox.zsh first.", "error": True}
+    try:
+        # No HTTP route, file path argument or credentials from the chat. Do not kill a write mid-commit.
+        done = subprocess.run([str(python), "-B", str(Path(__file__).with_name("rekordbox_mcp.py"))],
+                              input=json.dumps([name, given]), text=True, capture_output=True,
+                              timeout=None if name in ("rekordbox_write_playlist", "rekordbox_export_usb") else TOOL_TIMEOUT)
+        result = json.loads(done.stdout)
+        if "error" in result:
+            return {"text": result["error"], "error": True}
+        return {"text": done.stdout.strip(), "error": False}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {"text": "No verified result from rekordbox. Check the library before retrying.", "error": True}
+
+
+def catalogue():
+    return tools.OUTSIDE + tools.LOCAL_REKORDBOX
+
+
 def call(name, given):
+    if any(t["name"] == name for t in tools.LOCAL_REKORDBOX):
+        return rekordbox(name, given)
     if not awake():
         return {"text": OFF, "error": True}
     try:
@@ -62,7 +85,7 @@ def say(message):
 def watch(every=2):
     """A chat stays open for hours. When Mocawave is updated meanwhile, read the tools again and tell the chat."""
     file = Path(tools.__file__)
-    seen, told = file.stat().st_mtime_ns, tools.OUTSIDE
+    seen, told = file.stat().st_mtime_ns, catalogue()
     while True:
         time.sleep(every)
         try:
@@ -73,8 +96,8 @@ def watch(every=2):
         except Exception:   # half written, or away for a moment: look again
             continue
         seen = now
-        if greeted.is_set() and tools.OUTSIDE != told:
-            told = tools.OUTSIDE
+        if greeted.is_set() and catalogue() != told:
+            told = catalogue()
             say({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 
 
@@ -84,7 +107,7 @@ def handle(line):
     except ValueError:
         reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "This is not JSON."}}
     else:
-        _, reply = protocol.answer(message, tools.OUTSIDE, call, instructions=tools.INSTRUCTIONS, tells=True)
+        _, reply = protocol.answer(message, catalogue(), call, instructions=tools.INSTRUCTIONS, tells=True)
         if isinstance(message, dict) and message.get("method") == "notifications/initialized":
             greeted.set()
     if reply:

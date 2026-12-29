@@ -8734,6 +8734,666 @@
           }
         }
       }
+    },
+    "Export not verified. Check the destination before retrying.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a exportação. Confira o destino antes de tentar de novo."
+          }
+        }
+      }
+    },
+    "Destinations": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destinos"
+          }
+        }
+      }
+    },
+    "Waiting for confirmation or exporting…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando confirmação ou exportando…"
+          }
+        }
+      }
+    },
+    "Keep rekordbox closed and the drive connected.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o rekordbox fechado e o pendrive conectado."
+          }
+        }
+      }
+    },
+    "Export verified": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportação verificada"
+          }
+        }
+      }
+    },
+    "Open rekordbox to see the playlists. Analyze newly added tracks there.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o rekordbox para ver as playlists e analisar as faixas novas."
+          }
+        }
+      }
+    },
+    "Eject in Finder before unplugging.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ejete pelo Finder antes de desconectar."
+          }
+        }
+      }
+    },
+    "Export again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar de novo"
+          }
+        }
+      }
+    },
+    "Refresh USB drives": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar pendrives"
+          }
+        }
+      }
+    },
+    "Playlist name": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome da playlist"
+          }
+        }
+      }
+    },
+    "Destination": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destino"
+          }
+        }
+      }
+    },
+    "Local · rekordbox": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local · rekordbox"
+          }
+        }
+      }
+    },
+    "Drive disconnected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pendrive desconectado"
+          }
+        }
+      }
+    },
+    "USB folder on this Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasta USB neste Mac"
+          }
+        }
+      }
+    },
+    "Creates playlists and adds missing tracks to rekordbox. A backup is saved first. Existing cues stay unchanged.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cria as playlists e adiciona ao rekordbox as faixas que faltam. Faz backup antes e mantém os cues existentes."
+          }
+        }
+      }
+    },
+    "No USB drive connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum pendrive conectado"
+          }
+        }
+      }
+    },
+    "%@ · %@ free": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ livres"
+          }
+        }
+      }
+    },
+    "Use a writable FAT32 or exFAT drive.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use um pendrive gravável em FAT32 ou exFAT."
+          }
+        }
+      }
+    },
+    "This drive already contains files. Use an empty drive or export to a new USB folder on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este pendrive já tem arquivos. Use um pendrive vazio ou crie uma pasta USB neste Mac."
+          }
+        }
+      }
+    },
+    "USB exporter unavailable. Run scripts/setup-rekordbox-usb.zsh.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportador USB indisponível. Rode scripts/setup-rekordbox-usb.zsh."
+          }
+        }
+      }
+    },
+    "Choose a FAT32 drive for the XDJ-RR.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um pendrive FAT32 para o XDJ-RR."
+          }
+        }
+      }
+    },
+    "Stereo WAV copies at 44.1 kHz, 16-bit. About 10.6 MB per minute.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópias WAV estéreo de 44,1 kHz e 16 bits. Cerca de 10,6 MB por minuto."
+          }
+        }
+      }
+    },
+    "Keeps original formats. Check your player’s audio support.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantém os formatos originais. Confira se o player aceita esses arquivos."
+          }
+        }
+      }
+    },
+    "Quit rekordbox first": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o rekordbox antes"
+          }
+        }
+      }
+    },
+    "Save XML and .m3u8 instead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar arquivos XML e .m3u8"
+          }
+        }
+      }
+    },
+    "Could not scan USB drives. Check Moca and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível consultar os pendrives. Verifique a Moca e tente novamente."
+          }
+        }
+      }
+    },
+    "Quit rekordbox before preparing or saving a playlist.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o rekordbox antes de preparar ou salvar uma playlist."
+          }
+        }
+      }
+    },
+    "Close rekordbox before exporting.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o rekordbox antes de exportar."
+          }
+        }
+      }
+    },
+    "The playlist repeats a track.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há uma faixa repetida na playlist."
+          }
+        }
+      }
+    },
+    "An audio file is missing or unavailable.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um arquivo de áudio está ausente ou indisponível."
+          }
+        }
+      }
+    },
+    "This name is already used in that folder.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe uma playlist ou pasta com esse nome. Escolha outro nome."
+          }
+        }
+      }
+    },
+    "No rekordbox library found.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não encontrei uma biblioteca do rekordbox neste Mac."
+          }
+        }
+      }
+    },
+    "Export cancelled.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportação cancelada."
+          }
+        }
+      }
+    },
+    "Cancelled. Nothing saved.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelado. Nada foi salvo."
+          }
+        }
+      }
+    },
+    "Could not process this rekordbox library. Check its version and permissions.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não consegui acessar esta biblioteca do rekordbox. Confira a versão e as permissões."
+          }
+        }
+      }
+    },
+    "USB operation failed. Check device, source files and free space.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A operação USB falhou. Confira o pendrive, os arquivos e o espaço livre."
+          }
+        }
+      }
+    },
+    "Install ffmpeg for XDJ-RR compatibility.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instale o ffmpeg para usar o perfil do XDJ-RR."
+          }
+        }
+      }
+    },
+    "Check write access, FAT32 or exFAT format, and the existing DJ library.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira a permissão de escrita, o formato FAT32 ou exFAT e a biblioteca do pendrive."
+          }
+        }
+      }
+    },
+    "Adds new playlists without replacing existing ones. Backs up both indexes on this Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adiciona playlists sem substituir as existentes. Salva uma cópia dos dois índices neste Mac."
+          }
+        }
+      }
+    },
+    "This playlist name already exists on the USB. Choose another name.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe uma playlist com esse nome no pendrive. Escolha outro nome."
+          }
+        }
+      }
+    },
+    "USB database is busy. Quit rekordbox, then retry.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O índice está em uso. Feche o rekordbox e tente novamente."
+          }
+        }
+      }
+    },
+    "USB changed during export. Check the drive and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O pendrive mudou durante a exportação. Confira a unidade e tente de novo."
+          }
+        }
+      }
+    },
+    "USB indexes could not be verified. The original library was not replaced.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não consegui verificar os índices USB. A biblioteca original foi mantida."
+          }
+        }
+      }
+    },
+    "Export not completed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportação não concluída"
+          }
+        }
+      }
+    },
+    "Keep rekordbox closed until the export finishes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha o rekordbox fechado até a exportação terminar."
+          }
+        }
+      }
+    },
+    "Waiting for confirmation…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando confirmação…"
+          }
+        }
+      }
+    },
+    "Converting to WAV": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convertendo para WAV"
+          }
+        }
+      }
+    },
+    "Checking the collection": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferindo a coleção"
+          }
+        }
+      }
+    },
+    "Adding to rekordbox": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionando ao rekordbox"
+          }
+        }
+      }
+    },
+    "Analyzing audio": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analisando áudio"
+          }
+        }
+      }
+    },
+    "Preparing track data": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando dados das faixas"
+          }
+        }
+      }
+    },
+    "Copying tracks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiando faixas"
+          }
+        }
+      }
+    },
+    "Updating DJ libraries": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizando bibliotecas de DJ"
+          }
+        }
+      }
+    },
+    "Verifying export": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando exportação"
+          }
+        }
+      }
+    },
+    "Saving backup": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando backup"
+          }
+        }
+      }
+    },
+    "Saving to destination": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando no destino"
+          }
+        }
+      }
+    },
+    "Preparing export": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando exportação"
+          }
+        }
+      }
+    },
+    "Reading track info": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lendo dados das faixas"
+          }
+        }
+      }
+    },
+    "Listening interrupted": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuta interrompida"
+          }
+        }
+      }
+    },
+    "Finding voices and solos": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identificando vozes e solos"
+          }
+        }
+      }
+    },
+    "Show activity": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar atividades"
+          }
+        }
+      }
+    },
+    "Activity": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atividades"
+          }
+        }
+      }
+    },
+    "Preparing cues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando cues"
+          }
+        }
+      }
+    },
+    "Cues off · Change settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cues desativados · Alterar ajustes"
+          }
+        }
+      }
+    },
+    "Includes memory cues and hot cues from analysis.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclui memory cues e hot cues da análise."
+          }
+        }
+      }
+    },
+    "Import the XML for cues. M3U8 only saves track order.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importe o XML para trazer os cues. O M3U8 só salva a ordem das faixas."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

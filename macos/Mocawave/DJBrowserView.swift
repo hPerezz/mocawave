@@ -35,6 +35,7 @@ final class DJBrowserSession: ObservableObject {
     @Published var importsInProgress = 0
     let playlistOrder = DJPlaylistOrder()
     let shelf = DJPlaylistShelf()
+    let destinationExport = DJDestinationExport()
     let queue = DJAnalysisQueue()
     let waveformQueue = DJWaveformQueue()
     let grooves = DJGrooveQueue()
@@ -784,14 +785,6 @@ struct DJBrowserView: View {
                     } else {
                         Text(libraryTitle).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     }
-                    if !session.sidebarVisible {
-                        if session.importsInProgress > 0 {
-                            ProgressView().controlSize(.small)
-                        } else if let feedback = session.importFeedback {
-                            Text(feedback).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                            if let back = session.takeBack { Button("Undo", action: back).controlSize(.small) }
-                        }
-                    }
                     Spacer()
                     searchField.frame(maxWidth: 264).background(diskWatch)
                 }
@@ -838,6 +831,7 @@ struct DJBrowserView: View {
                     trackList
                     tableFooter
                 }
+                DJActivityFooter(session: session, job: session.destinationExport)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -969,12 +963,6 @@ struct DJBrowserView: View {
                 sourceRow("Discover", icon: "binoculars", count: nil, source: .discover, tint: MocaTheme.suggested)
                 if store.usesTabs { sourceRow(String(localized: "Open tracks"), icon: "rectangle.on.rectangle", count: openTracks.count, source: .opened) }
             }
-            if !session.queue.failed.isEmpty {
-                Text("\(session.queue.failed.count) tracks could not be read")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 10)
-            }
             if !liveSets.sets.isEmpty {
                 DJSidebarSection(title: "Sets", open: $showsSets) { if !liveSets.archived.isEmpty { archivedButton } }
                 if showsSets { setRows }
@@ -1006,17 +994,6 @@ struct DJBrowserView: View {
             }
             Spacer(minLength: 8)
             DJListening(session: session, signals: session.signals)
-            if session.importsInProgress > 0 {
-                ProgressView("Importing…").controlSize(.small)
-            }
-            if let feedback = session.importFeedback {
-                Text(feedback)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("libraryImportFeedback")
-                if let back = session.takeBack { Button("Undo", action: back).controlSize(.small) }
-            }
             if session.allTracks.isEmpty {
                 Button(action: pickFilesAndFolders) {
                     VStack(spacing: 8) {
@@ -1080,12 +1057,6 @@ struct DJBrowserView: View {
             if session.playlistStore.unavailableCount > 0 {
                 Text("Some saved playlists are unavailable.")
                     .font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
-            }
-            if session.bookmarkError {
-                Text("Some items could not be saved for the next session.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 10)
             }
     }
 

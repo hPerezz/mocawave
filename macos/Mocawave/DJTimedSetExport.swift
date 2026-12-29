@@ -41,9 +41,13 @@ nonisolated enum DJTimedSetExport {
     }
 
     /// The order alone, for any other player. A list exported again replaces its own file. The lists of one folder go together.
-    static func saveList(name: String, paths: [String], group: String? = nil, musicRoot: URL) throws -> URL {
+    static func saveList(name: String, paths: [String], tracks: [DJRekordboxXML.Track] = [], group: String? = nil, musicRoot: URL) throws -> URL {
         let base = safeName(name), folder = musicRoot.appendingPathComponent("Mocawave/Exports/\(group.map(safeName) ?? base)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if !tracks.isEmpty {
+            let xml = try DJRekordboxXML.encode(name: name, tracks: tracks)
+            try xml.write(to: folder.appendingPathComponent("\(base).xml"), options: .atomic)
+        }
         try Data((paths.joined(separator: "\n") + "\n").utf8).write(to: folder.appendingPathComponent("\(base).m3u8"), options: .atomic)
         return folder
     }
@@ -152,8 +156,10 @@ nonisolated enum DJTimedSetExport {
             if timed, index > 0, let low = mine?.low, let before = parts[entries[index - 1].url.standardizedFileURL]?.low, let gap = lowGap(before, low) {
                 enter += " " + gap
             }
-            let start = mine?.onBar(entry.cueIn) ?? entry.cueIn
-            if timed || entry.sureIn || start > 0 {
+            let intro = (cues[entry.url] ?? cues[url] ?? []).first { $0.kind == .intro && $0.isManual && $0.time >= 0 && $0.time < duration }
+            let start = (!timed ? intro?.time : nil) ?? mine?.onBar(entry.cueIn) ?? entry.cueIn
+            if !timed && intro != nil { enter = intro?.label ?? "IN" }
+            if start >= 0 && start < duration {
                 add(start, enter)
                 pad(.enter, start, enter)
             }

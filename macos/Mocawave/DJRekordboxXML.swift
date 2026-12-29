@@ -163,7 +163,7 @@ nonisolated enum DJRekordboxXML {
         }
     }
 
-    private static func kindLabel(_ kind: CueKind) -> String {
+    static func kindLabel(_ kind: CueKind) -> String {
         switch kind {
         case .intro: return "Intro"
         case .build: return "Build"
@@ -260,5 +260,22 @@ nonisolated enum DJRekordboxClock {
         // Files that LAME itself wrote also keep the frame that holds this header.
         let extra = frame[encoder..<(encoder + 4)].elementsEqual(Array("LAME".utf8)) ? 1152 : 0
         return (decoder + Double(delay + extra)) / rate
+    }
+}
+
+extension DJRekordboxXML.Track {
+    /// USB analysis uses milliseconds and pad letters. A converted WAV has no MP3 clock offset.
+    func deviceCues(offset: Double) -> [[String: Any]] {
+        guard let duration, duration > 0 else { return [] }
+        var points: [[String: Any]] = []
+        for cue in cues where cue.time.isFinite && cue.time >= 0 && cue.time < duration {
+            let label = cue.label ?? DJRekordboxXML.kindLabel(cue.kind)
+            points.append(["type": "memory", "comment": label, "timeMs": max(0, Int((cue.time + offset) * 1000))])
+        }
+        for cue in hot where cue.time.isFinite && cue.time >= 0 && cue.time < duration {
+            points.append(["type": "hot", "slot": cue.code.letter, "comment": cue.label ?? cue.code.name,
+                           "timeMs": max(0, Int((cue.time + offset) * 1000))])
+        }
+        return points
     }
 }

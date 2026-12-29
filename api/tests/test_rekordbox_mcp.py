@@ -1,0 +1,288 @@
+"""Run with the reader's Python. Only a temporary SQLite fixture is ever edited."""
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+import wave
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+if not importlib.util.find_spec("pyrekordbox"):
+    raise unittest.SkipTest("Run with the optional rekordbox reader Python")
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import rekordbox_mcp as rb
+import rekordbox_usb as usb
+import rekordbox_append as append
+from pyrekordbox.masterdb import models as m
+from sqlalchemy import MetaData, create_engine
+from sqlalchemy.orm import Session
+
+
+def row(kind, **values):
+    return kind(created_at=datetime(2026, 1, 1), updated_at=datetime(2026, 1, 1), **values)
+
+
+def fixture(path):
+    engine = create_engine(f"sqlite:///{path}")
+    # pyrekordbox infers NOT NULL from type hints for fields the real schema allows to be empty.
+    schema = MetaData()
+    for table in m.Base.metadata.tables.values():
+        copy = table.to_metadata(schema)
+        for column in copy.columns:
+            if not column.primary_key:
+                column.nullable = True
+    schema.create_all(engine)
+    with Session(engine) as session:
+        session.add(row(m.AgentRegistry, registry_id="localUpdateCount", int_1=10, date_1=datetime(2026, 1, 1), date_2=datetime(2026, 1, 1)))
+        session.add(row(m.DjmdPlaylist, ID="10", Seq=1, ParentID="root", Name="Sets", Attribute=1, UUID="f"))
+        session.add(row(m.DjmdPlaylist, ID="11", Seq=2, ParentID="root", Name="Smart", Attribute=4, UUID="p"))
+        session.add(row(m.DjmdHistory, ID="99", Name="Night", Attribute=0, UUID="h"))
+        for i in ("1", "2", "3"):
+            session.add(row(m.DjmdContent, ID=i, Title="Título " + i, FolderPath=f"/Music/{i}.wav",
+                            BPM=12150, Rating=int(i), UUID="c" + i, rb_local_deleted=int(i == "3")))
+        for n, song in enumerate(("2", "1", "2")):
+            session.add(row(m.DjmdSongHistory, ID=str(n), HistoryID="99", ContentID=song, TrackNo=n+1, UUID=f"s{n}"))
+        session.commit()
+    engine.dispose()
+    path.with_name(rb.XML).write_text('''<MASTER_PLAYLIST Version="3.0.0" AutomaticSync="0">
+        <PRODUCT Name="rekordbox" Version="7"/><PLAYLISTS>
+        <NODE Id="A" ParentId="0" Attribute="1" Timestamp="1234567890000" Lib_Type="0" CheckType="0"/>
+        <NODE Id="B" ParentId="0" Attribute="4" Timestamp="1234567890000" Lib_Type="0" CheckType="0"/>
+        </PLAYLISTS></MASTER_PLAYLIST>''')
+
+
+MARKERS = [dict(type="memory", comment="IN", timeMs=0), dict(type="hot", slot="A", timeMs=0, comment="IN"),
+           dict(type="hot", slot="H", timeMs=6700, comment="OUT")]
+
+
+class PlaylistTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "master.db"
+        fixture(self.path)
+        # Test exports are confined to this fixture, even when the real DJ app is running.
+        original_cli = usb.cli
+        def fixture_cli(*args, request=None):
+            if args[0] == "export":
+                self.assertTrue(Path(args[args.index("--to") + 1]).resolve().is_relative_to(self.path.parent.resolve()))
+                request = {**request, "options": {**request["options"], "allowRekordboxRunning": True}}
+            return original_cli(*args, request=request)
+        cli_patch = patch.object(usb, "cli", side_effect=fixture_cli)
+        cli_patch.start()
+        self.addCleanup(cli_patch.stop)
+        for change in (patch.dict(os.environ, MOCA_REKORDBOX_DB=str(self.path), MOCA_REKORDBOX_PLAIN="1"),
+                       patch.object(rb, "BACKUPS", self.path.parent / "backups"),
+                       patch.object(rb, "confirm", return_value=True),
+                       patch.object(rb, "get_rekordbox_pid", return_value=0),
+                       patch("pyrekordbox.masterdb.database.get_rekordbox_pid", return_value=0)):
+            change.start()
+            self.addCleanup(change.stop)
+        self.before = rb.fingerprint(self.path)
+        self.args = dict(name="Noite", folder="r10", tracks=["rb2"])
+
+    def test_read(self):
+        result = rb.run("rekordbox_search", dict(query="TÍTULO", stars_min=2, bpm_min=121.5, bpm_max=121.5))
+        self.assertEqual([r["id"] for r in result["items"]], ["rb2"])
+        self.assertEqual(rb.run("rekordbox_history", {})["items"][0]["count"], 3)
+        history = rb.run("rekordbox_history", dict(id="h99", offset=1))
+        self.assertEqual([r["id"] for r in history["items"]], ["rb1", "rb2"])
+        self.assertEqual(rb.fingerprint(self.path), self.before)
+
+    def test_create_and_append(self):
+        def nodes():
+            return [e.attrib for e in ElementTree.parse(self.path.with_name(rb.XML)).iter("NODE")]
+        original = nodes()
+        plan = rb.run("rekordbox_preview_playlist", self.args)
+        self.assertFalse(plan["saved"])
+        self.assertEqual(rb.fingerprint(self.path), self.before)
+        saved = rb.run("rekordbox_write_playlist", dict(self.args, preview=plan["preview"]))
+        self.assertTrue(saved["saved"])
+        self.assertEqual(rb.fingerprint(rb.BACKUPS / saved["backup"] / "master.db"), self.before)
+        self.assertEqual(nodes()[:-1], original)
+        self.assertEqual(nodes()[-1]["ParentId"], "A")
+        tid = "t" + hashlib.sha256(b"/Music/1.wav").hexdigest()[:7]
+        add = dict(playlist=saved["playlist"], tracks=[tid])
+        preview = rb.run("rekordbox_preview_playlist", add)
+        rb.run("rekordbox_write_playlist", dict(add, preview=preview["preview"]))
+        result = rb.run("rekordbox_playlists", {"id": saved["playlist"]})
+        self.assertEqual([r["id"] for r in result["items"]], ["rb2", "rb1"])
+        self.assertEqual(nodes()[:-1], original)
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_preview_playlist", add)
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_preview_playlist", self.args)
+
+    def test_app_adds_two_playlists(self):
+        paths = []
+        with rb.database(self.path) as db:
+            for i in ("1", "2"):
+                file = self.path.parent.resolve() / (i + ".wav")
+                file.touch()
+                db.get_content(ID=i).FolderPath = str(file)
+                paths.append(dict(path=str(file), cues=MARKERS))
+            db.commit()
+        before = rb.fingerprint(self.path)
+        params = dict(destination="local", lists=[dict(name="A", tracks=paths), dict(name="B", tracks=paths[::-1])])
+        with patch.object(rb, "confirm", return_value=False):
+            self.assertRaises(rb.Refused, rb.app_export, params)
+        self.assertEqual(rb.fingerprint(self.path), before)
+        result = rb.app_export(params)
+        self.assertEqual((result["count"], result["imported"], result["cues"]), (2, 0, 6))
+        again = rb.app_export(dict(destination="local", lists=[dict(name="Another", tracks=paths)]))
+        self.assertEqual(again["cues"], 0)
+        with rb.database(self.path) as db:
+            self.assertEqual(rb.songs(db.get_playlist(Name="A").one()), ["1", "2"])
+            self.assertEqual(rb.songs(db.get_playlist(Name="B").one()), ["2", "1"])
+        self.assertRaises(rb.Refused, rb.app_export, params)
+        self.assertFalse(list(self.path.parent.rglob("*.m3u8")))
+
+    @unittest.skipUnless(usb.CLI.is_file() and shutil.which("ffmpeg"), "install rbx-cli and ffmpeg")
+    def test_xdj_rr(self):
+        root = self.path.parent.resolve()
+        source = root / "source.wav"
+        with wave.open(str(source), "wb") as w:
+            w.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+            w.writeframes(bytes(48000 * 2 * 10))
+        target = root / "fat32"
+        target.mkdir()
+        device = dict(id="usb-test", name="TEST", can_export=True, free=10**9, format="MS-DOS FAT32")
+        def fake_disk():
+            # macOS creates this exact sidecar on a FAT32 volume.
+            for stage in target.glob(".mocawave-*"):
+                (target / ("._" + stage.name)).touch()
+            return [(target, device)]
+        with patch.object(usb, "devices", side_effect=fake_disk), patch.object(rb, "ask", return_value=True), \
+             patch.object(usb, "get_rekordbox_pid", return_value=0):
+            params = dict(destination="usb-test", compatible=True, lists=[dict(name="RR", tracks=[dict(path=str(source), cues=MARKERS)])])
+            with patch.dict(device, format="ExFAT"):
+                self.assertRaises(rb.Refused, rb.app_export, params)
+            second = root / "second.wav"
+            shutil.copyfile(source, second)
+            params["lists"][0]["tracks"].append(dict(path=str(second)))
+            with patch.object(sys, "argv", ["rekordbox_mcp.py", "--progress"]), patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertTrue(rb.app_export(params)["saved"])
+            events = [json.loads(line) for line in output.getvalue().splitlines()]
+            phases = [e["phase"] for e in events]
+            self.assertLess(phases.index("confirm"), phases.index("wav"))
+            self.assertEqual(phases[-1], "publish")
+            for phase in ("wav", "analyze", "copy"):
+                steps = [e["current"] for e in events if e["phase"] == phase and e["total"] == 2]
+                self.assertEqual(steps, sorted(steps))
+                self.assertIn(1, steps)
+            self.assertIn("verify", phases)
+        usb.check_wav(next((target / "Contents").rglob("*.wav")))
+        with wave.open(str(source), "rb") as w:
+            self.assertEqual(w.getparams()[:3], (1, 2, 48000))
+
+    @unittest.skipUnless(usb.CLI.is_file() and shutil.which("ffmpeg"), "install rbx-cli and ffmpeg")
+    def test_append_preserves_playlists_and_rolls_back(self):
+        root = self.path.parent.resolve()
+        target = root / "usb"
+        target.mkdir()
+        source = root / "a.wav"
+        with wave.open(str(source), "wb") as w:
+            w.setparams((2, 2, 44100, 0, "NONE", "NONE"))
+            w.writeframes(bytes(44100 * 4 * 10))
+        device = dict(name="TEST", can_export=True, free=10**9, libraries=["PIONEER"], format="FAT32")
+        params = dict(destination="usb-test", compatible=True, lists=[dict(name="Old", tracks=[dict(path=str(source), cues=MARKERS)])])
+        with patch.object(usb, "device", return_value=(target, device)), patch.object(rb, "ask", return_value=True), \
+             patch.object(usb, "get_rekordbox_pid", return_value=0), patch.object(append, "BACKUPS", root / "usb-backups"), \
+             patch.object(append, "get_rekordbox_pid", return_value=0):
+            self.assertTrue(rb.app_export(params)["saved"])
+            device["existing"] = True
+            before = append.version(target)
+            (target / "keep.txt").write_text("untouched")
+            params["lists"][0]["name"] = "New"
+            replace = os.replace
+            def fail_second(src, dest):
+                if Path(dest) == target / append.CATALOG / "exportLibrary.db":
+                    raise OSError("injected failure")
+                return replace(src, dest)
+            with patch.object(os, "replace", side_effect=fail_second):
+                with self.assertRaisesRegex(rb.Refused, "restored"):
+                    rb.app_export(params)
+            self.assertEqual(append.version(target), before)
+            self.assertEqual(len(list(target.rglob("*.wav"))), 1)
+            result = rb.app_export(params)
+            self.assertEqual(result["cues"], 3)
+            with append.modern(target / append.CATALOG) as verify:
+                self.assertEqual(verify.get_cue().count(), 6)
+            backup = append.BACKUPS / result["backup"]
+            self.assertEqual(tuple(append.digest(backup / name) for name in append.INDEXES), before)
+            self.assertEqual((target / "keep.txt").read_text(), "untouched")
+            self.assertEqual(len(list(target.rglob("*.wav"))), 2)
+            self.assertEqual([p["name"] for p in usb.inspect(dict(device="usb-test"))["items"]], ["Old", "New"])
+            saved = append.version(target)
+            with self.assertRaisesRegex(rb.Refused, "already exists"):
+                rb.app_export(params)
+            self.assertEqual(append.version(target), saved)
+
+    def test_usb_protects_existing_volume(self):
+        with patch.object(usb, "device", return_value=(self.path.parent, {"can_export": False})), \
+             patch.object(usb, "CLI", self.path), patch.object(usb, "generate") as generate:
+            with self.assertRaisesRegex(rb.Refused, "Protected volume"):
+                usb.export({}, [], {"device": "usb-test"}, lambda _: True)
+            generate.assert_not_called()
+
+    @unittest.skipUnless(usb.CLI.is_file(), "install optional rbx-cli")
+    def test_usb_export(self):
+        # Simulate only the mounted volume and the confirmation. Use the real exporter and reader.
+        root = self.path.parent.resolve()
+        target = root / "usb"
+        target.mkdir()
+        with rb.database(self.path) as db:
+            for i in ("1", "2"):
+                file = root / (i + ".wav")
+                with wave.open(str(file), "wb") as w:
+                    w.setparams((2, 2, 44100, 0, "NONE", "NONE"))
+                    w.writeframes(bytes(44100 * 4 * (10 + int(i))))
+                db.get_content(ID=i).FolderPath = str(file)
+            db.commit()
+        playlist = rb.edit(self.path, dict(name="Teste", tracks=["rb2", "rb1"]), rb.fingerprint(self.path))
+        device = dict(id="usb-test", name="TEST", can_export=True, free=10**9, libraries=["PIONEER"])
+        with patch.object(usb, "devices", return_value=[(target, device)]), patch.object(rb, "ask", return_value=True), \
+             patch.object(usb, "get_rekordbox_pid", return_value=0), patch.object(usb, "EXPORTS", root / "local"):
+            for dest in ("mac", "usb-test"):
+                args = dict(device=dest, playlists=[playlist["playlist"]])
+                plan = rb.run("rekordbox_export_usb", args)
+                self.assertFalse(plan["saved"])
+                result = rb.run("rekordbox_export_usb", dict(args, preview=plan["preview"]))
+                self.assertTrue(result["saved"])
+                base = usb.EXPORTS / result["folder"] if dest == "mac" else target
+                for file in ("export.pdb", "exportLibrary.db"):
+                    self.assertTrue((base / "PIONEER/rekordbox" / file).is_file())
+            tree = rb.run("rekordbox_usb", dict(device="usb-test"))
+            tracks = rb.run("rekordbox_usb", dict(device="usb-test", playlist=tree["items"][0]["id"]))
+            self.assertEqual([x["title"] for x in tracks["items"]], ["Título 2", "Título 1"])
+
+    def test_refusals(self):
+        for changes in [dict(tracks=["rb3"]), dict(tracks=["rb1","rb1"]), dict(tracks=["rb1","rb123"]),
+                        dict(tracks=[]), dict(name=" "), dict(folder="r11"), dict(playlist="r10")]:
+            self.assertRaises(rb.Refused, rb.run, "rekordbox_preview_playlist", dict(self.args, **changes))
+        for playlist in ("r10", "r11"):
+            self.assertRaises(rb.Refused, rb.run, "rekordbox_preview_playlist", dict(playlist=playlist, tracks=["rb1"]))
+        plan = rb.run("rekordbox_preview_playlist", self.args)
+        write = dict(self.args, preview=plan["preview"])
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_write_playlist", dict(write, name="Different"))
+        with patch.object(rb, "confirm", return_value=False):
+            self.assertRaises(rb.Refused, rb.run, "rekordbox_write_playlist", write)
+        with patch.object(rb, "get_rekordbox_pid", return_value=33):
+            self.assertRaises(rb.Refused, rb.run, "rekordbox_write_playlist", write)
+        with patch.object(rb, "BACKUPS", self.path):
+            self.assertRaises(OSError, rb.run, "rekordbox_write_playlist", write)
+        self.assertEqual(rb.fingerprint(self.path), self.before)
+        with self.path.with_name(rb.XML).open("a") as f:
+            f.write(" ")
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_write_playlist", write)
+        self.assertFalse(rb.BACKUPS.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -70,7 +70,13 @@ second place to ask for the same thing. Moca stays as the helper that listens to
 The app is required today because the audio, the sets and rekordbox are on the Mac. As work moves to the cloud, a tool changes
 where it runs and keeps its name and arguments, so no chat has to be set up again.
 
-Limits that hold for every chat: rekordbox is only read, a set is never deleted, audio files are never changed, keys are never
+Local stdio adds seven rekordbox tools separately from HTTP. They query private snapshots, rehearse additive playlist edits and
+require confirmation on this Mac before saving or exporting. Device exports use a fresh folder on this Mac or a staging directory on the USB.
+When both indexes exist, Mocawave backs them up on the Mac, adds playlists to separate copies and verifies them before
+switching the indexes. The app requests NDJSON on `POST /rekordbox/export` to show per-stage progress in the library footer.
+Only the final verified reply can mark it saved. Closing the picker leaves the export and the status visible in the window.
+
+Limits that hold for every chat: a set is never deleted, source audio files are never changed, keys are never
 shown, and what costs money says the price and waits.
 
 ## Shipping only what's ready

@@ -7,6 +7,8 @@ trap 'rm -rf -- "$scratch"' EXIT
 {
     print 'import Foundation'
     print 'import Combine'
+    awk '/^nonisolated struct DJExportReply:/, /^}/' "$repo/macos/Mocawave/DJSetAgent.swift"
+    awk '/^struct DJSetExportView:/ { exit } { print }' "$repo/macos/Mocawave/DJExportDestination.swift"
     # Substitute only storage initializers so the actual model logic runs without touching user preferences or caches.
     awk '
         /^@MainActor$/ { extracting = 1 }
@@ -49,7 +51,15 @@ extension DJBrowserSession { func discoverFiles(_ start: Int) -> [[String: Strin
 @MainActor final class DJOrganizing {}
 struct DJPlacePreview {}
 nonisolated enum AppDelegate { static let hosting = true }
+enum DJSetExport { enum Item: Equatable { case list(URL) } }
 enum DJSetAgent {
+    @MainActor static func exportDestination(_ request: [String: Any], progress: (@MainActor (DJExportReply.Step) -> Void)? = nil) async throws -> DJExportReply {
+        if request["destination"] as? String == "usb-test" {
+            progress?(.init(phase: "copy", current: 1, total: 2))
+            return DJExportReply(saved: true, destination: "USB", count: 2)
+        }
+        throw Problem(code: "failed", message: "Drive disconnected")
+    }
     struct Problem: Error { let code, message: String }
     static func rekordbox() async throws -> DJRekordboxBook { throw Problem(code: "offline", message: "") }
 }
@@ -127,6 +137,22 @@ enum DJSetAgent {
         for track in [a, b, outside] { try Data().write(to: track) }
         try Data("#EXTM3U\nB.wav\nA.wav\nC.wav\n\(outside.path)\n".utf8).write(to: playlist)
         let session = DJBrowserSession()
+        // The export lives in the window even when its popover is closed or reset.
+        let job = session.destinationExport
+        job.start(.list(playlist), destination: "usb-test", compatible: true, lists: [["name": "Set"]], session: session)
+        job.dismissNotice()
+        precondition(job.running && job.showNotice)
+        while job.running { await Task.yield() }
+        precondition(job.step == .init(phase: "copy", current: 1, total: 2))
+        job.clear()
+        precondition(job.showNotice && job.receipt?.count == 2 && job.playlistNames == "Set")
+        job.dismissNotice()
+        precondition(!job.showNotice)
+        job.start(.list(playlist), destination: "usb-offline", compatible: true, lists: [["name": "Set"]], session: session)
+        precondition(job.step.phase == "prepare" && job.step.total == 0)
+        while job.running { await Task.yield() }
+        precondition(job.showNotice && job.receipt == nil && job.problem == "Drive disconnected")
+        print("PASS: window export notice survives picker reset and shows success and failure")
         scan(folder, into: session)
         precondition(session.playlistURLs == [playlist])
         precondition(Set(session.folders.keys) == [folder, playlist])

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Writes the set or playlist for rekordbox and says how to bring it in: rekordbox never picks a file up by itself.
-struct DJSetExportView: View {
+struct DJExportFilesView: View {
     let session: DJBrowserSession
     let store: TabStore
     @ObservedObject var library: DJLiveSetStore
@@ -61,8 +61,7 @@ struct DJSetExportView: View {
             .tip("Makes copies in Music › Mocawave › Same volume, around 100 MB a track, and mends cut peaks. Your files stay as they are. rekordbox shows the copies as new tracks.")
         }
         .font(.system(size: 12))
-        .padding(14).frame(width: 300, alignment: .leading)
-        .solidPopover()
+
         // Again when the volume option changes, and once the voices are found.
         .task(id: "\(level) \(round)") { await export() }
         .onChange(of: signals.parting == nil) { if $0 { round += 1 } }
@@ -104,6 +103,9 @@ struct DJSetExportReady: View {
             }
             Spacer(minLength: 8)
             more
+        }
+        if cues != .none {
+            Text("Import the XML for cues. M3U8 only saves track order.").font(.caption).foregroundStyle(.secondary)
         }
         if result.left > 0 {
             Label("\(result.left) left out, their files were not found", systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)

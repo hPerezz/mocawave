@@ -1,5 +1,27 @@
 import Foundation
 
+nonisolated struct DJExportReply: Decodable, Sendable {
+    struct Step: Decodable, Equatable, Sendable {
+        let phase: String
+        var current = 0
+        var total = 0
+    }
+
+    struct Device: Decodable, Identifiable, Sendable {
+        let id, name: String
+        let format: String?
+        let free: Int64?
+        let can_export: Bool
+        let existing: Bool?
+    }
+    var devices: [Device]?
+    var exporter_installed: Bool?
+    var saved: Bool?
+    var folder, destination: String?
+    var count: Int?
+    var cues: Int?
+}
+
 /// The line to Moca, the AI agent on this Mac, and the rules that turn its plans into valid sets. Only
 /// text about the tracks is sent: titles, styles, tempo, key, energy and lengths. Only `listen` names files, and only
 /// when the artist saved an OpenAI key does the helper send their sound out.
@@ -75,9 +97,9 @@ nonisolated enum DJSetAgent {
     }
 
     /// A request with one answer.
-    private static func ask<Answer: Decodable>(_ path: String, _ body: [String: Any]) async throws -> Answer {
+    private static func ask<Answer: Decodable>(_ path: String, _ body: [String: Any], timeout: TimeInterval = 600) async throws -> Answer {
         do {
-            let call = try request(path, body, timeout: 600)
+            let call = try request(path, body, timeout: timeout)
             let (data, response) = try await awake { try await URLSession.shared.data(for: call) }
             if (response as? HTTPURLResponse)?.statusCode == 200 { return try JSONDecoder().decode(Answer.self, from: data) }
             throw Problem(try? JSONDecoder().decode(Said.self, from: data))
@@ -376,6 +398,30 @@ nonisolated enum DJSetAgent {
         struct Answer: Decodable { let folders: [Folder] }
         let answer: Answer = try await ask("folders", ["tracks": tracks])
         return answer.folders
+    }
+
+    static func exportDestination(_ body: [String: Any], progress: (@MainActor (DJExportReply.Step) -> Void)? = nil) async throws -> DJExportReply {
+        guard let progress else { return try await ask("rekordbox/export", body, timeout: 60) }
+        var call = try request("rekordbox/export", body, timeout: 3900)
+        call.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
+        let decoder = JSONDecoder()
+        let unverified = Problem(code: "failed", message: String(localized: "Export not verified. Check the destination before retrying."))
+        do {
+            let (bytes, response) = try await awake { try await URLSession.shared.bytes(for: call) }
+            for try await line in bytes.lines {
+                let data = Data(line.utf8)
+                if let step = try? decoder.decode(DJExportReply.Step.self, from: data) {
+                    await progress(step)
+                } else if let issue = try? decoder.decode(Said.self, from: data), issue.error != nil {
+                    throw Problem(issue)
+                } else if (response as? HTTPURLResponse)?.statusCode == 200,
+                          let reply = try? decoder.decode(DJExportReply.self, from: data), reply.saved == true {
+                    return reply
+                }
+            }
+        } catch let problem as Problem { throw problem }
+        catch { throw unverified }
+        throw unverified
     }
 
     /// The playlists of the rekordbox on this Mac, read from a copy by the helper. Nothing leaves the Mac.

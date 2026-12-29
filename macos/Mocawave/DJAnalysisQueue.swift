@@ -80,7 +80,8 @@ final class DJAnalysisQueue: ObservableObject {
     private var work: [URL] = []
     private var nextIndex = 0
     private var running = false
-    private var active: URL?
+    @Published private(set) var active: URL?
+    private(set) var batchTotal = 0
     private var refreshActiveRequested = false
 
     func enqueue(_ urls: [URL], refreshActive: Bool = false) {
@@ -96,6 +97,7 @@ final class DJAnalysisQueue: ObservableObject {
             pendingIndices[url] = pending.count + index
         }
         if !failed.isDisjoint(with: additions) { failed.subtract(additions) }
+        batchTotal = (running ? batchTotal : 0) + additions.count
         pending.append(contentsOf: additions)
         work.append(contentsOf: additions)
         guard !running else { return }

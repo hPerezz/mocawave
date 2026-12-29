@@ -84,8 +84,7 @@ Clique no título de uma coluna para ordenar, e de novo para inverter. **Gênero
 clique soma outra coluna, e os números mostram qual vem primeiro. Arrastar faixas só funciona na ordem original.
 
 ### Exportar uma playlist
-Na página da playlist, **Exportar** manda as faixas e os cues para o mesmo arquivo do rekordbox usado pelos sets (passo 5) e guarda
-um `.m3u8` para outros apps em `Música/Mocawave/Exports`.
+Abra **Exportar**, escolha o destino e confirme a operação. Por padrão, **Local · rekordbox** grava na coleção deste Mac. Para enviar um set ou uma pasta de playlists, use o mesmo seletor. Veja o passo 5.
 
 ### Playlists do rekordbox
 
@@ -177,6 +176,24 @@ Algumas contas ainda não ouvem áudio. A OpenAI aceita isso em apps que rodam n
 
 ## 5. Levar para o rekordbox
 
+### Escolher o destino
+
+Feche o rekordbox e clique em **Exportar** no set, na playlist ou na pasta de playlists. O seletor mostra os pendrives USB conectados e atualiza quando você conecta outro. Selecione o destino, clique em **Exportar** e confira a janela de confirmação do Mac.
+
+- **Local · rekordbox** cria playlists na raiz da coleção. O app usa o caminho do áudio para reconhecer faixas e cadastra as que faltam. Ele testa em uma cópia e guarda um backup antes de gravar. Se o nome já existir, escolha outro. Reabra o rekordbox e analise as faixas novas. Os cues da coleção ficam como estavam.
+- **Pendrive** copia os áudios e cria Device Library e OneLibrary. Se as duas bibliotecas já existem, o app guarda os índices anteriores em `~/Library/Application Support/Mocawave rekordbox/USB Backups/` e acrescenta playlists com nomes novos. Se só uma biblioteca estiver presente, a exportação fica bloqueada. Uma nova exportação pode copiar novamente áudios já presentes no pendrive.
+- **Pasta USB neste Mac** gera a mesma estrutura em uma pasta nova em `~/Music/Mocawave/USB Exports`. É uma forma de conferir a exportação sem gravar num dispositivo.
+
+O rodapé da biblioteca mostra a etapa, o tempo decorrido e a contagem de faixas. A barra recomeça em cada etapa. Quando não há uma contagem disponível, a barra fica animada. Clique no rodapé para ver as atividades simultâneas, as faixas em análise e os avisos de importação. Aguarde **Exportação verificada** e confira a playlist, o destino e a quantidade de faixas. Em caso de erro, confira o aviso antes de tentar novamente. Ejete o pendrive pelo Finder antes de desconectar.
+
+Para o XDJ-RR e o CDJ-3000, deixe ativo **FAT32 + WAV**. Esse perfil exige FAT32 no pendrive e usa ffmpeg para gerar cópias PCM estéreo de 16 bits a 44,1 kHz. Reserve cerca de 10,6 MB por minuto no Mac e no dispositivo, mais espaço para os índices. Sem o perfil, o app mantém o formato dos arquivos. O player precisa conseguir decodificá-los.
+
+O exportador USB analisa os arquivos novamente. Não transfere os cues personalizados do Mocawave. Ele confere ordem, áudios e os dois índices separadamente. Faça um teste no aparelho antes de tocar. No XDJ-RR, selecione a porta USB, abra **Playlists** e confira o nome da lista e a ordem. Carregue uma faixa em cada deck, teste a reprodução e confira a onda e o BPM. Ver os arquivos em **Folder** não confirma a leitura da playlist.
+
+### Exportação por arquivos com cues
+
+Escolha **Salvar arquivos XML e .m3u8** para usar o fluxo anterior, incluindo cues e a opção de nivelar o volume. A gravação direta e o USB dispensam os passos abaixo.
+
 Só na primeira vez, nas Preferências do rekordbox:
 
 1. **View › Layout:** ligue **rekordbox xml**.
@@ -185,7 +202,7 @@ Só na primeira vez, nas Preferências do rekordbox:
 
 Em cada set:
 
-1. No Mocawave, clique em **Exportar**. Os passos abaixo também estão lá, em **Como importar**.
+1. No Mocawave, clique em **Exportar** e depois em **Salvar arquivos XML e .m3u8**. Veja também **Como importar**.
 2. No rekordbox, abra **rekordbox xml** na barra lateral, atualize e clique no set em **Playlists › Mocawave**.
 3. Selecione todas as faixas, botão direito, **Import To Collection**.
 4. Botão direito no set, **Import Playlist**.
@@ -234,9 +251,28 @@ Em **Ajustes › IA**, clique em **Conectar** ao lado de **Claude** (vale para o
 Depois comece uma conversa nova, com o Mocawave aberto. Se o Claude para Mac estava aberto, feche e abra de novo.
 
 - O ChatGPT e o Claude **na web ou no celular** ainda não funcionam: eles não alcançam o seu Mac.
-- O rekordbox é só lido. O set chega nele pelo arquivo do passo 5.
+- A lateral lê uma cópia. O botão **Exportar** abre o seletor de destino do passo 5. Pelo conector local, também dá para gravar direto conforme descrito abaixo.
 - O chat não apaga sets nem altera os seus arquivos de música. Mudanças num set podem ser desfeitas pelo próprio chat.
 - Se algo custa dinheiro, o chat recebe o preço e só continua com o seu sim.
+
+### Gravação direta pelo chat no Mac (experimental)
+
+Com o leitor instalado, abra uma conversa nova no conector atualizado. Para consultar, o rekordbox pode ficar aberto.
+Peça “mostre as faixas com 4 estrelas ou mais entre 120 e 124 BPM”, “o que toquei na última sessão?” ou “liste as playlists do meu pendrive”.
+
+Para **criar uma playlist** ou **acrescentar faixas ao fim** de uma lista comum, feche o rekordbox. Por exemplo, “crie no rekordbox a playlist Abertura com as faixas deste set, na mesma ordem”. As músicas já precisam constar na coleção do Mac. Confira a prévia com os títulos e o destino. A gravação só ocorre ao clicar em **Gravar** no Mac. Reabra o rekordbox e atualize a lateral do Mocawave com ↻.
+
+A prévia usa uma cópia. A gravação exige que a coleção continue igual, bloqueia a sincronização automática sinalizada pelo índice e guarda os dois arquivos anteriores em `~/Library/Application Support/Mocawave rekordbox/Backups/`, em uma pasta por operação. O banco e o índice XML são gravados separadamente. Se a conferência falhar, mantenha o rekordbox fechado e confira o backup indicado antes de tentar de novo. Guarde também um backup completo pelo rekordbox. Esta função não altera cues, não apaga faixas e não edita listas inteligentes.
+
+### Exportação USB pelo chat (experimental)
+
+Para instalar o exportador opcional a partir do código, rode `zsh scripts/setup-rekordbox-usb.zsh`. O script verifica o pacote do [rbx-cli 1.13.0](https://github.com/tainakanchu/rbx-cli/releases/tag/v1.13.0). O leitor continua necessário.
+
+- Peça “exporte as playlists Abertura e Pico do rekordbox para uma pasta nova no Mac”. A pasta fica em `~/Music/Mocawave/USB Exports/`. Ela contém os áudios e os índices Device Library e OneLibrary.
+- Ou peça “exporte essas playlists para o pendrive”. Use um USB FAT32 ou exFAT gravável. Selecione todas as playlists desejadas na mesma operação. Confira o destino e confirme no Mac, com o rekordbox fechado. Aguarde o fim e ejete pelo Finder.
+- Para acrescentar playlists, o pendrive precisa ter as duas bibliotecas. O app faz um backup dos índices no Mac e recusa nomes já usados na raiz.
+
+O conector verifica os arquivos, os índices e a ordem. Não há garantia de que todos os cues, grids, codecs ou aparelhos sejam compatíveis. Teste no player antes de tocar ao vivo.
 
 ## 7. Ajustes
 

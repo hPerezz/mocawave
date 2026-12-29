@@ -19,6 +19,31 @@ enum DJSetExport {
         var group: String? = nil
     }
 
+    static func read(_ everything: [URL], session: DJBrowserSession, store: TabStore, step: (Step) -> Void) async throws
+        -> ([URL: DJBars], [URL: DJRekordboxPlan.Source], [URL: Double]) {
+        var open: [URL: DJRekordboxPlan.Source] = [:]
+        for tab in store.tabs {
+            guard let url = tab.viewModel.loadedURL?.standardizedFileURL else { continue }
+            open[url] = .init(duration: tab.viewModel.duration, cues: tab.viewModel.cues)
+        }
+        let tracks = everything.filter { open[$0]?.cues.isEmpty != false }
+        // The cues for each mix belong on the beat, also in sets that were not opened today. Measured first, so the
+        // sections of tracks last read by an older detector go along too.
+        let bars = await session.signals.bars(for: everything) { url in session.queue.results[url]?.bpm } progress: { done, total in
+            if !Task.isCancelled { step(.reading(done, total)) }
+        }
+        try Task.checkCancellation()
+        step(.writing)
+        let closed = await DJClosedAnalysis.lookupForExport(tracks, metadataDirectory: session.queue.cacheDirectory)
+        let sources = open.merging(closed) { first, measured in first.cues.isEmpty ? measured : first }
+        let metadata = session.queue.results
+        var durations = metadata.compactMapValues(\.duration).merging(sources.compactMapValues(\.duration)) { first, _ in first }
+        for url in everything where (durations[url] ?? 0) <= 0 {
+            durations[url] = await DJAnalysisQueue.readMetadata(url)?.duration
+        }
+        return (bars, sources, durations)
+    }
+
     static func run(_ item: Item, session: DJBrowserSession, store: TabStore, library: DJLiveSetStore, level: Bool,
                     music: URL? = nil, step: (Step) -> Void) async throws -> Saved {
         let signals = session.signals
@@ -50,23 +75,8 @@ enum DJSetExport {
         let lists = chosen + before.filter { !chosen.contains($0) }, names = Self.names(lists.map { ($0, session.listName($0), session.shelf.group(of: $0)) }, sets: sets.map(\.name))
         let playable = lists.map { list in (name: names[list]!, tracks: (session.folders[list] ?? []).filter { FileManager.default.isReadableFile(atPath: $0.path) }) }
         let everything = Array(Set(sets.flatMap(\.order) + playable.flatMap(\.tracks)))
-        var open: [URL: DJRekordboxPlan.Source] = [:]
-        for tab in store.tabs {
-            guard let url = tab.viewModel.loadedURL?.standardizedFileURL else { continue }
-            open[url] = .init(duration: tab.viewModel.duration, cues: tab.viewModel.cues)
-        }
-        let tracks = everything.filter { open[$0] == nil }
-        // The cues for each mix belong on the beat, also in sets that were not opened today. Measured first, so the
-        // sections of tracks last read by an older detector go along too.
-        let bars = await session.signals.bars(for: everything) { url in session.queue.results[url]?.bpm } progress: { done, total in
-            if !Task.isCancelled { step(.reading(done, total)) }
-        }
-        try Task.checkCancellation()
-        step(.writing)
-        let closed = await DJClosedAnalysis.lookupForExport(tracks, metadataDirectory: session.queue.cacheDirectory)
-        let sources = open.merging(closed) { first, _ in first }
+        let (bars, sources, durations) = try await read(everything, session: session, store: store, step: step)
         let metadata = session.queue.results
-        let durations = metadata.compactMapValues(\.duration).merging(sources.compactMapValues(\.duration)) { first, _ in first }
         // A track that is in a set too keeps the cues of its mix there, so the sets come first.
         let jobs = sets.map { set -> Job in
             let schedule = DJSetSchedule(set, durations: durations, bars: bars)
@@ -130,7 +140,7 @@ enum DJSetExport {
                 ready[index] = made.tracks
                 folder = job.timed ? try DJTimedSetExport.save(name: job.name, entries: job.entries, metadata: metadata, cues: cues, parts: parts,
                                                                anchor: job.anchor, impact: job.impact, musicRoot: music, include: include, copies: files)
-                    : try DJTimedSetExport.saveList(name: job.name, paths: made.playlist, group: whole ? job.group : nil, musicRoot: music)
+                    : try DJTimedSetExport.saveList(name: job.name, paths: made.playlist, tracks: made.tracks, group: whole ? job.group : nil, musicRoot: music)
             }
             let playlists = try jobs.enumerated().compactMap { index, job -> DJRekordboxXML.Playlist? in
                 if let tracks = ready[index] { return .init(name: job.name, tracks: tracks, folder: job.group) }

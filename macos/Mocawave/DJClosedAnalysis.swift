@@ -10,11 +10,12 @@ nonisolated enum DJClosedAnalysis {
     static func lookupForExport(_ urls: [URL], cues: CueStore = .shared,
                                 metadataDirectory: URL) async -> [URL: DJRekordboxPlan.Source] {
         await lookupVerified(urls) { url, _, _ in
-            guard let duration = DJAnalysisQueue.cachedDuration(for: url, directory: metadataDirectory) else { return nil }
+            let duration = DJAnalysisQueue.cachedDuration(for: url, directory: metadataDirectory)
             let storedCues = await cues.analysis(for: url)
             let exportCues = storedCues.map { entry in
                 entry.isCurrent ? entry.analysis.cues : entry.analysis.cues.filter(\.isManual)
             } ?? []
+            guard duration != nil || !exportCues.isEmpty else { return nil }
             return DJRekordboxPlan.Source(duration: duration, cues: exportCues)
         }
     }

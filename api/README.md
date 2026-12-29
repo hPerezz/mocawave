@@ -27,6 +27,10 @@ api/
 | `direct.py` | Astra directs the search for new music on the ChatGPT plan, with the web and the tools of Discover. Only what is proven gets to the screen |
 | `alike.py` | Artists of the same style as a set or playlist, from ListenBrainz. It gets artists' names and one published song of each |
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
+| `rekordbox_mcp.py`, `rekordbox_tools.py` | Local stdio only. Fresh collection, playlists, history and verified playlist creation or append with a Mac confirmation and backup |
+| `rekordbox_app.py` | Validate ordered playlists from the Mac app and resolve local tracks by path |
+| `rekordbox_usb.py` | Inspect copies of USB indexes and stage an export with the optional rbx-cli |
+| `rekordbox_append.py` | Back up and extend Device Library and OneLibrary separately, then verify both before publishing |
 | `worker/` | The offline DJ analysis |
 
 ## How a request travels
@@ -64,7 +68,9 @@ nobody else in. The first person who may invite is set by hand: `update mocawave
 2. Do it in `macos/Mocawave/DJToolDesk.swift`, or in `DJSetTools.swift` if Moca should have it too. If it needs only the cloud, do it as `discover.py` does.
 3. Cover it in `tests/connector-smoke.zsh` or `macos/MocawaveTests/DJToolDeskTests.swift`.
 
-What no tool does, on purpose: write to rekordbox, delete a set, change an audio file, show a key. A tool that costs money says the price first and waits for a yes.
+The seven `LOCAL_REKORDBOX` tools run in a subprocess using the optional reader. HTTP never exposes them. See the [Mac guide](../docs/mocawave-1.6.md) for safeguards and setup. Run the fixture tests with `"$HOME/Library/Application Support/Mocawave rekordbox/.venv/bin/python" -B api/tests/test_rekordbox_mcp.py` from the repository root.
+
+No tool deletes a set, changes a source audio file or shows a key. A tool that costs money says the price first and waits for a yes.
 
 ## Next: a remote connector
 

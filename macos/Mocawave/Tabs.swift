@@ -357,6 +357,12 @@ struct MocawaveRootView: View {
                         .environment(\.genreInList) { [session = browserSession] in session.signals.style($0, session.queue.results[$0]) }
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if !store.showingDJBrowser {
+                DJExportNotice(job: browserSession.destinationExport)
+                    .padding(.top, 48).padding(.trailing, 16)
+            }
+        }
         .configureWindow { [frame] in frame.window = $0 }
         // The window takes its new height in the same frame the library comes in, never after it.
         .onChange(of: store.showingDJBrowser) { showing in

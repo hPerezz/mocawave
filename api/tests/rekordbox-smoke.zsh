@@ -43,6 +43,13 @@ export MOCA_REKORDBOX_DB="$temp/master.db" MOCA_REKORDBOX_PLAIN=1 MOCA_REKORDBOX
 ask() { curl -s -m 30 -H "X-Mocawave: ${1:-1}" -d '{}' http://127.0.0.1:$port/rekordbox; }
 serve() { [[ -n ${server:-} ]] && { kill $server; wait $server 2>/dev/null || true; }; MOCA_SET_AGENT_PORT=$port python3 -B "$repo/api/src/server.py" > "$temp/log" 2>&1 & server=$!; for _ in {1..50}; do curl -s -o /dev/null -H "X-Mocawave: 1" http://127.0.0.1:$port/ && break; sleep 0.1; done; }
 serve
+curl -fsS -m 30 -H "X-Mocawave: 1" -H "Accept: application/x-ndjson" \
+    -d '{"destination":"mac","lists":[]}' http://127.0.0.1:$port/rekordbox/export > "$temp/events"
+python3 - "$temp/events" <<'PY'
+import json, sys
+start, failed = map(json.loads, open(sys.argv[1]))
+assert start["phase"] == "prepare" and failed["error"] == "export" and not failed.get("saved")
+PY
 ask > "$temp/answer.json"
 python3 - "$temp" <<'PY'
 import json, sys

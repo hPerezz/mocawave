@@ -52,6 +52,14 @@ chat.say("notifications/initialized", id=None)
 tools = chat.say("tools/list")["result"]["tools"]
 names = [t["name"] for t in tools]
 assert len(names) == len(set(names)) and names == [t["name"] for t in chat.say("tools/list")["result"]["tools"]]
+local = {t["name"]: t["annotations"] for t in tools if t["name"].startswith("rekordbox_")}
+assert set(local) == {"rekordbox_usb", "rekordbox_export_usb", "rekordbox_search", "rekordbox_playlists", "rekordbox_history", "rekordbox_preview_playlist", "rekordbox_write_playlist"}
+assert local["rekordbox_write_playlist"]["destructiveHint"] and not local["rekordbox_write_playlist"]["readOnlyHint"]
+assert local["rekordbox_preview_playlist"]["readOnlyHint"]
+assert "preview" in chat.use("rekordbox_write_playlist", tracks=["rb1"])["content"][0]["text"]
+assert "setup-rekordbox" in chat.use("rekordbox_search")["content"][0]["text"]
+status, catalogue = http("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+assert status == 200 and not set(local).intersection(t["name"] for t in catalogue["result"]["tools"])
 assert not {"offer_choices", "delete_set"} & set(names) and {"get_set", "create_set", "split_stems", "make_midi", "export_set", "get_playlist"} <= set(names)
 for t in tools:
     s = t["inputSchema"]
