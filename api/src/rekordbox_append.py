@@ -157,7 +157,7 @@ def payload(root, stage, book):
             yield src, dest
 
 
-def publish(root, stage, book, check_device, inspect):
+def publish(root, stage, book, check_device, inspect, replacement=None):
     """Serialize publishes. Only switch indexes after the files and both edited copies are complete."""
     progress("backup")
     BACKUPS.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -165,16 +165,21 @@ def publish(root, stage, book, check_device, inspect):
         fcntl.flock(lock, fcntl.LOCK_EX)
         require(check_device() and not get_rekordbox_pid(), BUSY)
         original = version(root)
+        if replacement:
+            require(original == replacement[0], CHANGED)
         backup = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=BACKUPS))
         working = stage / "indexes"
         working.mkdir()
         for name in INDEXES:
             shutil.copyfile(root / CATALOG / name, backup / name)
-            shutil.copyfile(backup / name, working / name)
+            shutil.copyfile((replacement[1] if replacement else backup) / name, working / name)
         require(tuple(digest(backup / name) for name in INDEXES) == original, CHANGED)
         try:
             progress("database")
-            prepare(working, stage / CATALOG, book, inspect)
+            if replacement:
+                require(all(digest(working / n) == digest(replacement[1] / n) for n in INDEXES), VERIFY)
+            else:
+                prepare(working, stage / CATALOG, book, inspect)
         except Refused:
             raise
         except Exception as error:

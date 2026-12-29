@@ -108,7 +108,13 @@ def inspect(args):
                 require(not p.is_symlink() and p.is_file(), "Unexpected USB database file.")
                 shutil.copyfile(p, dest / p.name)
         require(before == stamps(), "USB library changed during copy. Try again.")
-        book = cli("inspect", tmp)
+        # A combined inspection can merge unrelated ids across the two indexes.
+        if (dest / "export.pdb").exists() and (dest / "exportLibrary.db").exists():
+            (dest / "exportLibrary.db").rename(Path(tmp) / "modern.db")
+            book = cli("inspect", tmp)
+            book["databases"]["oneLibrary"] = True
+        else:
+            book = cli("inspect", tmp)
     if "playlist" in args:
         entry = next((p for p in book["playlists"] if "u" + str(p["id"]) == args["playlist"] and not p["folder"]), None)
         require(entry, "Choose a playlist from this device.")

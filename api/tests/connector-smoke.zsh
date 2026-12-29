@@ -53,7 +53,7 @@ tools = chat.say("tools/list")["result"]["tools"]
 names = [t["name"] for t in tools]
 assert len(names) == len(set(names)) and names == [t["name"] for t in chat.say("tools/list")["result"]["tools"]]
 local = {t["name"]: t["annotations"] for t in tools if t["name"].startswith("rekordbox_")}
-assert set(local) == {"rekordbox_usb", "rekordbox_export_usb", "rekordbox_search", "rekordbox_playlists", "rekordbox_history", "rekordbox_preview_playlist", "rekordbox_write_playlist"}
+assert set(local) == {"rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_export_status", "rekordbox_usb", "rekordbox_export_usb", "rekordbox_search", "rekordbox_playlists", "rekordbox_history", "rekordbox_preview_playlist", "rekordbox_write_playlist"}
 assert local["rekordbox_write_playlist"]["destructiveHint"] and not local["rekordbox_write_playlist"]["readOnlyHint"]
 assert local["rekordbox_preview_playlist"]["readOnlyHint"]
 assert "preview" in chat.use("rekordbox_write_playlist", tracks=["rb1"])["content"][0]["text"]

@@ -29,6 +29,9 @@ api/
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
 | `rekordbox_mcp.py`, `rekordbox_tools.py` | Local stdio only. Fresh collection, playlists, history and verified playlist creation or append with a Mac confirmation and backup |
 | `rekordbox_app.py` | Validate ordered playlists from the Mac app and resolve local tracks by path |
+| `rekordbox_cues.py` | Encode memory and hot cues, verify local cue records and USB analysis files |
+| `rekordbox_organize.py` | Rehearse archiving, moving, grouping and explicitly confirmed single-playlist removal |
+| `rekordbox_jobs.py` | Persist background USB job progress and verified receipts for local MCP clients |
 | `rekordbox_usb.py` | Inspect copies of USB indexes and stage an export with the optional rbx-cli |
 | `rekordbox_append.py` | Back up and extend Device Library and OneLibrary separately, then verify both before publishing |
 | `worker/` | The offline DJ analysis |
@@ -68,7 +71,7 @@ nobody else in. The first person who may invite is set by hand: `update mocawave
 2. Do it in `macos/Mocawave/DJToolDesk.swift`, or in `DJSetTools.swift` if Moca should have it too. If it needs only the cloud, do it as `discover.py` does.
 3. Cover it in `tests/connector-smoke.zsh` or `macos/MocawaveTests/DJToolDeskTests.swift`.
 
-The seven `LOCAL_REKORDBOX` tools run in a subprocess using the optional reader. HTTP never exposes them. See the [Mac guide](../docs/mocawave-1.6.md) for safeguards and setup. Run the fixture tests with `"$HOME/Library/Application Support/Mocawave rekordbox/.venv/bin/python" -B api/tests/test_rekordbox_mcp.py` from the repository root.
+The ten `LOCAL_REKORDBOX` tools run in a subprocess using the optional reader. HTTP never exposes them. See the [Mac guide](../docs/mocawave-1.6.md) for safeguards and setup. Run the fixture tests with `"$HOME/Library/Application Support/Mocawave rekordbox/.venv/bin/python" -B api/tests/test_rekordbox_mcp.py` from the repository root.
 
 No tool deletes a set, changes a source audio file or shows a key. A tool that costs money says the price first and waits for a yes.
 

@@ -51,7 +51,8 @@ def rekordbox(name, given):
         # No HTTP route, file path argument or credentials from the chat. Do not kill a write mid-commit.
         done = subprocess.run([str(python), "-B", str(Path(__file__).with_name("rekordbox_mcp.py"))],
                               input=json.dumps([name, given]), text=True, capture_output=True,
-                              timeout=None if name in ("rekordbox_write_playlist", "rekordbox_export_usb") else TOOL_TIMEOUT)
+                              timeout=None if name in ("rekordbox_write_playlist", "rekordbox_export_usb",
+                                                       "rekordbox_organize", "rekordbox_delete_playlist") else TOOL_TIMEOUT)
         result = json.loads(done.stdout)
         if "error" in result:
             return {"text": result["error"], "error": True}
