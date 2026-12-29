@@ -239,6 +239,8 @@ nonisolated enum DJSetAgent {
         /// The genres of who made it, most telling first.
         var genres: [String]?
         var seconds: Int?
+        /// The year it came out, when the shop says.
+        var released: String? { year.flatMap { $0.isEmpty ? nil : $0 } }
     }
 
     /// `lists` are the ones the person made; the Wishlist is every track that is not in the library yet.

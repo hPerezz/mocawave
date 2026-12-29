@@ -126,6 +126,13 @@ final class DJLinksTests: XCTestCase {
         XCTAssertNil(DJReleaseFacts.clean(" "))
         XCTAssertEqual(DJReleaseFacts.year("2018-12-07"), "2018")
         XCTAssertNil(DJReleaseFacts.year("12"))
+        // The year opens the line of genres, and nothing takes its place when nobody knows it.
+        var heard = DJHeard(traits: [], about: "", vocals: "none", tags: DJTagSet(), by: "astra")
+        heard.tags[.genre] = ["Indie Pop"]
+        XCTAssertEqual(DJTrackNotes(info: nil, heard: heard, sound: nil, year: "2023").line, "2023 · Indie Pop")
+        XCTAssertEqual(DJTrackNotes(info: nil, heard: heard, sound: nil).line, "Indie Pop")
+        let shop = try? JSONDecoder().decode([DJSetAgent.Shop].self, from: Data(#"[{"state":"same","year":"2015"},{"state":"same","year":""},{"state":"none"}]"#.utf8))
+        XCTAssertEqual(shop?.map(\.released), ["2015", nil, nil])
     }
 
     func testOnlyTheRowUnderThePointerAnswers() async throws {

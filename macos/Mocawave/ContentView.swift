@@ -1045,9 +1045,9 @@ struct ContentView: View {
         }
         .mocaLook()
         .ignoresSafeArea()
-        .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
+        .onDrop(of: [UTType.fileURL], delegate: DJFilesDrop(over: $isDropTargeted) { providers in
             TabStore.shared.handleDrop(providers)   // see TabStore.open(urls:)
-        }
+        })
         .onAppear {
             installKeyMonitor()
         }

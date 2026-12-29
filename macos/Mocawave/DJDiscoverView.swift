@@ -442,6 +442,7 @@ struct DJDiscoverRow: View {
                 if roomy { if waveAt == .genre { wave(96) } else { Text(genres.first ?? "").foregroundStyle(.secondary).lineLimit(1).frame(width: 96, alignment: .leading).tip(genres.joined(separator: " · ")) } }
                 if let said = row.said, said != .keep { answered(said) } else {
                     if row.found == nil { HStack(spacing: 0) { ForEach(stores, id: \.name) { DJStoreButton(store: $0) } } } else if waveAt == .why { wave(reason) } else { Text(why).foregroundStyle(row.found?.why == nil ? Color.secondary : MocaTheme.suggested).lineLimit(1).frame(width: reason, alignment: .leading).tip(why) }
+                    Text(verbatim: there?.released ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 34, alignment: .trailing).tip("Year of this release, which can be a reissue")
                     Text(there?.seconds.map { DJSetClock.length(Double($0)) } ?? "—").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
                     buttons
                 }

@@ -116,6 +116,7 @@ struct DJTrackNotesButton: View {
     let url: URL?
     var edge: Edge = .top
     @State private var open = false
+    @State private var facts: (url: URL, year: String?)?
     @Environment(\.genreInList) private var genreInList
     @Environment(\.heardTracks) private var heardTracks
     @Environment(\.measuredTracks) private var measuredTracks
@@ -152,9 +153,10 @@ struct DJTrackNotesButton: View {
         .tip(heard?.about ?? String(localized: "Open local analysis"))
         .accessibilityHint("Opens the tags and the analysis")
         .popover(isPresented: $open, arrowEdge: edge) {
-            DJTrackNotes(info: info, heard: heard, sound: sound, low: low).frame(width: heard == nil ? 240 : 304).padding(16)
+            DJTrackNotes(info: info, heard: heard, sound: sound, low: low, year: facts?.url == url ? facts?.year : nil).frame(width: heard == nil ? 240 : 304).padding(16)
                 // A track opened from outside the library has not been measured yet. It takes about a second.
                 .task(id: url) { if low == nil, let url { await measureLoudness(url) } }
+                .task(id: url) { if let url { facts = (url, await DJReleaseShelf.shared.facts(url).year) } }
         }
         .onChange(of: knowsNothing) { if $0 { open = false } }
     }

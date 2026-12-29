@@ -11,7 +11,10 @@ extension DJBrowserSession {
         }
     }
 
-    func take(_ files: [URL], into place: Source) async {
+    /// Beside which song of a playlist the files were let go.
+    struct Spot { let track: URL, after: Bool }
+
+    func take(_ files: [URL], into place: Source, beside spot: Spot? = nil) async {
         importsInProgress += 1
         defer { importsInProgress -= 1 }
         let songs = await songs(in: files)
@@ -25,6 +28,11 @@ extension DJBrowserSession {
             let new = songs.map(\.standardizedFileURL).filter { !holds($0, in: list) }
             guard !new.isEmpty else { importFeedback = String(localized: "Already in “\(listName(list))”"); return }
             add(new, toPlaylist: list)
+            var spot = spot
+            for song in new {
+                guard let beside = spot, moveTrack(folder: list, source: song, target: beside.track, after: beside.after) else { break }
+                spot = .init(track: song, after: true)
+            }
         case .folder(let folder):
             for song in songs { await add(song.standardizedFileURL, toFolder: folder).value }
         default: break

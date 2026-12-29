@@ -126,10 +126,10 @@ struct DJLiveSetView: View {
                 if let shown = session.preview, shown.set == id, now.order.contains(shown.track) || now.bench?.contains(shown.track) == true { session.preview = nil }
             }
             .background(shortcuts)
-            .onDrop(of: [.fileURL], isTargeted: $fileDrop) { providers in
+            .onDrop(of: [.fileURL], delegate: DJFilesDrop(over: $fileDrop) { providers in
                 DJLibraryImport.collect(providers) { urls in add(files: urls.compactMap { $0 }) }
                 return true
-            }
+            })
             .overlay {
                 if fileDrop {
                     RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2).padding(3)
