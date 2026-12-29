@@ -308,6 +308,31 @@ Use `playlist_inventory` no Mocawave, `rekordbox_playlists(inventory=true)` no M
 Ao mudar de página, passe a mesma `version`. Se a seleção mudou, comece de novo na primeira página.
 Essas consultas não exportam arquivos nem autorizam gravações.
 
+#### Atualizar cues sem reenviar uma playlist
+
+Peça “mostre uma prévia só dos pads C e D de uma faixa no MEU_PENDRIVE”. O chat pode consultar
+`cue_candidates` para ver os pontos da análise salva. A consulta usa a grade atual em cache e stems disponíveis.
+Ela não chama o Astra nem cria stems. Uma faixa sem grade atual fica fora da sincronização.
+
+1. Com o Mocawave aberto e o rekordbox fechado, use `rekordbox_sync_cues` com `device` igual a `local`
+   ou ao ID do pendrive. Selecione de 1 a 200 IDs `t` em `tracks` ou informe `since` com data, hora e fuso
+   da análise, como `2026-12-28T18:00:00-03:00`. A primeira chamada omite `preview`.
+2. Use `slots=["C","D"]` para voz. Sem filtro, entram todos os hot cues propostos e até dez memory cues
+   por faixa, contando os já existentes. Pads ocupados e loops permanecem. Confira os pontos com **?** de ouvido.
+3. O chat mostra as cópias idênticas pelo conteúdo do arquivo. Para restringir a uma delas, informe em
+   `targets` os IDs `rb` ou `ut` da prévia e gere outra prévia. Um WAV convertido de outro formato,
+   ou um arquivo com tags diferentes, pode ficar de fora mesmo se o nome for igual.
+4. Após aprovar, repita os mesmos parâmetros com o token em `preview` e confirme **Gravar** no Mac.
+   Se a biblioteca ou a seleção mudar, confira a nova prévia. Mac e pendrive exigem confirmações separadas.
+
+O USB precisa das duas bibliotecas compatíveis. O Mocawave guarda os arquivos afetados em
+`~/Library/Application Support/Mocawave rekordbox/USB Backups/` e atualiza os blocos de cues e OneLibrary.
+Áudios, playlists, grades, ondas e a preferência de carregamento automático ficam preservados.
+Se `hotCueAutoLoad` estiver desligado, confira o carregamento dos pads no player. Mantenha o USB conectado
+até a confirmação. Em caso de interrupção durante a troca dos arquivos, confira o backup antes de repetir.
+
+#### Mudar a organização
+
 Feche o rekordbox para alterar a biblioteca. A prévia simula cada destino separadamente em cópias. Confira as listas antes de confirmar no Mac. Uma gravação no Mac e outra no pendrive são operações independentes. O backup cobre os índices, sem copiar o áudio.
 
 - Peça “mostre meus pendrives e as playlists do MEU_PENDRIVE”. A ferramenta `rekordbox_usb` mostra o identificador do dispositivo, os ids de playlist `u` e, ao abrir cada uma, os ids de faixa `ut`. No Mac, `rekordbox_playlists` usa `r` e `rb`.

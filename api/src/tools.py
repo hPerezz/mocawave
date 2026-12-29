@@ -129,6 +129,8 @@ OUTSIDE = [
     outside(tool("add_to_library", "Bring tracks, or a folder of a disk, into the library, where they are analyzed. No file is copied or moved. Only what the person asked for.", [],
                  tracks=IDS, disk={"type": "string", "description": "Instead of tracks, with folder"}, folder={"type": "string", "description": "A folder as browse_disk lists it"}), repeats=True),
     outside(tool("list_playlists", "The playlists of Mocawave, the folders they are kept in, the folders of music, and the playlists of the rekordbox on this Mac. rekordbox is only read, never changed."), reads=True),
+    outside(tool("cue_candidates", "Read current exportable cues from cached analysis for 1–20 distinct Mocawave t ids. Alternatively give only since (ISO 8601 with timezone) to list library ids analyzed since then. No analysis or write.",
+                 tracks=IDS, since=TEXT), reads=True),
     outside(tool("playlist_inventory", "Read Mocawave playlists in bulk with folder names, ordered t ids, missing ids and a version for the selection. No XML or audio is generated. Default 50 playlists per page. Pass the returned version on later pages. For the local rekordbox or USB use rekordbox_playlists or rekordbox_usb with inventory=true.",
                  playlists={"type":"array", "items":TEXT, "description":"Optional Mocawave f playlist or g group ids. Omit for every playlist."},
                  offset=NUMBER, limit=NUMBER, version=TEXT), reads=True),
@@ -213,6 +215,12 @@ RB_LISTS = {"type": "array", "maxItems": 200, "items": {"type": "object", "prope
     "name": TEXT, "folder": TEXT, "tracks": {"type": "array", "items": TEXT, "maxItems": 2000, "minItems": 1}},
     "required": ["name","tracks"], "additionalProperties": False}}
 LOCAL_REKORDBOX = [
+    outside(tool("rekordbox_sync_cues", "Preview missing hot and memory cues from Mocawave for existing byte-identical tracks, including duplicate copies. Keep occupied pads, memory cues, loops, waveforms, playlists and audio. Give tracks OR since. Close rekordbox. Review copies, times and ? marks. Only after approval repeat with preview and confirm on Mac. Use separate previews for local and USB.",
+                 ["device"], device=RB_DEVICE, tracks={**IDS, "minItems":1, "maxItems":200},
+                 since={"type":"string","description":"ISO 8601 timestamp with timezone for tracks analyzed since this time."},
+                 targets={"type":"array","items":TEXT,"minItems":1,"description":"Optional destination ids from the preview (rb on Mac, ut on USB). Use to select only some exact copies. Preview again after changing."},
+                 slots={"type":"array","items":{"type":"string","enum":list("ABCDEFGH")+["memory"]},"description":"Optional subset, e.g. C,D for vocal pads only. Default all hot and memory cues."},
+                 preview=TEXT), destroys=True),
     outside(tool("rekordbox_organize", "Preview first. Move or rename existing folders with all descendants and regular playlists via moves. Give each id once, with folder, new_name or both. Paths resolve in order, then folders and playlists are created. Alternatively archive all roots together under a NEW folder, separate from moves. Use / for nested paths including by_genre (new lists from regular playlists grouped by stored genre). For Moments or sets use explicit ordered rb track ids locally or ut ids on this USB. Show preview and destination, repeat unchanged with preview token only after explicit approval. Mac confirms. Backs up indexes, never moves audio.",
                  ["device"], device=RB_DEVICE, archive=TEXT, folders={"type":"array","items":TEXT}, by_genre=TEXT, genre_map={"type":"object", "description":"Optional source genre to preferred playlist name aliases. Use an empty key for untagged tracks.", "additionalProperties": TEXT}, moves=RB_MOVES, playlists=RB_LISTS, preview=TEXT), destroys=True),
     outside(tool("rekordbox_delete_playlist", "Remove one regular playlist only. Never removes tracks, files or folders. First call with only device and playlist id. Show the exact destination, id, name and count. Require explicit user confirmation before repeating with preview and exact confirm_name. A second confirmation appears on the Mac.",

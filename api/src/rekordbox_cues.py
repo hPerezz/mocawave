@@ -57,9 +57,15 @@ def save_missing(db, c, marks):
     index = db.get_content_cue(ContentID=c.ID).first()
     if index and (not alive(index) or index.rb_cue_count or json.loads(index.Cues or "[]")):
         return []
+    if any(kind(x) for x in marks):
+        c.HotCueAutoLoad = "on"
+    return append_points(db, c, marks, index, [])
+
+
+def append_points(db, c, marks, index, rows):
+    """Keep every pre-existing index entry and its corresponding database row intact."""
     now = datetime.now()
     when = now.astimezone(timezone.utc).isoformat(timespec="milliseconds")
-    rows = []
     for mark in marks:
         ms = mark["timeMs"]
         data = dict(ID=str(db.generate_unused_id(DjmdCue, is_28_bit=False)), ContentID=c.ID, ContentUUID=c.UUID,
@@ -74,8 +80,6 @@ def save_missing(db, c, marks):
     index.Cues = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
     index.rb_cue_count = len(rows)
     index.updated_at = now
-    if any(x["Kind"] for x in rows):
-        c.HotCueAutoLoad = "on"
     return sorted((x["Kind"], x["InMsec"]) for x in rows)
 
 

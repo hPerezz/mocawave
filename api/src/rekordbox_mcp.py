@@ -45,6 +45,9 @@ def clone(path, folder, expected):
 
 
 def confirm(plan):
+    if plan["action"] == "sync_cues":
+        from rekordbox_sync_cues import message
+        return ask(message(plan))
     if plan["action"] in ("organize", "delete"):
         from rekordbox_organize import message
         return ask(message(plan))
@@ -107,7 +110,7 @@ def chat_playlist(db, xml, args):
     return [(pid, name, expected)], result
 
 
-def edit(path, args, version, rehearsal=False):
+def edit(path, args, version, rehearsal=False, approved=None):
     """One database commit. Stage only the target's XML change beside the original."""
     with database(path) as db, tempfile.TemporaryDirectory(dir=path.parent) as stage:
         # Lock before checking the snapshot again. Another writer may have won during confirmation.
@@ -115,7 +118,13 @@ def edit(path, args, version, rehearsal=False):
         require(fingerprint(path) == version, "The library changed. Preview again.")
         xml = db.playlist_xml
         require(xml and xml.automatic_sync == "0", "Missing playlist index or automatic sync is enabled.")
-        if "manage" in args:
+        if "sync" in args:
+            from rekordbox_sync_cues import apply_local
+            checks, result = [], apply_local(db, args["sync"])
+            if not rehearsal:
+                require({k: v for k, v in result.items() if k != "markers"} == approved,
+                        "Matched audio changed. Preview again.")
+        elif "manage" in args:
             from rekordbox_organize import local
             checks, result = local(db, args["manage"])
         elif "app" in args:
@@ -127,10 +136,12 @@ def edit(path, args, version, rehearsal=False):
         # pyrekordbox 0.5.0 otherwise rewrites timestamps for unrelated playlists at commit.
         db.playlist_xml = None
         staged = Path(stage) / XML
-        xml.save(staged)
-        shutil.copymode(path.with_name(XML), staged)
+        if "sync" not in args:
+            xml.save(staged)
+            shutil.copymode(path.with_name(XML), staged)
         db.commit()
-        os.replace(staged, path.with_name(XML))
+        if "sync" not in args:
+            os.replace(staged, path.with_name(XML))
     with database(path) as check:
         if "tree_check" in result:
             from rekordbox_organize import verify_local
@@ -150,10 +161,16 @@ def change(path, args, write, confirm_name=None):
     version = fingerprint(path)
     params = {k: v for k, v in args.items() if k != "preview"}
     token = hashlib.sha256(json.dumps([str(path), version, params], sort_keys=True).encode()).hexdigest()
-    if write and "app" not in args:
+    if write and "app" not in args and "sync" not in args:
         require(args.get("preview") == token, "Request or library changed. Preview again.")
     with tempfile.TemporaryDirectory(prefix="mocawave-rekordbox-") as folder:
         plan = edit(clone(path, Path(folder), version), params, version, rehearsal=True)
+    if "sync" in args:
+        token = hashlib.sha256(json.dumps([token, plan], sort_keys=True).encode()).hexdigest()
+        if write:
+            require(args.get("preview") == token, "Selection, cues or library changed. Preview again.")
+        if not plan["cues"]:
+            return dict(plan, saved=False)
     if plan["action"] == "create":
         del plan["playlist"]  # a rehearsal generated a temporary ID
         plan["folder"] = params.get("folder")
@@ -173,7 +190,7 @@ def change(path, args, write, confirm_name=None):
         idle(path)
         require(fingerprint(path) == version, "The library changed. Preview again.")
         try:
-            saved = edit(path, params, version)
+            saved = edit(path, params, version, approved=plan)
         except Exception as error:
             # A DB commit and an XML rename cannot be atomic together. Never retry blindly.
             raise Refused(f"Save unverified. Keep rekordbox closed and check both files. Backup: {backup.name}") from error
@@ -202,7 +219,10 @@ def app_export(args):
 def run(name, args):
     if name == "app_export":
         return app_export(args)
-    require("app" not in args and "manage" not in args, "Invalid request.")
+    require("app" not in args and "manage" not in args and "sync" not in args, "Invalid request.")
+    if name == "rekordbox_sync_cues":
+        from rekordbox_sync_cues import run as sync
+        return sync(args, find, change, ask)
     if name in ("rekordbox_organize", "rekordbox_delete_playlist"):
         from rekordbox_organize import run as organize
         return organize(name, args, change, ask, find)

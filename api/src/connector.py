@@ -52,7 +52,7 @@ def rekordbox(name, given):
         done = subprocess.run([str(python), "-B", str(Path(__file__).with_name("rekordbox_mcp.py"))],
                               input=json.dumps([name, given]), text=True, capture_output=True,
                               timeout=None if name in ("rekordbox_write_playlist", "rekordbox_export_usb",
-                                                       "rekordbox_organize", "rekordbox_delete_playlist") else TOOL_TIMEOUT)
+                                                       "rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_sync_cues") else TOOL_TIMEOUT)
         result = json.loads(done.stdout)
         if "error" in result:
             return {"text": result["error"], "error": True}
@@ -86,6 +86,31 @@ def catalogue():
 
 
 def call(name, given):
+    if name == "rekordbox_sync_cues":
+        if ("tracks" in given) == ("since" in given):
+            return {"error": True, "text": "Choose tracks or since, exclusively."}
+        ids = given.get("tracks")
+        try:
+            if "since" in given:
+                result = call("cue_candidates", {"since": given["since"]})
+                if result["error"]:
+                    return result
+                ids = json.loads(result["text"])["tracks"]
+                if ids == []:
+                    return {"error": False, "text": json.dumps(dict(saved=False, count=0, message="No tracks analyzed since then."))}
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 200 or not all(isinstance(t, str) for t in ids) or len(set(ids)) != len(ids):
+                return {"error": True, "text": "Choose 1–200 distinct t ids. For larger selections, split the ids from cue_candidates(since) into batches."}
+            rows = []
+            for i in range(0, len(ids), 10):
+                result = call("cue_candidates", {"tracks": ids[i:i+10]})
+                if result["error"]:
+                    return result
+                rows.extend(json.loads(result["text"])["items"])
+            if [row["track"] for row in rows] != ids:
+                raise ValueError()
+        except (ValueError, TypeError, KeyError):
+            return {"error": True, "text": "Could not confirm the cue selection. Check the Mocawave version."}
+        return rekordbox(name, dict(given, candidates=rows))
     if any(t["name"] == name for t in tools.LOCAL_REKORDBOX):
         return rekordbox(name, given)
     if not awake():

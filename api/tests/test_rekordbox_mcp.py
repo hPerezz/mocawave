@@ -89,6 +89,118 @@ class PlaylistTests(unittest.TestCase):
         self.before = rb.fingerprint(self.path)
         self.args = dict(name="Noite", folder="r10", tracks=["rb2"])
 
+    def cue_request(self, audio, device):
+        return dict(device=device, tracks=["t1"], candidates=[dict(track="t1", title="Fixture",
+            bytes=audio.stat().st_size, sha256=append.digest(audio).hex(), cues=[
+                dict(type="hot", slot="A", comment="Would replace a DJ cue", timeMs=1100),
+                dict(type="hot", slot="C", comment="VOX IN ?", timeMs=2300),
+                dict(type="hot", slot="D", comment="VOX OUT ?", timeMs=5000),
+                dict(type="memory", comment="IN", timeMs=0),
+                dict(type="memory", comment="Voz", timeMs=2300)])])
+
+    def test_local_cue_sync(self):
+        root = self.path.parent.resolve()
+        one, two = root / "a.wav", root / "b.wav"
+        one.write_bytes(b"existing")
+        shutil.copyfile(one, two)
+        with rb.database(self.path) as db:
+            for cid, file in (("1", one), ("2", two)):
+                db.get_content(ID=cid).FolderPath = str(file)
+            db.commit()
+        rb.app_export(dict(destination="local", lists=[dict(name="Keep", tracks=[dict(path=str(one), cues=MARKERS)])]))
+        args = self.cue_request(one, "local")
+        name = "rekordbox_sync_cues"
+        before = rb.fingerprint(self.path)
+        xml = self.path.with_name(rb.XML).read_bytes()
+        plan = rb.run(name, args)
+        self.assertEqual((plan["count"], plan["cues"], plan["saved"]), (2, 8, False))
+        subset = rb.run(name, dict(args, slots=["C","D"], targets=["rb2"]))
+        self.assertEqual((subset["count"], subset["cues"]), (1, 2))
+        self.assertRaises(rb.Refused, rb.run, name, dict(args, targets=["ut2"]))
+        self.assertEqual(rb.fingerprint(self.path), before)
+        write = dict(args, preview=plan["preview"])
+        two.write_bytes(b"modified")
+        self.assertRaisesRegex(rb.Refused, "changed", rb.run, name, write)
+        shutil.copyfile(one, two)
+        self.assertRaisesRegex(rb.Refused, "changed", rb.run, name, dict(write, slots=["C"]))
+        self.assertEqual(rb.fingerprint(self.path), before)
+        self.assertTrue(rb.run(name, write)["saved"])
+        self.assertEqual(self.path.with_name(rb.XML).read_bytes(), xml)
+        self.assertEqual(rb.run(name, args)["cues"], 0)
+        with rb.database(self.path) as db:
+            self.assertEqual(db.get_cue(ContentID="1", Kind=1).one().Comment, "IN")
+            self.assertEqual(db.get_cue(ContentID="1", Kind=5).one().InMsec, 5000)
+            self.assertEqual(db.get_cue(ContentID="1").count(), 6)
+
+    @unittest.skipUnless(usb.CLI.is_file(), "install rbx-cli")
+    def test_usb_cue_sync(self):
+        import struct
+        from rekordbox_app import selection
+        root = self.path.parent.resolve()
+        target = root / "usb"
+        target.mkdir()
+        source = root / "a.wav"
+        with wave.open(str(source), "wb") as w:
+            w.setparams((2, 2, 44100, 0, "NONE", "NONE"))
+            w.writeframes(bytes(44100 * 4 * 10))
+        device = dict(name="TEST", can_export=True, free=10**9, libraries=["PIONEER"], format="FAT32")
+        params = dict(destination="usb-test", lists=[dict(name="Keep", tracks=[dict(path=str(source), cues=MARKERS)])])
+        def snapshot():
+            return {f: append.digest(f) for f in target.rglob("*") if f.is_file()}
+        def preserved():
+            blocks = []
+            for path in sorted((target / "PIONEER/USBANLZ").rglob("ANLZ*.*")):
+                data = path.read_bytes()
+                offset = struct.unpack_from(">I", data, 4)[0]
+                while offset < len(data):
+                    tag, _, length = struct.unpack_from(">4sII", data, offset)
+                    if tag not in (b"PCOB", b"PCO2"):
+                        blocks.append(data[offset:offset+length])
+                    offset += length
+            return blocks
+        with patch.object(usb, "device", return_value=(target, device)), patch.object(rb, "ask", return_value=True), \
+             patch.object(usb, "get_rekordbox_pid", return_value=0), patch.object(append, "BACKUPS", root / "usb-backups"), \
+             patch.object(append, "get_rekordbox_pid", return_value=0):
+            request, _ = selection(params["lists"])
+            request["tracks"][0]["hotCueAutoLoad"] = False
+            request["tracks"][0]["cues"][1].update(loopEndMs=1500, activeLoop=True)
+            usb.build(target, request)
+            device["existing"] = True
+            name = "rekordbox_sync_cues"
+            audio = next(target.rglob("*.wav"))
+            args = self.cue_request(audio, "usb-test")
+            before, waveforms = snapshot(), preserved()
+            self.assertTrue(any(block.startswith(b"PWAV") for block in waveforms))
+            plan = rb.run(name, args)
+            self.assertEqual(plan["cues"], 3)
+            self.assertFalse(plan["items"][0]["hotCueAutoLoad"])
+            self.assertEqual(snapshot(), before)
+            write = dict(args, preview=plan["preview"])
+            self.assertRaises(rb.Refused, rb.run, name, dict(write, slots=["D"]))
+            with patch.object(rb, "ask", return_value=False):
+                self.assertRaisesRegex(rb.Refused, "Cancelled", rb.run, name, write)
+            replace = os.replace
+            def fail(src, dest):
+                if Path(dest) == target / append.CATALOG / "exportLibrary.db":
+                    raise OSError("simulated failure")
+                replace(src, dest)
+            with patch.object(os, "replace", side_effect=fail):
+                self.assertRaisesRegex(rb.Refused, "restored", rb.run, name, write)
+            self.assertEqual(snapshot(), before)
+            saved = rb.run(name, write)
+            self.assertTrue(saved["saved"])
+            self.assertEqual(preserved(), waveforms)
+            with append.modern(target / append.CATALOG) as check:
+                self.assertFalse(check.get_content().one().isHotCueAutoLoadOn)
+                self.assertEqual(check.get_cue(kind=1).one().outUsec, 1500000)
+            self.assertEqual(rb.run(name, args)["cues"], 0)
+            after = snapshot()
+            for f in before:
+                if before[f] != after[f]:
+                    self.assertIn(f.name, {"exportLibrary.db", "ANLZ0000.DAT", "ANLZ0000.EXT"})
+                    self.assertEqual(append.digest(append.BACKUPS / saved["backup"] / f.relative_to(target)), before[f])
+            self.assertTrue(usb.cli("verify", str(target))["ok"])
+
     def test_read(self):
         result = rb.run("rekordbox_search", dict(query="TÍTULO", stars_min=2, bpm_min=121.5, bpm_max=121.5))
         self.assertEqual([r["id"] for r in result["items"]], ["rb2"])

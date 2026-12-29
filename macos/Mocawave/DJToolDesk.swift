@@ -91,6 +91,7 @@ final class DJToolDesk {
         case "library_overview": return overview
         case "propose_folders": return try propose(input)
         case "track_details": return try await details(track(input))
+        case "cue_candidates": return try await cueCandidates(input)
         case "analyze_tracks": return try await analyze(input)
         case "split_stems": return try await split(track(input))
         case "get_stems": return try await stemFiles(track(input))
@@ -570,6 +571,75 @@ final class DJToolDesk {
         for url in session.allTracks + session.copies.keys + library.sets.flatMap({ $0.order + ($0.bench ?? []) }) { _ = session.names.id(of: url) }
         guard let url = session.names.track(id) else { throw Refusal(text: "There is no track with the id \(id). Look it up with search_tracks or get_playlist.") }
         return url
+    }
+
+    // Reuse the playlist export's timing and MP3 offset. Never start an analysis or expose a local path.
+    private func cueCandidates(_ input: [String: Any]) async throws -> String {
+        let signals = session.signals
+        func encode(_ value: Any) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: value, options: .sortedKeys), as: UTF8.self)
+        }
+        if let since = input["since"] as? String {
+            let iso = ISO8601DateFormatter()
+            let precise = ISO8601DateFormatter()
+            precise.formatOptions.insert(.withFractionalSeconds)
+            func date(_ text: String) -> Date? { iso.date(from: text) ?? precise.date(from: text) }
+            guard input["tracks"] == nil, let start = date(since) else {
+                throw Refusal(text: "Give only since as an ISO 8601 timestamp with time zone.")
+            }
+            let ids = Set(session.allTracks).compactMap { url -> String? in
+                let dates = [signals.parts[url]?.at, signals.heard[url]?.at].compactMap { $0.flatMap(date) }
+                guard dates.contains(where: { $0 >= start }) else { return nil }
+                return session.names.id(of: url)
+            }
+            return try encode(["tracks": ids.sorted()])
+        }
+        guard let ids = input["tracks"] as? [String], (1...20).contains(ids.count),
+              Set(ids).count == ids.count else { throw Refusal(text: "Choose 1 to 20 distinct Mocawave tracks.") }
+        let urls = try ids.map { try track(["track": $0]) }
+        let closed = await DJClosedAnalysis.lookupForExport(urls, metadataDirectory: session.queue.cacheDirectory)
+        await signals.readStemTimes(urls)
+        var rows: [[String: Any]] = []
+        for (id, url) in zip(ids, urls) {
+            var row: [String: Any] = ["track": id]
+            defer { rows.append(row) }
+            let grid = await CueStore.shared.analysis(for: url).flatMap { $0.isCurrent ? DJBars($0.analysis) : nil }
+            let open = store.tabs.first { $0.viewModel.loadedURL?.standardizedFileURL == url.standardizedFileURL }?.viewModel
+            let cues = open?.cues.isEmpty == false ? open?.cues : closed[url]?.cues
+            let duration = session.queue.results[url]?.duration ?? closed[url]?.duration ?? open?.duration ?? 0
+            guard duration > 0, FileManager.default.isReadableFile(atPath: url.path) else {
+                row["skipped"] = "Missing file or duration"
+                continue
+            }
+            guard let grid else { row["skipped"] = "No current beatgrid"; continue }
+            let entry = DJTimedSet.Entry(url: url, start: 0, duration: duration, overlap: 0,
+                                         cueIn: grid.time(0), sureIn: grid.sure)
+            var parts: [URL: DJTrackParts] = [:]
+            parts[url] = signals.timeline(url, bars: [url: grid])
+            let prepared = try DJTimedSetExport.prepare(entries: [entry], metadata: session.queue.results,
+                cues: [url: cues ?? []], parts: parts, anchor: nil, impact: 0, include: .all, timed: false)
+            guard let item = prepared.tracks.first, let bytes = item.bytes,
+                  let digest = await Task.detached(priority: .utility, operation: { Self.audioDigest(url) }).value else {
+                row["skipped"] = "Cannot verify audio"
+                continue
+            }
+            row["sha256"] = digest
+            row["bytes"] = bytes
+            row["title"] = item.title
+            row["cues"] = item.deviceCues(offset: DJRekordboxClock.offset(url))
+            row["analyzed"] = parts[url]?.at ?? signals.heard[url]?.at
+        }
+        return try encode(["items": rows])
+    }
+
+    private nonisolated static func audioDigest(_ url: URL) -> String? {
+        do {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            var hash = SHA256()
+            while let chunk = try file.read(upToCount: 1024 * 1024), !chunk.isEmpty { hash.update(data: chunk) }
+            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        } catch { return nil }
     }
 
     private func details(_ url: URL) async throws -> String {
