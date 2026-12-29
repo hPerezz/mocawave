@@ -9145,16 +9145,6 @@
         }
       }
     },
-    "Program": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App"
-          }
-        }
-      }
-    },
     "Collection": {
       "localizations": {
         "pt-BR": {

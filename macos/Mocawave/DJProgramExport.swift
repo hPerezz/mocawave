@@ -143,7 +143,7 @@ struct DJProgramExportView: View {
     }
 
     @ViewBuilder private var start: some View {
-        DJExportHeading(title: "Export", tracks: lists.reduce(0) { $0 + $1.count })
+        DJExportHeading(title: "Export to \(program.name)", tracks: lists.reduce(0) { $0 + $1.count }, program: program)
         if program == .serato {
             Text("Makes a new crate with the order. Cues stay out: Serato DJ keeps them inside the music files, which Mocawave never changes.").foregroundStyle(.secondary)
         } else if DJTimedSetExport.Cues.chosen == .none {

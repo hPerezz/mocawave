@@ -265,12 +265,17 @@ struct DJExportHeading: View {
     let title: LocalizedStringKey
     let tracks: Int
     var seconds: Double?
+    /// Where it goes, when there is only one place.
+    var program: DJProgram?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 14, weight: .semibold))
-            (Text("\(tracks) tracks") + Text(verbatim: seconds.map { " · " + DJSetClock.length($0) } ?? ""))
-                .monospacedDigit().foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            if let program { MocaBrand(name: program.name, fallback: "", size: 32) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 14, weight: .semibold))
+                (Text("\(tracks) tracks") + Text(verbatim: seconds.map { " · " + DJSetClock.length($0) } ?? ""))
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -385,7 +390,7 @@ struct DJDestinationPicker: View {
             TextField("Playlist name", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("Playlist name")
         }
         VStack(spacing: 4) {
-            row("local", "desktopcomputer", "rekordbox", Text("This Mac"))
+            row("local", nil, "rekordbox", Text("This Mac"))
             ForEach(devices) { device in
                 row(device.id, "externaldrive.fill", device.name,
                     device.can_export ? Text("\(ByteCountFormatter.string(fromByteCount: device.free ?? 0, countStyle: .file)) free") : Text("Cannot write to it"), usable: device.can_export)
@@ -394,7 +399,7 @@ struct DJDestinationPicker: View {
             if destination == "mac" { row("mac", "folder.fill", String(localized: "USB folder"), Text("This Mac")) }
             if devices.isEmpty {
                 HStack(spacing: 8) {
-                    if scanning { ProgressView().controlSize(.mini).frame(width: 18) } else { Image(systemName: "externaldrive.badge.plus").frame(width: 18) }
+                    if scanning { ProgressView().controlSize(.mini).frame(width: 22) } else { Image(systemName: "externaldrive.badge.plus").frame(width: 22) }
                     Text(scanning ? "Looking for USB drives…" : scanIssue ? "Could not look for USB drives" : "Connect a USB drive to export to it")
                     Spacer(minLength: 0)
                     if scanIssue, !scanning { Button("Try again") { scan += 1 }.buttonStyle(.link) }
@@ -452,11 +457,14 @@ struct DJDestinationPicker: View {
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tip("Other ways to export").accessibilityLabel("Other ways to export")
     }
 
-    private func row(_ id: String, _ icon: String, _ title: String, _ detail: Text, usable: Bool = true) -> some View {
+    private func row(_ id: String, _ icon: String?, _ title: String, _ detail: Text, usable: Bool = true) -> some View {
         let on = destination == id
         return Button { destination = id } label: {
             HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(on ? Color.accentColor : .secondary).frame(width: 18).accessibilityHidden(true)
+                Group {
+                    if let icon { Image(systemName: icon).foregroundStyle(on ? Color.accentColor : .secondary) } else { MocaBrand(name: title, fallback: "", size: 22) }
+                }
+                .frame(width: 22).accessibilityHidden(true)
                 Text(verbatim: title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 detail.foregroundStyle(.secondary).fixedSize()

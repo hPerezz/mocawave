@@ -19,7 +19,7 @@ enum MocaLanguage: String, CaseIterable {
     }
 }
 
-/// The mark of a music service or of a chat, in its own colour. rekordbox shows the icon of the app on this Mac.
+/// The mark of a music service or of a chat, in its own colour. A DJ program shows the icon of its app, also where it is not installed.
 struct MocaBrand: View {
     let name, fallback: String
     var size: CGFloat = 22
@@ -30,8 +30,8 @@ struct MocaBrand: View {
                 Image("Brand\(name.replacingOccurrences(of: " ", with: ""))").resizable().scaledToFit().foregroundStyle(color)
             } else if name == "Deezer", let heart = DeezerMark.image {
                 Image(nsImage: heart).resizable().interpolation(.high).scaledToFit()
-            } else if name == "rekordbox", let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.pioneerdj.rekordboxdj") {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().scaledToFit()
+            } else if DJProgram.allCases.contains(where: { $0.name == name }) {
+                Image("Brand\(name.replacingOccurrences(of: " ", with: ""))").resizable().interpolation(.high).scaledToFit()
             } else {
                 Image(systemName: fallback).foregroundStyle(MocaTheme.suggested)
             }
@@ -45,6 +45,26 @@ struct MocaBrand: View {
         "Bandcamp": Color(red: 0.114, green: 0.627, blue: 0.765), "Apple Music": Color(red: 0.98, green: 0.141, blue: 0.235), "TIDAL": .ink,
         "Claude": Color(red: 0.851, green: 0.467, blue: 0.341), "ChatGPT": .ink,
     ]
+}
+
+/// One of the DJ programs to pick from.
+private struct DJProgramTile: View {
+    let program: DJProgram
+    let on: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            VStack(spacing: 7) {
+                MocaBrand(name: program.name, fallback: "", size: 34)
+                Text(verbatim: program.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity).frame(height: 80).contentShape(Rectangle())
+            .background(on ? Color.accentColor.opacity(0.14) : .ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.accentColor.opacity(0.6) : .clear))
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
 }
 
 /// Announced, not there yet.
@@ -252,11 +272,12 @@ struct DJSettings: View {
     @ViewBuilder private var rekordbox: some View {
         let program = programs.program
         section {
-            row("Program") {
-                chooser(Text(verbatim: program.name), label: "DJ Program") {
-                    ForEach(DJProgram.allCases) { item in pick(Text(verbatim: item.name), on: item == program) { folderProblem = nil; programs.choose(item) } }
+            HStack(spacing: 8) {
+                ForEach(DJProgram.allCases) { item in
+                    DJProgramTile(program: item, on: item == program) { folderProblem = nil; programs.choose(item) }
                 }
             }
+            .accessibilityElement(children: .contain).accessibilityLabel("DJ Program")
             note("Its playlists show in the left menu, and Export goes straight to it.")
         }
         if program == .traktor {

@@ -14,12 +14,25 @@ final class MocaTips {
     private var watch: Any?
     var isShown: Bool { panel?.isVisible == true }
 
-    func enter(_ id: UUID, _ text: Text) {
+    /// Something of ours is over the place under the pointer, as a panel that was opened from it. What is behind keeps
+    /// noticing the pointer, and its words would cover the panel.
+    static func covered(_ window: NSWindow?, at mouse: NSPoint = NSEvent.mouseLocation) -> Bool {
+        guard let window, let order = NSWindow.windowNumbers(options: []) else { return false }
+        for number in order {
+            guard let front = NSApp.window(withWindowNumber: number.intValue) else { continue }
+            if front === window { return false }
+            if !front.ignoresMouseEvents, front.frame.contains(mouse) { return true }
+        }
+        return false
+    }
+
+    func enter(_ id: UUID, _ text: Text, in window: NSWindow? = nil) {
+        guard !Self.covered(window) else { return }
         leave()
         owner = id
         waiting = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
-            guard !Task.isCancelled, let self, self.owner == id else { return }
+            guard !Task.isCancelled, let self, self.owner == id, !Self.covered(window) else { return }
             self.show(text)
         }
     }
@@ -84,7 +97,7 @@ private struct MocaTip: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onHover { inside in if inside { MocaTips.shared.enter(id, text) } else { MocaTips.shared.leave(id) } }
+            .onHover { inside in if inside { MocaTips.shared.enter(id, text, in: NSApp.currentEvent?.window) } else { MocaTips.shared.leave(id) } }
             .onDisappear { MocaTips.shared.leave(id) }
             .accessibilityHint(text)
     }

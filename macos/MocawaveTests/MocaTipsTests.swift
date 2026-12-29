@@ -23,4 +23,29 @@ import XCTest
         tips.leave(mine)
         XCTAssertFalse(tips.isShown)
     }
+
+    /// The export panel opens over the timeline, and the timeline kept showing the names of its moments on top of it.
+    func testWhatIsBehindAPanelKeepsQuiet() {
+        func window(_ x: CGFloat) -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: x, y: -9_000, width: 200, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .black
+            window.orderFrontRegardless()
+            return window
+        }
+        let behind = window(-9_000), panel = window(-8_900)
+        defer { behind.close(); panel.close() }
+        let shared = NSPoint(x: -8_850, y: -8_900), alone = NSPoint(x: -8_950, y: -8_900)
+        XCTAssertTrue(MocaTips.covered(behind, at: shared))
+        XCTAssertFalse(MocaTips.covered(panel, at: shared))
+        XCTAssertFalse(MocaTips.covered(behind, at: alone))
+        XCTAssertFalse(MocaTips.covered(nil, at: shared))
+    }
+
+    /// Every program has its mark, also on a Mac where it is not installed.
+    func testEveryProgramHasItsMark() {
+        for program in DJProgram.allCases {
+            XCTAssertNotNil(NSImage(named: "Brand" + program.name.replacingOccurrences(of: " ", with: "")), program.name)
+        }
+    }
 }
