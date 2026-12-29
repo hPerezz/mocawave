@@ -315,10 +315,10 @@ final class DJToolDesk {
         if let book = session.rekordbox.book {
             let names = Dictionary(book.playlists.map { ($0.id, $0.name) }) { first, _ in first }
             lines += book.rows(open: Set(book.playlists.map(\.id))).map(\.playlist).filter { !$0.folder }.map { item in
-                "r\(item.id) | rekordbox | \(item.parent.flatMap { names[$0] }.map { $0 + " › " } ?? "")\(item.name) | \(item.tracks.count) tracks, \(session.rekordbox.ready(item)) can be played now"
+                "r\(item.id) | \(DJProgramChoice.shared.program.name) | \(item.parent.flatMap { names[$0] }.map { $0 + " › " } ?? "")\(item.name) | \(item.tracks.count) tracks, \(session.rekordbox.ready(item)) can be played now"
             }
         } else {
-            lines.append("rekordbox was not read yet. The person does it once, in the sidebar of Mocawave.")
+            lines.append("\(DJProgramChoice.shared.program.name) was not read yet. The person does it once, in the sidebar of Mocawave.")
         }
         return lines.joined(separator: "\n")
     }
@@ -716,7 +716,7 @@ final class DJToolDesk {
         let read = session.allTracks.filter { session.queue.results[$0]?.bpm != nil }.count
         return ["\(session.allTracks.count) tracks in the library, \(read) with tempo and key, \(session.signals.heard.count) listened to.",
                 "\(library.sets.count) sets.",
-                "rekordbox: " + (session.rekordbox.book.map { "\($0.playlists.filter { !$0.folder }.count) playlists read" } ?? "not read yet")].joined(separator: "\n")
+                "\(DJProgramChoice.shared.program.name): " + (session.rekordbox.book.map { "\($0.playlists.filter { !$0.folder }.count) playlists read" } ?? "not read yet")].joined(separator: "\n")
     }
 
     /// Files as the person finds them, without the name of their account.

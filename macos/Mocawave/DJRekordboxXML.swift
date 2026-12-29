@@ -12,6 +12,7 @@ nonisolated enum DJRekordboxXML {
         /// As the artist reads keys. A WAV often has nowhere to keep one, and the players then show none.
         var key: String? = nil
         var hot: [DJHotCue] = []
+        var bpm: Int? = nil
     }
 
     struct Playlist {
@@ -76,6 +77,7 @@ nonisolated enum DJRekordboxXML {
                 if let kind = fileKind(track.url) { attributes += " Kind=\"\(kind)\"" }
                 if let bytes = track.bytes, bytes > 0 { attributes += " Size=\"\(bytes)\"" }
                 if let key = track.key, !key.isEmpty { attributes += " Tonality=\"\(try attribute(key))\"" }
+                if let bpm = track.bpm, bpm > 0 { attributes += " AverageBpm=\"\(bpm).00\"" }
                 var marks: [String] = [], pads: [String] = []
                 if let duration = track.duration, duration.isFinite, duration > 0 {
                     attributes += " TotalTime=\"\(String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), duration.rounded(.down)))\""
@@ -223,8 +225,11 @@ nonisolated enum DJRekordboxXML {
 /// Rekordbox grid: the kicks of WAV and FLAC agree, and each kind of MP3 is off by exactly these samples.
 nonisolated enum DJRekordboxClock {
     /// What to add to one of our times to get Rekordbox's, in seconds. 0 for anything but an MP3 that can be read.
-    static func offset(_ url: URL) -> Double {
-        guard url.pathExtension.lowercased() == "mp3", let file = try? FileHandle(forReadingFrom: url) else { return 0 }
+    static func offset(_ url: URL) -> Double { frame(url).map(offset(frame:)) ?? 0 }
+
+    /// The first frame of an MP3, where the encoder says how it wrote the file.
+    static func frame(_ url: URL) -> [UInt8]? {
+        guard url.pathExtension.lowercased() == "mp3", let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         func read(_ at: UInt64, _ count: Int) -> [UInt8] {
             guard (try? file.seek(toOffset: at)) != nil, let data = try? file.read(upToCount: count) else { return [] }
@@ -238,8 +243,8 @@ nonisolated enum DJRekordboxClock {
             start += 10 + tag[6...9].reduce(UInt64(0)) { $0 << 7 | UInt64($1 & 0x7F) }
         }
         let head = read(start, 8192)
-        guard let sync = head.indices.dropLast(3).first(where: { head[$0] == 0xFF && head[$0 + 1] & 0xE0 == 0xE0 && head[$0 + 1] & 0x06 == 0x02 && head[$0 + 2] >> 2 & 3 != 3 }) else { return 0 }
-        return offset(frame: Array(head[sync...].prefix(400)))
+        guard let sync = head.indices.dropLast(3).first(where: { head[$0] == 0xFF && head[$0 + 1] & 0xE0 == 0xE0 && head[$0 + 1] & 0x06 == 0x02 && head[$0 + 2] >> 2 & 3 != 3 }) else { return nil }
+        return Array(head[sync...].prefix(400))
     }
 
     /// The same from the first frame of the file.

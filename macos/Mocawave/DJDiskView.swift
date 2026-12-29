@@ -41,7 +41,7 @@ extension DJBrowserSession {
     /// What the library and rekordbox have, to tell the same song in two places.
     func compareDisks() {
         disks.compare(library: allTracks.map { .init(path: $0.path, title: queue.results[$0]?.title, artist: queue.results[$0]?.artist) } + copies.keys.map { .init(path: $0.path, title: nil, artist: nil) },
-                      rekordbox: rekordbox.book.map { book in book.tracks.values.map { .init(path: $0.path, title: $0.title, artist: $0.artist) } } ?? [])
+                      rekordbox: rekordbox.book.map { book in book.tracks.values.map { .init(path: $0.path, title: $0.title, artist: $0.artist) } } ?? [], program: DJProgramChoice.shared.program.name)
     }
 
     /// Changes when there is something new to compare.

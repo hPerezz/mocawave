@@ -221,16 +221,17 @@ struct DJMakeSet: View {
     }
 }
 
-/// Sends the list on screen to rekordbox, or to any player as a plain playlist file.
+/// Sends the list on screen to the DJ program, or to any player as a plain playlist file.
 struct DJExportButton: View {
     let session: DJBrowserSession
     let store: TabStore
     let item: DJSetExport.Item
+    @ObservedObject private var programs = DJProgramChoice.shared
     @State private var showing = false
 
     var body: some View {
         Button { showing = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
-            .tip("Send this list to rekordbox or save it as a playlist file")
+            .tip("Send this list to \(programs.program.name) or save it as a playlist file")
             .popover(isPresented: $showing, arrowEdge: .top) {
                 DJSetExportView(session: session, store: store, library: session.sets, signals: session.signals, item: item)
             }

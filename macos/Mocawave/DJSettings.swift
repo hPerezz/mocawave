@@ -66,7 +66,7 @@ struct DJSettings: View {
             switch self {
             case .general: return "General"
             case .ai: return "AI"
-            case .rekordbox: return "rekordbox"
+            case .rekordbox: return "DJ Program"
             case .storage: return "Cloud"
             case .accounts: return "Accounts"
             case .status: return "Status"
@@ -120,6 +120,9 @@ struct DJSettings: View {
     @State private var invitation = ""
     @State private var invite: String?
     @AppStorage(DJTimedSetExport.Cues.key) private var cues = DJTimedSetExport.Cues.all
+    @ObservedObject private var programs = DJProgramChoice.shared
+    @ObservedObject private var traktor = DJTraktorFolder.shared
+    @State private var folderProblem: String?
     @State private var state: DJSetAgent.State?
     /// What the ChatGPT plan has left. nil while it is being asked.
     @State private var plan: DJSetAgent.ChatPlan?
@@ -245,7 +248,42 @@ struct DJSettings: View {
         }
     }
 
+    /// The program first, and under it only what applies to it.
     @ViewBuilder private var rekordbox: some View {
+        let program = programs.program
+        section {
+            row("Program") {
+                chooser(Text(verbatim: program.name), label: "DJ Program") {
+                    ForEach(DJProgram.allCases) { item in pick(Text(verbatim: item.name), on: item == program) { folderProblem = nil; programs.choose(item) } }
+                }
+            }
+            note("Its playlists show in the left menu, and Export goes straight to it.")
+        }
+        if program == .traktor {
+            section("Collection") {
+                row("Folder") {
+                    HStack(spacing: 8) {
+                        if let folder = traktor.url { Text(verbatim: folder.lastPathComponent).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).tip(Text(verbatim: folder.path)) }
+                        flat(traktor.url == nil ? "Choose Folder…" : "Change…") {
+                            do { if try traktor.ask() { folderProblem = nil } } catch { folderProblem = error.localizedDescription }
+                        }
+                    }
+                }
+                if let folderProblem { warning("\(folderProblem)") }
+                else if traktor.url == nil { note("Choose Native Instruments, in Documents, once. Mocawave only reads it.") }
+            }
+        }
+        if program == .serato {
+            section("Export") {
+                note("Each export is a new crate inside Mocawave, with the order. Close Serato DJ before exporting. Cues stay out: Serato DJ keeps them inside the music files, which Mocawave never changes.")
+            }
+        } else {
+            cuePoints(program)
+        }
+        if program == .rekordbox { importedLibrary }
+    }
+
+    private func cuePoints(_ program: DJProgram) -> some View {
         section {
             row("Cue Points") {
                 chooser(Self.name(cues), label: "Cue points in the export") {
@@ -253,11 +291,15 @@ struct DJSettings: View {
                 }
             }
             switch cues {
-            case .all: note("Where to bring each track in and out, the countdown to the big moment, and intro, drop and break. At most 10 a track, the limit in rekordbox.")
+            case .all where program == .rekordbox: note("Where to bring each track in and out, the countdown to the big moment, and intro, drop and break. At most 10 a track, the limit in rekordbox.")
+            case .all: note("Where to bring each track in and out, the countdown to the big moment, and intro, drop and break.")
             case .mix: note("Where to bring each track in and out, and the countdown to the big moment.")
             case .none: note("Only the order, without cues.")
             }
         }
+    }
+
+    private var importedLibrary: some View {
         section("File") {
             row("Imported Library") {
                 HStack(spacing: 6) {
@@ -646,7 +688,7 @@ struct DJSettings: View {
             check("Listening models", state?.ears, "Installed", "\(MocaFolder.here(String(localized: "Optional: zsh scripts/setup-ears.zsh")))")
         }
         section("Without Any of These") {
-            note("BPM, key, energy, sections, file quality, sets by hand and the export to rekordbox work on their own.")
+            note("BPM, key, energy, sections, file quality, sets by hand and the export to \(programs.program.name) work on their own.")
         }
     }
 

@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// The playlists of rekordbox in the sidebar, apart from the artist's own folders. The section folds, and so does each
+/// The playlists of the DJ program in the sidebar, apart from the artist's own folders. The section folds, and so does each
 /// folder in it.
 struct DJRekordboxSection: View {
     @ObservedObject var library: DJRekordboxLibrary
     let selected: String?
     let select: (String) -> Void
     let makeSet: (String) -> Void
+    @ObservedObject var programs = DJProgramChoice.shared
     @AppStorage("DJSidebar.rekordbox") private var open = true
     @AppStorage("DJSidebar.rekordboxFolders") private var openFolders = ""
 
@@ -17,8 +18,9 @@ struct DJRekordboxSection: View {
     }
 
     var body: some View {
-        if library.book != nil || DJRekordboxLibrary.installed {
-            DJSidebarSection(title: "rekordbox", open: $open) {
+        let program = programs.program
+        if library.book != nil || program != .rekordbox || DJRekordboxLibrary.installed {
+            DJSidebarSection(title: "\(program.name)", open: $open) {
                 if library.reading {
                     ProgressView().controlSize(.mini).frame(width: 20, height: 18)
                 } else if library.book != nil {
@@ -26,26 +28,29 @@ struct DJRekordboxSection: View {
                         Image(systemName: "arrow.clockwise").frame(width: 20, height: 18).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .tip("Read the playlists from rekordbox again. Your rekordbox library is never changed.")
-                    .accessibilityLabel("Update from rekordbox")
+                    .tip("Read the playlists from \(program.name) again. Your \(program.name) library is never changed.")
+                    .accessibilityLabel("Update from \(program.name)")
                 }
             }
             if open {
-                if let problem = library.problem {
+                // Without playlists yet, the way to fix it takes the place of the invitation below.
+                let calm = library.book == nil && program != .rekordbox
+                if let problem = library.problem, !calm {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundColor(.orange)
                         .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10)
                 }
                 if let book = library.book {
                     let rows = book.rows(open: folders)
                     if rows.isEmpty {
-                        Text("No playlists with tracks in rekordbox.").font(.caption).foregroundColor(.secondary).padding(.horizontal, 10)
+                        Text(book.away == nil ? "No playlists with tracks in \(program.name)." : "These playlists are on another drive. Connect it, open it here and update.")
+                            .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10)
                     }
                     VStack(alignment: .leading, spacing: 1) { ForEach(rows) { row($0) } }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("See your rekordbox playlists here. Mocawave only reads a copy.")
+                        (library.problem.flatMap { calm ? Text(verbatim: $0) : nil } ?? Text("See your \(program.name) playlists here. Mocawave only reads a copy."))
                             .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                        Button("Show Playlists") { library.refresh() }.controlSize(.small).disabled(library.reading)
+                        Button("Show Playlists") { library.show(program) }.controlSize(.small).disabled(library.reading)
                     }
                     .font(.caption).padding(.horizontal, 10)
                 }

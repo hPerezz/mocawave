@@ -76,6 +76,13 @@ When both indexes exist, Mocawave backs them up on the Mac, adds playlists to se
 switching the indexes. The app requests NDJSON on `POST /rekordbox/export` to show per-stage progress in the library footer.
 Only the final verified reply can mark it saved. Closing the picker leaves the export and the status visible in the window.
 
+### DJ programs
+
+`DJProgram` names the four programs and `DJProgramChoice` keeps the preferred one (`DJProgram` in the defaults; a guess is never
+saved). Every library arrives as a `DJRekordboxBook`, so the sidebar, sets and search do not know where it came from:
+rekordbox through the helper, Serato (`DJSeratoCrates`), Traktor (`DJTraktorNML`) and Engine DJ (`DJEngineLibrary`) read by the app.
+`DJProgramExport` writes for the last three. No existing library is edited: Serato gets new crate files, the others import a file.
+
 Limits that hold for every chat: a set is never deleted, source audio files are never changed, keys are never
 shown, and what costs money says the price and waits.
 

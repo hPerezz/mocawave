@@ -662,16 +662,6 @@
         }
       }
     },
-    "BPM, key, energy, sections, file quality, sets by hand and the export to rekordbox work on their own.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BPM, tom, energia, seções, qualidade do arquivo, sets à mão e a exportação para o rekordbox funcionam sozinhos."
-          }
-        }
-      }
-    },
     "Back Up Now": {
       "localizations": {
         "pt-BR": {
@@ -2714,16 +2704,6 @@
         }
       }
     },
-    "No playlists with tracks in rekordbox.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhuma playlist com faixas no rekordbox."
-          }
-        }
-      }
-    },
     "No track matches “%@”.": {
       "localizations": {
         "pt-BR": {
@@ -3265,16 +3245,6 @@
         }
       }
     },
-    "Read the playlists from rekordbox again. Your rekordbox library is never changed.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lê de novo as playlists do rekordbox. A sua biblioteca do rekordbox nunca é alterada."
-          }
-        }
-      }
-    },
     "Reading %lld tracks": {
       "localizations": {
         "pt-BR": {
@@ -3585,16 +3555,6 @@
         }
       }
     },
-    "See your rekordbox playlists here. Mocawave only reads a copy.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veja aqui as suas playlists do rekordbox. O Mocawave só lê uma cópia."
-          }
-        }
-      }
-    },
     "Select all, right-click › **Import To Collection**": {
       "localizations": {
         "pt-BR": {
@@ -3611,16 +3571,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enviar"
-          }
-        }
-      }
-    },
-    "Send this set to rekordbox": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar este set para o rekordbox"
           }
         }
       }
@@ -4611,16 +4561,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Até %lld faixas novas"
-          }
-        }
-      }
-    },
-    "Update from rekordbox": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atualizar do rekordbox"
           }
         }
       }
@@ -6141,16 +6081,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Com uma duração, o Mocawave escolhe e ordena as faixas por energia, BPM, tom e suas estrelas. O resto espera no banco."
-          }
-        }
-      }
-    },
-    "Send this list to rekordbox or save it as a playlist file": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mandar esta lista para o rekordbox ou salvar como arquivo de playlist"
           }
         }
       }
@@ -9401,6 +9331,366 @@
           "stringUnit": {
             "state": "translated",
             "value": "Importe o XML para trazer os cues. O M3U8 só salva a ordem das faixas."
+          }
+        }
+      }
+    },
+    "DJ Program": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App de DJ"
+          }
+        }
+      }
+    },
+    "Program": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        }
+      }
+    },
+    "Collection": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coleção"
+          }
+        }
+      }
+    },
+    "Folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasta"
+          }
+        }
+      }
+    },
+    "Choose Folder…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher pasta…"
+          }
+        }
+      }
+    },
+    "Change…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trocar…"
+          }
+        }
+      }
+    },
+    "Its playlists show in the left menu, and Export goes straight to it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As playlists dele aparecem no menu à esquerda, e Exportar vai direto para ele."
+          }
+        }
+      }
+    },
+    "Choose Native Instruments, in Documents, once. Mocawave only reads it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha uma vez a pasta Native Instruments, em Documentos. O Mocawave só lê."
+          }
+        }
+      }
+    },
+    "Choose the Native Instruments folder": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha a pasta Native Instruments"
+          }
+        }
+      }
+    },
+    "Each export is a new crate inside Mocawave, with the order. Close Serato DJ before exporting. Cues stay out: Serato DJ keeps them inside the music files, which Mocawave never changes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada exportação é um crate novo dentro de Mocawave, com a ordem. Feche o Serato DJ antes de exportar. Os cues ficam de fora: o Serato DJ guarda os cues dentro dos arquivos de música, que o Mocawave nunca altera."
+          }
+        }
+      }
+    },
+    "Where to bring each track in and out, the countdown to the big moment, and intro, drop and break.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onde entrar e sair com cada faixa, a contagem para o grande momento, e intro, drop e break."
+          }
+        }
+      }
+    },
+    "BPM, key, energy, sections, file quality, sets by hand and the export to %@ work on their own.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BPM, tom, energia, seções, qualidade do arquivo, sets à mão e a exportação para o %@ funcionam sozinhos."
+          }
+        }
+      }
+    },
+    "There is no %@ library in the Music folder. Open %@ once and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há biblioteca do %1$@ na pasta Música. Abra o %2$@ uma vez e tente de novo."
+          }
+        }
+      }
+    },
+    "Mocawave could not read this %@ library. Close %@ and try again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mocawave não conseguiu ler esta biblioteca do %1$@. Feche o %2$@ e tente de novo."
+          }
+        }
+      }
+    },
+    "There is no Traktor collection in this folder. Choose Native Instruments, in Documents.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há coleção do Traktor nesta pasta. Escolha Native Instruments, em Documentos."
+          }
+        }
+      }
+    },
+    "Close Serato DJ and try again. It only sees new crates when it opens.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche o Serato DJ e tente de novo. Ele só vê crates novos ao abrir."
+          }
+        }
+      }
+    },
+    "These tracks are on another disk. Serato DJ keeps the crates of each disk on that disk.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas faixas estão em outro disco. O Serato DJ guarda os crates de cada disco nele mesmo."
+          }
+        }
+      }
+    },
+    "Read the playlists from %@ again. Your %@ library is never changed.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê de novo as playlists do %1$@. A sua biblioteca do %2$@ nunca é alterada."
+          }
+        }
+      }
+    },
+    "Update from %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar do %@"
+          }
+        }
+      }
+    },
+    "No playlists with tracks in %@.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma playlist com faixas no %@."
+          }
+        }
+      }
+    },
+    "See your %@ playlists here. Mocawave only reads a copy.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja aqui as suas playlists do %@. O Mocawave só lê uma cópia."
+          }
+        }
+      }
+    },
+    "These playlists are on another drive. Connect it, open it here and update.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estas playlists estão em outro disco. Conecte, abra o disco aqui e atualize."
+          }
+        }
+      }
+    },
+    "Send this set to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar este set para o %@"
+          }
+        }
+      }
+    },
+    "Send this list to %@ or save it as a playlist file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandar esta lista para o %@ ou salvar como arquivo de playlist"
+          }
+        }
+      }
+    },
+    "Export to %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar para o %@"
+          }
+        }
+      }
+    },
+    "Ready for %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto para o %@"
+          }
+        }
+      }
+    },
+    "Makes a new crate with the order. Cues stay out: Serato DJ keeps them inside the music files, which Mocawave never changes.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cria um crate novo com a ordem. Os cues ficam de fora: o Serato DJ guarda os cues dentro dos arquivos de música, que o Mocawave nunca altera."
+          }
+        }
+      }
+    },
+    "Goes with the order, the key and the cues.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai com a ordem, o tom e os cues."
+          }
+        }
+      }
+    },
+    "%lld left out: Serato DJ keeps the crates of another disk on that disk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de fora: o Serato DJ guarda os crates de outro disco nele mesmo"
+          }
+        }
+      }
+    },
+    "Open Serato DJ and look inside the crate **Mocawave**": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra o Serato DJ e olhe dentro do crate **Mocawave**"
+          }
+        }
+      }
+    },
+    "In Traktor, right-click **Playlists** › **Import Playlist**": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Traktor, botão direito em **Playlists** › **Import Playlist**"
+          }
+        }
+      }
+    },
+    "Choose each file of this folder, one at a time": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha cada arquivo desta pasta, um por vez"
+          }
+        }
+      }
+    },
+    "Choose this file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha este arquivo"
+          }
+        }
+      }
+    },
+    "In Engine DJ, click **Import** › **Rekordbox** › **Select XML**": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Engine DJ, clique em **Import** › **Rekordbox** › **Select XML**"
+          }
+        }
+      }
+    },
+    "Choose this file, then **Import All**": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha este arquivo e depois **Import All**"
+          }
+        }
+      }
+    },
+    "Is Rekordbox not there? Turn it on in Preferences › Library.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Rekordbox não aparece? Ligue em Preferences › Library."
           }
         }
       }

@@ -24,6 +24,8 @@ nonisolated struct DJRekordboxBook: Codable, Equatable, Sendable {
 
     let playlists: [Playlist]
     let tracks: [String: Track]
+    /// Playlists whose songs are on a drive that is not here. Only Engine DJ has them.
+    var away: Int? = nil
 
     struct Row: Equatable, Identifiable, Sendable {
         let playlist: Playlist
@@ -81,12 +83,18 @@ final class DJRekordboxLibrary: ObservableObject {
     @Published private(set) var reach: [String: DJRekordboxReach] = [:]
     @Published private(set) var reading = false
     @Published private(set) var problem: String?
-    private let file: URL
+    private let directory: URL
+    private var file: URL
+    /// The program these playlists come from. rekordbox, until another one is chosen.
+    private var read: @MainActor () async throws -> DJRekordboxBook = { try await DJSetAgent.rekordbox() }
+    /// A reading that ends after the program changed is thrown away.
+    private var turn = 0
     private var checking: Task<Void, Never>?
     private var disks: [AnyCancellable] = []
     private var refreshed = false
 
     init(directory: URL) {
+        self.directory = directory
         file = directory.appendingPathComponent("DJRekordbox.json")
         book = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(DJRekordboxBook.self, from: $0) }
         // A disk that comes or goes changes what can be played.
@@ -100,6 +108,19 @@ final class DJRekordboxLibrary: ObservableObject {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.pioneerdj.rekordboxdj") != nil
     }
 
+    /// Another program: what was read of it before shows at once.
+    func use(file name: String, read: @escaping @MainActor () async throws -> DJRekordboxBook) {
+        self.read = read
+        let next = directory.appendingPathComponent(name)
+        guard next != file else { return }
+        checking?.cancel()
+        turn += 1
+        file = next
+        (reading, refreshed, problem, reach) = (false, false, nil, [:])
+        book = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(DJRekordboxBook.self, from: $0) }
+        check()
+    }
+
     /// Once each time the app opens, and only after the artist asked for it the first time.
     func refreshOnce() {
         guard book != nil, !refreshed else { return }
@@ -111,10 +132,12 @@ final class DJRekordboxLibrary: ObservableObject {
         refreshed = true
         reading = true
         problem = nil
+        let turn = turn
         Task {
-            defer { reading = false }
+            defer { if turn == self.turn { reading = false } }
             do {
-                let found = try await DJSetAgent.rekordbox()
+                let found = try await read()
+                guard turn == self.turn else { return }
                 if found != book {
                     book = found
                     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -123,7 +146,7 @@ final class DJRekordboxLibrary: ObservableObject {
                 check()
             } catch {
                 // What was read last time still works without the helper.
-                if !quietly { problem = (error as? DJSetAgent.Problem)?.message ?? String(localized: "Moca could not answer. Try again.") }
+                if !quietly, turn == self.turn { problem = (error as? DJSetAgent.Problem)?.message ?? (error as? LocalizedError)?.errorDescription ?? String(localized: "Moca could not answer. Try again.") }
             }
         }
     }

@@ -714,7 +714,7 @@ struct DJBrowserView: View {
         case .smart(let id): return session.signals.book.folders.first { $0.id == id }?.name ?? "Folder"
         case .tag(let tag): return tag
         case .group(let name): return name
-        case .rekordbox(let id): return session.rekordbox.playlist(id)?.name ?? "rekordbox"
+        case .rekordbox(let id): return session.rekordbox.playlist(id)?.name ?? DJProgramChoice.shared.program.name
         case .folder(let url):
             return ["m3u", "m3u8"].contains(url.pathExtension.lowercased())
                 ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
@@ -861,6 +861,7 @@ struct DJBrowserView: View {
             takeIncoming()
             session.signals.checkEars()
             session.tagLibrary()
+            session.use(DJProgramChoice.shared.program, picked: false)
             session.rekordbox.refreshOnce()
         }
         // One thing plays at a time.
@@ -880,6 +881,8 @@ struct DJBrowserView: View {
         .onChange(of: libraryTitle) { setName = $0 }
         .onChange(of: store.incoming) { _ in takeIncoming() }
         .onChange(of: session.queue.pending.count) { _ in session.tagLibrary() }
+        .onReceive(DJProgramChoice.shared.$program.dropFirst()) { session.use($0, picked: true) }
+        .onReceive(DJTraktorFolder.shared.$url.dropFirst()) { _ in if DJProgramChoice.shared.program == .traktor { session.rekordbox.refresh() } }
         .onChange(of: session.allTracks.count) { _ in session.tagLibrary(); session.rekordbox.check() }
         .onChange(of: session.rekordbox.reach) { _ in if case .rekordbox(let id) = session.source { session.readRekordbox(id) } }
         .sheet(isPresented: Binding(get: { session.commenting != nil }, set: { if !$0 { session.commenting = nil } })) {

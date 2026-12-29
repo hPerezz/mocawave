@@ -10,6 +10,7 @@ struct DJLiveSetView: View {
     @ObservedObject var library: DJLiveSetStore
     @ObservedObject var signals: DJSignalQueue
     @ObservedObject private var mixer = DJAutoMixer.shared
+    @ObservedObject private var programs = DJProgramChoice.shared
     @AppStorage(KeyNotation.key) private var notation = KeyNotation.camelot
     let id: UUID
     /// What the search found, while there is one.
@@ -377,7 +378,7 @@ struct DJLiveSetView: View {
     private func exportButton(_ set: DJLiveSet, schedule: DJSetSchedule) -> some View {
         Button { showExport = true } label: { Label("Export", systemImage: "square.and.arrow.up") }
             .disabled(set.order.isEmpty || schedule.slots.contains(where: \.estimated))
-            .tip("Send this set to rekordbox")
+            .tip("Send this set to \(programs.program.name)")
             .popover(isPresented: $showExport, arrowEdge: .top) {
                 DJSetExportView(session: session, store: store, library: library, signals: signals, item: .set(id))
             }

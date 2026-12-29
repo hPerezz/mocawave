@@ -243,7 +243,7 @@ nonisolated enum DJTimedSetExport {
             .prefix(cueLimit).map(\.element))
     }
 
-    private static func safeName(_ name: String) -> String {
+    static func safeName(_ name: String) -> String {
         let forbidden = CharacterSet(charactersIn: "/:\\").union(.controlCharacters)
         let sanitized = name.components(separatedBy: forbidden).joined(separator: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)

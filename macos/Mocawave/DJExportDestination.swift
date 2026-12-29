@@ -181,8 +181,13 @@ struct DJSetExportView: View {
     let item: DJSetExport.Item
 
     var body: some View {
-        DJDestinationPicker(session: session, store: store, library: library, signals: signals, item: item,
-                            job: session.destinationExport)
+        let program = DJProgramChoice.shared.program
+        if program == .rekordbox {
+            DJDestinationPicker(session: session, store: store, library: library, signals: signals, item: item,
+                                job: session.destinationExport)
+        } else {
+            DJProgramExportView(session: session, store: store, library: library, item: item, program: program)
+        }
     }
 }
 

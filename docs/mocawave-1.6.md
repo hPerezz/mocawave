@@ -100,6 +100,22 @@ Na seção **rekordbox** da lateral, clique em **Mostrar playlists**. Vale para 
 O leitor é o pyrekordbox, um projeto aberto que não é da AlphaTheta. Uma versão nova do rekordbox pode fazer ele parar de
 funcionar; o resto do app continua.
 
+### Serato DJ, Traktor e Engine DJ
+
+Quem não usa o rekordbox escolhe o seu programa em **Ajustes › App de DJ**. A seção da lateral e o botão **Exportar** passam a ser dele. Quem nunca escolheu fica com o rekordbox, se já usa, ou com o programa que estiver no Mac.
+
+| Programa | Na lateral | Ao exportar |
+| --- | --- | --- |
+| Serato DJ | Os crates, também os dos discos abertos no Mocawave. Smart crates não aparecem | Um crate novo dentro de **Mocawave**, só com a ordem. Feche o Serato antes. Faixas de outro disco ficam de fora |
+| Traktor | As playlists e pastas. Na primeira vez, escolha a pasta Native Instruments, em Documentos. Smartlists não aparecem | Um arquivo `.nml` por playlist, com ordem, tom e cues. No Traktor: botão direito em Playlists › Import Playlist |
+| Engine DJ | As playlists. As de um pendrive aparecem com ele conectado e aberto no Mocawave | Um arquivo `.xml` com ordem, BPM, tom e cues. No Engine: Import › Rekordbox › Select XML |
+
+- O Mocawave só lê essas bibliotecas. No Serato ele cria crates novos, e nunca altera os que já existem.
+- O Serato guarda os cues dentro dos arquivos de música, que o Mocawave não muda. Por isso eles não vão.
+- A grade de batidas não vai para nenhum dos três: cada programa faz a sua.
+- Os arquivos ficam em `~/Music/Mocawave/Exports/`.
+- A importação foi conferida pelo formato dos arquivos, ainda não dentro de cada programa. Teste com uma playlist pequena.
+
 ## 3. Escolher quem ouve as faixas
 
 **Pela assinatura do ChatGPT:** com o app do ChatGPT para Mac instalado e a conta aberta nele, escolha
@@ -208,7 +224,7 @@ Em cada set:
 4. Botão direito no set, **Import Playlist**.
 
 **Atenção:** o passo 3 troca os cues que essas faixas já tinham no rekordbox. Para levar só a ordem, pule o passo 3 ou
-escolha não levar cues em **Ajustes › rekordbox**. Teste antes com um set pequeno.
+escolha não levar cues em **Ajustes › App de DJ**. Teste antes com um set pequeno.
 
 Nos players, cada letra quer dizer sempre a mesma coisa. Se a faixa não tem aquele momento, o botão fica vazio:
 

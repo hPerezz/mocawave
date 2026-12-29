@@ -195,6 +195,8 @@ final class DJDisks: ObservableObject {
     @Published private(set) var places: [String: [String]] = [:]
     /// The songs of rekordbox, wherever their files are.
     @Published private(set) var rekordbox: [DJDiskIndex.Song] = []
+    /// The name of the DJ program they are from.
+    private var program = "rekordbox"
     var onChange: () -> Void = {}
 
     private let store: DJFolderStore
@@ -392,7 +394,7 @@ final class DJDisks: ObservableObject {
     /// Where else this song is, by name.
     func others(_ song: DJDiskIndex.Song) -> [String] {
         let here = DJSongKey.place(song.url.path)
-        return Set(song.keys.flatMap { places[$0] ?? [] } + (song.inRekordbox ? ["rekordbox"] : [])).subtracting([here]).sorted()
+        return Set(song.keys.flatMap { places[$0] ?? [] } + (song.inRekordbox ? [program] : [])).subtracting([here]).sorted()
     }
 
     struct Known: Sendable {
@@ -401,7 +403,8 @@ final class DJDisks: ObservableObject {
     }
 
     /// Puts the library, rekordbox and every disk side by side.
-    func compare(library: [Known], rekordbox: [Known]) {
+    func compare(library: [Known], rekordbox: [Known], program: String = "rekordbox") {
+        self.program = program
         let disks = Array(indexes.values)
         comparing?.cancel()
         comparing = Task { [weak self] in
@@ -412,7 +415,7 @@ final class DJDisks: ObservableObject {
                     owned.formUnion(keys)
                     for key in keys { places[key, default: []].insert(DJSongKey.place(track.path)) }
                 }
-                for track in rekordbox { for key in DJSongKey.of(path: track.path, title: track.title, artist: track.artist) { places[key, default: []].insert("rekordbox") } }
+                for track in rekordbox { for key in DJSongKey.of(path: track.path, title: track.title, artist: track.artist) { places[key, default: []].insert(program) } }
                 for song in disks.flatMap(\.songs) { for key in song.keys { places[key, default: []].insert(DJSongKey.place(song.url.path)) } }
                 // Being in one place only is not worth a word.
                 let songs = rekordbox.map { track -> DJDiskIndex.Song in
