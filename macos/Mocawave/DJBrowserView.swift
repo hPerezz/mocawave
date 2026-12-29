@@ -918,7 +918,7 @@ struct DJBrowserView: View {
         }
         .onChange(of: session.source) { _ in clearPlaylistDrag() }
         .onChange(of: session.query) { _ in clearPlaylistDrag() }
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
+        .onDrop(of: [.fileURL], delegate: DJFilesDrop(over: $dropTargeted, take: handleDrop))
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 10)
@@ -1158,9 +1158,9 @@ struct DJBrowserView: View {
     }
 
     private func carry(list: URL) -> NSItemProvider {
-        let provider = carry(list)
         (draggedTrack, draggedList) = (nil, list)
-        return provider
+        insertion = nil
+        return DJCarried.provider(file: nil)
     }
 
     private var setRows: some View {
@@ -1428,16 +1428,11 @@ struct DJBrowserView: View {
         }
     }
 
-    /// To another place in the list, or to a set, playlist or folder in the left menu.
+    /// To another place in the list, to a set, playlist or folder in the left menu, or to another app, as a file.
     private func carry(_ url: URL) -> NSItemProvider {
         (draggedTrack, draggedList) = (url, nil)
         insertion = nil
-        let provider = NSItemProvider()
-        provider.registerDataRepresentation(forTypeIdentifier: DJCarried.type.identifier, visibility: .ownProcess) { completion in
-            completion(Data([1]), nil)
-            return nil
-        }
-        return provider
+        return DJCarried.provider(file: url)
     }
 
     @ViewBuilder private func diskMenu(_ url: URL) -> some View {

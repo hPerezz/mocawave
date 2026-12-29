@@ -82,7 +82,37 @@ extension DJBrowserSession {
 }
 
 /// A track being dragged inside the app.
-enum DJCarried { static let type = UTType(exportedAs: "com.mocawave.playlist-reorder") }
+enum DJCarried {
+    static let type = UTType(exportedAs: "com.mocawave.playlist-reorder")
+
+    /// Other apps get the file where it is, nothing is copied or read for it. This app only sees the mark.
+    static func provider(file: URL?) -> NSItemProvider {
+        DJCopyOnly.install()
+        let file = file.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        let provider = file.map { NSItemProvider(object: $0 as NSURL) } ?? NSItemProvider()
+        provider.suggestedName = file?.lastPathComponent
+        provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) { completion in
+            completion(Data([1]), nil)
+            return nil
+        }
+        return provider
+    }
+}
+
+/// Files let go on a page. A song dragged from the app's own lists is a file too, and is not for the page.
+struct DJFilesDrop: DropDelegate {
+    @Binding var over: Bool
+    let take: ([NSItemProvider]) -> Bool
+
+    func validateDrop(info: DropInfo) -> Bool { !info.hasItemsConforming(to: [DJCarried.type]) && info.hasItemsConforming(to: [.fileURL]) }
+    func dropEntered(info: DropInfo) { over = validateDrop(info: info) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: validateDrop(info: info) ? .copy : .cancel) }
+    func dropExited(info: DropInfo) { over = false }
+    func performDrop(info: DropInfo) -> Bool {
+        over = false
+        return validateDrop(info: info) && take(info.itemProviders(for: [.fileURL]))
+    }
+}
 
 extension View {
     /// Takes the track being dragged over this line of the left menu. `moves` says whether it leaves where it was, for the
