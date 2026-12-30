@@ -1,0 +1,55 @@
+---
+title: Fontes de pesquisa
+description: De onde vêm os dados do Discover, o que cada um prova e o que pode ser usado.
+---
+
+## The Channel
+
+O The Channel é um projeto irmão que reúne sets de DJs e suas tracklists. O Mocawave lê **uma cópia limpa** desse catálogo, em uma área separada do mesmo banco. Ele não escreve no The Channel nem mostra a área dele aos usuários.
+
+<Numeros itens={[
+  { valor: '33.034', nome: 'sets' },
+  { valor: '334.707', nome: 'faixas diferentes' },
+  { valor: '710.912', nome: 'vezes em que uma faixa apareceu em um set' },
+]} />
+
+- **Origem:** 33.030 desses sets vêm do MixesDB, que pede crédito. Outros 4 são do próprio The Channel.
+- **Atualização:** todo dia, entre 5h e 6h de Brasília. Para sozinha se o banco passar de 4 GB.
+- **O que é guardado:** nome do set, DJs, programa, data, link, crédito e a posição de cada faixa.
+- **Limpeza:** nomes escritos de formas diferentes viram um só, e o mesmo set publicado duas vezes conta uma.
+
+**O que um set prova:** que um DJ tocou aquela música, ali, ao lado daquelas. **O que não prova:** que a mixagem ficou boa, nem sempre qual remix foi tocado.
+
+## Todas as fontes
+
+| Fonte | Para que serve | Situação |
+|---|---|---|
+| **Biblioteca da pessoa** | O gosto: estrelas, comentários, passagens aprovadas | Em uso |
+| **The Channel / MixesDB** | Candidatas e provas | Em uso, com crédito (CC BY-SA 3.0) |
+| **Busca da Apple** | Conferir se existe, capa, ano, prévia e link | Em uso. Cerca de 20 buscas por minuto |
+| **MusicBrainz e ListenBrainz** | Gênero do artista e artistas parecidos | Em uso. As etiquetas são só para uso não comercial |
+| **Web, pelo chat ou pelo Astra** | Selos, resenhas, rádios e versões que nenhuma loja tem | Em uso, com página como prova |
+| **SoundCloud e Bandcamp** | Achar versões independentes | Só links e páginas públicas. Sem coleta automática |
+| **Beatport** | Gênero na análise da faixa; link de busca no Discover | Um produto precisa de acesso de parceiro |
+| **1001Tracklists** | Mais sets | Bloqueada no Discover. Só entraria com acordo |
+| **Spotify** | Recomendações | Fora. As regras deles restringem esse uso |
+
+## O roteiro de pesquisa na web
+
+Quando os sets não bastam, a IA segue um roteiro escrito: a skill [mocawave-track-search](/docs/skills#mocawave-track-search). Os caminhos, do melhor para o mais arriscado:
+
+1. **Pessoas:** quem produziu, remixou ou tocou na faixa, e o que mais fez.
+2. **Selo:** o que saiu um ano antes e um ano depois.
+3. **Projetos paralelos** do mesmo artista.
+4. **Coletâneas** da cena.
+5. **DJs:** o que vem antes e depois nas tracklists.
+6. **Cena:** cidade, época e estilo, também no idioma do lugar.
+7. **Versões:** 12", dub, instrumental, lado B.
+
+Ela sai do artista de partida, porque esse a pessoa já conhece, e prefere duas fontes que não copiem uma à outra.
+
+## Limites que protegem
+
+- Uma página por vez. Sem coleta em massa e sem contornar bloqueio ou login.
+- Nada de download pirata: os links vão para lojas, streaming ou o próprio artista.
+- Comentários pessoais, títulos não lançados e a biblioteca inteira nunca vão para uma busca.

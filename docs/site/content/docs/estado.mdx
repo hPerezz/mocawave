@@ -1,0 +1,74 @@
+---
+title: Estado e perguntas abertas
+description: O que está pronto, do que o app depende e o que o produto precisa decidir.
+---
+
+## Situação em 29/12/2026
+
+| Parte | Situação |
+|---|---|
+| Biblioteca, player, análise básica | Em uso |
+| Escuta por IA e classificador | Em uso. Sem medida de acerto |
+| Organização automática | Em uso |
+| Sets, passagens e Auto Mix | Em uso |
+| Discover | Em uso, com conta por convite |
+| Remixes e versões | Novo no build 144 |
+| Exportar arquivo para o rekordbox | Formato conferido. Falta importar um set inteiro de verdade |
+| Gravar direto no rekordbox e no pendrive | Experimental |
+| Serato, Traktor e Engine DJ | Feito, sem teste dentro dos programas |
+| Stems e MIDI | Funcionam só com serviços instalados à parte |
+| Chat na web e no celular | Não existe |
+| Contas de Beatport, Spotify e SoundCloud | Não existe |
+
+A versão pública está atrás da versão em desenvolvimento: build 119 contra 144. Parte do que está aqui ainda não chegou a quem baixou o app.
+
+## Custos
+
+| Item | Quem paga hoje |
+|---|---|
+| Medidas no Mac | Ninguém. É local |
+| Escuta pela assinatura do ChatGPT | A pessoa, com a cota do plano |
+| Escuta por chave da OpenAI | A pessoa. Cerca de US$ 0,08 por faixa: 1.000 faixas custam perto de US$ 80 |
+| Banco, arquivos e stems na nuvem | O projeto |
+
+O que segura o custo é o reaproveitamento: uma gravação analisada serve a todos.
+
+## Licenças e dependências
+
+| Item | O que considerar em um produto comercial |
+|---|---|
+| **Modelos locais de áudio** | A licença não permite uso comercial. Seria preciso licenciar ou trocar |
+| **Etiquetas do MusicBrainz** | Só para uso não comercial. Afetam o gênero dos artistas |
+| **MixesDB** | Pede crédito e que a obra derivada use a mesma licença |
+| **Beatport** | Um produto precisa de acesso de parceiro |
+| **Dependência de um modelo** | A melhor escuta usa um só fornecedor, e a cota do plano pode mudar |
+| **Concentração do catálogo** | Quase todos os sets vêm de uma fonte, forte em música eletrônica |
+
+Este quadro resume o que está anotado no projeto. Não é um parecer jurídico.
+
+## Perguntas para produto
+
+1. **Quem é o primeiro público?** O DJ que toca todo mês, o profissional ou quem também produz? Stems e MIDI só interessam ao último.
+2. **Qual é o primeiro momento de valor?** Ver a biblioteca organizada ou receber um set pronto?
+3. **Quanto o app decide sozinho?** Hoje ele organiza sem perguntar. Onde isso assusta?
+4. **O chat é essencial ou bônus?** Parte da força está nele, mas exige outra assinatura.
+5. **O que é acertar?** Falta definir a meta do classificador e do Discover.
+6. **O que é grátis?** A escuta e os stems têm custo por faixa. O resto quase não tem.
+
+## Medidas sugeridas
+
+Nenhuma delas é acompanhada hoje.
+
+| Etapa | Medida |
+|---|---|
+| Juntar | Tempo entre abrir o app e ver a biblioteca completa |
+| Entender | Quantas tags a pessoa corrige a cada 100 faixas |
+| Montar | Quantas faixas do set proposto continuam na versão final |
+| Descobrir | Quantas sugestões ganham coração, e quantas viram música na biblioteca |
+| Levar | Quantos sets exportados abrem sem ajuste |
+
+## Próximas missões
+
+- **Ontologia.** Anotada, ainda sem escopo. A página de [Conceitos](/docs/conceitos) é um ponto de partida: lista o que existe e como se liga.
+- **Medir o classificador** com um conjunto de faixas rotuladas à mão.
+- **Conector remoto**, para usar o Mocawave no celular e na web.

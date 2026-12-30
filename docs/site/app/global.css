@@ -1,0 +1,30 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+/* O roxo que o app usa no que a IA sugere. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif;
+  --color-fd-primary: #6b47d6;
+  --color-fd-ring: #6b47d6;
+}
+
+.dark {
+  --color-fd-primary: #b399ff;
+  --color-fd-ring: #b399ff;
+}
+
+/* As aspas dos exemplos já estão no texto. */
+.prose blockquote p::before,
+.prose blockquote p::after {
+  content: none !important;
+}

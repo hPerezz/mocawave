@@ -1,0 +1,36 @@
+---
+title: Tools
+description: Tudo o que um chat pode pedir ao Mocawave.
+---
+
+Cada tool é uma ação. A pessoa não precisa saber o nome delas: ela escreve o pedido, e o chat escolhe.
+
+<IndiceTools />
+
+## Como ler as etiquetas
+
+| Etiqueta | Quer dizer |
+|---|---|
+| <Selos tem={["le"]} /> | Só consulta. Não muda nada |
+| <Selos tem={["altera"]} /> | Cria ou muda algo que dá para refazer |
+| <Selos tem={["substitui"]} /> | Pode trocar ou apagar algo que existia |
+| <Selos tem={["fora"]} /> | Consulta a internet ou um serviço externo |
+| <Selos tem={["fechado"]} /> | Funciona com o app fechado |
+
+As etiquetas vêm do código. Elas também são o que o chat usa para decidir quando pedir permissão.
+
+## Um pedido por dentro
+
+> “Quero um set de 90 minutos, calmo no começo, só com o que eu dei 4 estrelas ou mais.”
+
+<Fluxo passos={[
+  { titulo: 'search_tracks', texto: 'Busca as faixas com 4 estrelas ou mais.' },
+  { titulo: 'add_to_playlist', texto: 'Junta as candidatas e pergunta o que falta.' },
+  { titulo: 'create_set', texto: 'Cria o set a partir da playlist.' },
+  { titulo: 'build_set', texto: 'Ordena por momentos e devolve a duração medida.' },
+  { titulo: 'get_set', texto: 'Confere os avisos de passagem.' },
+]} />
+
+## Conectar
+
+Em **Ajustes › IA**, a pessoa clica em Conectar no Claude ou no ChatGPT e abre uma conversa nova. Funciona nos apps para Mac.

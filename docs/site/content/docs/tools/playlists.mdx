@@ -1,0 +1,207 @@
+---
+title: "Playlists e pastas"
+description: "Montar e arrumar o catálogo que alimenta todos os sets."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### list_playlists
+
+<Selos tem={["le"]} />
+
+Lista as playlists do Mocawave, suas pastas, as pastas de música e as playlists do rekordbox.
+
+> “Quais playlists eu tenho?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The playlists of Mocawave, the folders they are kept in, the folders of music, and the playlists of the rekordbox on this Mac. rekordbox is only read, never changed.
+
+Não recebe nada.
+
+</details>
+
+### get_playlist
+
+<Selos tem={["le"]} />
+
+Lê as faixas de uma playlist ou pasta, na ordem.
+
+> “Mostra a playlist de abertura”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The tracks of a playlist, a folder of playlists or a folder, in order, with the ids the other tools take. Those of rekordbox that cannot be played now come last, by name.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlist` | texto | sim | – |
+| `limit` | número inteiro | não | Default 100, at most 500 |
+
+</details>
+
+### playlist_inventory
+
+<Selos tem={["le"]} />
+
+Lê várias playlists de uma vez, com ordem e arquivos que faltam.
+
+> “Confere se falta arquivo em alguma playlist”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Read Mocawave playlists in bulk with folder names, ordered t ids, missing ids and a version for the selection. No XML or audio is generated. Default 50 playlists per page. Pass the returned version on later pages. For the local rekordbox or USB use rekordbox_playlists or rekordbox_usb with inventory=true.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlists` | lista | não | Optional Mocawave f playlist or g group ids. Omit for every playlist. |
+| `offset` | número inteiro | não | – |
+| `limit` | número inteiro | não | – |
+| `version` | texto | não | – |
+
+</details>
+
+### add_to_playlist
+
+<Selos tem={["altera"]} />
+
+Põe faixas em uma playlist, ou cria uma nova com elas.
+
+> “Junta essas numa playlist Pôr do sol”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Add tracks to a playlist of Mocawave, or make a new one with them, kept in the person's cloud account. The person's own playlist files, folders and rekordbox are never changed.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `playlist` | texto | não | Playlist id from list_playlists |
+| `new_name` | texto | não | Instead of playlist, to make one |
+
+</details>
+
+### remove_from_playlist
+
+<Selos tem={["substitui"]} />
+
+Tira faixas de uma playlist. As músicas continuam na biblioteca.
+
+> “Tira essa da playlist”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Take tracks out of a playlist of Mocawave. The songs stay in the library and no file is deleted.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlist` | texto | sim | Playlist id from list_playlists |
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+
+</details>
+
+### rename_playlist
+
+<Selos tem={["altera"]} />
+
+Troca o nome de uma playlist do Mocawave.
+
+> “Muda o nome para Warm-up”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Change the name of a playlist made in Mocawave. Its id changes with it.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlist` | texto | sim | Playlist id from list_playlists |
+| `name` | texto | sim | – |
+
+</details>
+
+### delete_playlist
+
+<Selos tem={["substitui"]} />
+
+Apaga a playlist aqui e na nuvem. As músicas ficam na biblioteca.
+
+> “Apaga essa playlist”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Take a whole playlist of Mocawave away, here and in the cloud. Its songs stay in the library and in the other playlists, and no file is deleted. Only when the person asked for this playlist to go.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlist` | texto | sim | Playlist id from list_playlists |
+
+</details>
+
+### organize_playlists
+
+<Selos tem={["altera"]} />
+
+Guarda playlists em pastas, ou tira delas.
+
+> “Põe essas três na pasta Momentos”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Keep playlists of Mocawave in folders. With playlists and folder, puts them in it, making the folder when there is none with this name. With only folder, makes an empty one. With only playlists, takes them out of the folder they are in. A folder can be exported whole. Only the list in Mocawave changes, no file moves.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlists` | lista | não | Playlist ids from list_playlists |
+| `folder` | texto | não | Name or id of the folder of playlists |
+
+</details>
+
+### edit_playlist_folder
+
+<Selos tem={["altera"]} />
+
+Renomeia ou desfaz uma pasta de playlists. As playlists ficam.
+
+> “Desfaz a pasta antiga”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Rename a folder of playlists, or take the folder away. Its playlists always stay.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `folder` | texto | sim | Name or id from list_playlists |
+| `new_name` | texto | não | – |
+| `remove` | sim ou não | não | true takes the folder away, its playlists stay in no folder |
+
+</details>
+
+### propose_folders
+
+<Selos tem={["altera"]} />
+
+Propõe uma estrutura de pastas e playlists por regra: gênero, clima, BPM, energia ou estrelas. Só cria depois do sim.
+
+> “Organiza minha coleção do jeito que eu toco”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Propose a structure for the library: folders of playlists, each filled by a rule or by tracks. It answers with what each would hold, to show the person, and nothing is made until create is true. A playlist that exists, by name, only gets the songs it does not have. No file is moved or copied.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `way` | `catalog` ou `ideas` | não | Instead of folders: the catalog of Mocawave itself by genre, moment and mood, or ideas for the last folders you gave |
+| `folders` | lista | não | – |
+| `create` | sim ou não | não | true makes the playlists. Only after they agreed to this proposal |
+
+</details>

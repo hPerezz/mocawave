@@ -1,0 +1,72 @@
+---
+title: Discover
+description: Como o Mocawave acha música nova e prova por que sugeriu.
+---
+
+O Discover mostra **poucas faixas por vez, cada uma com o motivo**. A aposta é usar o que DJs tocam juntos de verdade, em vez de só pedir palpites a uma IA.
+
+## O caminho de uma sugestão
+
+<Fluxo passos={[
+  { titulo: '1. Ponto de partida', texto: 'Uma faixa, uma playlist, um set, um gênero ou a biblioteca toda.' },
+  { titulo: '2. Buscar', texto: 'O que DJs tocaram ao lado, no mesmo set ou com os mesmos artistas.' },
+  { titulo: '3. Filtrar', texto: 'Sai o que a pessoa já tem, já recusou ou repete demais.' },
+  { titulo: '4. Conferir', texto: 'A faixa existe? É essa versão mesmo? Tem prévia?' },
+  { titulo: '5. Mostrar', texto: 'Motivo, prova, prévia de 30 segundos e link.' },
+]} />
+
+## O que pesa na ordem
+
+| Sinal | Efeito |
+|---|---|
+| Tocada logo ao lado de uma faixa sua | Sobe. No pedido “o que vem depois?”, vale 6 vezes mais |
+| Tocada no mesmo set | Sobe |
+| Tocada em sets com os mesmos artistas | Sobe um pouco |
+| Vários programas diferentes tocaram | Sobe. Um programa vale um voto, não importa quantas noites repetiu |
+| Toca em todo lugar | Desce: um sucesso geral diz pouco sobre o seu gosto |
+| Faixas de partida com 4 e 5 estrelas | Pesam mais |
+| Artista já guardado na Wishlist | Sobe um pouco |
+| Três faixas recusadas do mesmo artista | O artista desce. Uma recusa só esconde a faixa |
+
+Há ainda um limite de 2 faixas por artista e um teto por programa. Sem isso, um único programa de rádio dominaria a lista.
+
+## Três perguntas diferentes
+
+| Pedido | O que traz |
+|---|---|
+| **Mesma vibe** | O que aparece nos mesmos sets |
+| **Tocadas depois** | O que DJs puseram logo em seguida |
+| **Artistas** | Um nome por artista, para abrir o leque |
+
+## Quando os sets sabem pouco
+
+Os sets conhecem bem a música de pista e mal o resto. Por isso o caminho muda conforme a playlist:
+
+- **Maioria de pista:** os sets desses artistas e remixers respondem.
+- **Pouca pista** (new wave, rock, MPB): vêm primeiro artistas parecidos, segundo quem ouve os mesmos nomes.
+- **Mistura:** entram os dois.
+
+Se há pouca prova, a tool avisa e pede que a IA comece pelo que conhece e pela web.
+
+## Busca dirigida por IA
+
+Opcional, pela assinatura do ChatGPT. O Astra lê as faixas da playlist com notas, estrelas e comentários, descobre o que elas têm em comum e escolhe onde procurar: sets, artistas parecidos e web.
+
+O que ele traz **não vai direto para a tela**. Cada faixa é conferida no banco e na loja. Se não estiver em nenhum dos dois, só entra com uma página que a busca realmente devolveu. O Astra também é instruído a não descrever o som de uma faixa que não ouviu.
+
+## O que a pessoa responde
+
+| Resposta | O que acontece |
+|---|---|
+| Coração | Vai para a Wishlist, com link. Pode entrar em listas como “Verão” |
+| Não quero | Some e não volta |
+| Já tenho | Some, sem contar contra |
+| Agora não | Some por 30 dias |
+
+O Mocawave **não compra nem baixa**. Quando o arquivo entra na biblioteca, a faixa sai da Wishlist sozinha.
+
+## O que já foi medido
+
+Em testes de 25/12/2026, escondendo metade de uma biblioteca, em média 14 de cada 60 sugestões eram de artistas escondidos, e 9 eram a própria faixa escondida. Foram só três sorteios, com um catálogo bem menor que o atual.
+
+Adivinhar a próxima faixa exata de um DJ é difícil: juntando os sinais, o acerto em 10 tentativas foi 3,2%, contra 0,5% de sugerir só as populares.

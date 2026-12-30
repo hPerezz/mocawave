@@ -1,0 +1,102 @@
+---
+title: "Análise, stems e MIDI"
+description: "Pedidos que levam minutos e podem usar cota ou dinheiro."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### analyze_tracks
+
+<Selos tem={["altera", "fora"]} />
+
+Pede a escuta de faixas que ninguém ouviu ainda e escreve tags e notas. Se houver custo, diz quanto e espera o sim.
+
+> “Analisa as faixas novas”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Listen to tracks nobody has listened to yet and write their tags and notes. With OpenAI's model it costs money, or uses the person's ChatGPT plan: the first answer says which and how much, and nothing starts until accept_cost is true, which only the person can decide.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `accept_cost` | sim ou não | não | True only after the person agreed to it |
+
+</details>
+
+### split_stems
+
+<Selos tem={["altera", "fora"]} />
+
+Separa a faixa em voz, bateria, baixo e o resto. Leva minutos.
+
+> “Separa os stems dessa”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Separate a track into voice, drums, bass and the rest. Takes minutes: this answers at once, and get_stems tells how it goes.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id, like t1a2b3c4 |
+
+</details>
+
+### get_stems
+
+<Selos tem={["altera"]} />
+
+Diz como vai a separação e, quando pronta, onde estão os arquivos.
+
+> “Já terminou?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: How the separation of a track is going. When it is ready, the files, written in Music, Mocawave, Stems and lined up with the track.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id, like t1a2b3c4 |
+
+</details>
+
+### make_midi
+
+<Selos tem={["altera", "fora"]} />
+
+Escreve o MIDI a partir dos stems. Leva minutos.
+
+> “Tira o MIDI do baixo”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Write the MIDI of a track from its stems. Takes minutes: this answers at once, and get_midi tells how it goes.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id, like t1a2b3c4 |
+
+</details>
+
+### get_midi
+
+<Selos tem={["le"]} />
+
+Diz como vai o MIDI e onde estão os arquivos.
+
+> “O MIDI ficou pronto?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: How the MIDI of a track is going, or where its files are.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id, like t1a2b3c4 |
+
+</details>

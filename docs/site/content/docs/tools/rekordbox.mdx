@@ -1,0 +1,281 @@
+---
+title: "rekordbox no Mac e no pendrive"
+description: "Leitura e gravação experimentais. Só existem no conector local, e toda gravação passa por prévia, confirmação e backup."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### rekordbox_search
+
+<Selos tem={["le"]} />
+
+Busca na coleção inteira do rekordbox, inclusive faixas fora de playlists.
+
+> “Acha no rekordbox as de 120 a 124 BPM”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Search the full rekordbox collection on this Mac, including tracks in no playlist. Text matches title, artist, genre or comment. Returns rb ids. Key matches the stored notation exactly.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `query` | texto | não | – |
+| `key` | texto | não | – |
+| `bpm_min` | número | não | – |
+| `bpm_max` | número | não | – |
+| `stars_min` | número inteiro | não | – |
+| `offset` | número inteiro | não | – |
+| `limit` | número inteiro | não | – |
+
+</details>
+
+### rekordbox_playlists
+
+<Selos tem={["le"]} />
+
+Lê as pastas e playlists do rekordbox.
+
+> “Lista minhas playlists do rekordbox”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Read fresh rekordbox folders and playlists with r ids. Use those ids in rekordbox_organize to move or rename folders and regular playlists. Give a playlist id to read its tracks in order. Default 50 per page.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `id` | texto | não | – |
+| `offset` | número inteiro | não | – |
+| `limit` | número inteiro | não | – |
+| `inventory` | sim ou não | não | Include ordered track ids, missing ids and a snapshot version in each page of the tree. Read only. Omit individual playlist id. |
+| `version` | texto | não | Version from first inventory page. Fails if the inventory changed. |
+
+</details>
+
+### rekordbox_history
+
+<Selos tem={["le"]} />
+
+Lê as sessões tocadas, na ordem.
+
+> “O que eu toquei na última sessão?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: List rekordbox DJ sessions, newest first. Give a session h id to read what was played in order, including repeats.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `id` | texto | não | – |
+| `offset` | número inteiro | não | – |
+| `limit` | número inteiro | não | – |
+
+</details>
+
+### rekordbox_usb
+
+<Selos tem={["le"]} />
+
+Lista os pendrives, diz se estão prontos e lê as playlists deles.
+
+> “O que tem no meu pendrive?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: List mounted USB volumes and export readiness. With a device id, read its DJ playlists from a copy. Add a u playlist id for ordered tracks with ut ids and genre. USB ids are separate from the Mac library.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `device` | texto | não | – |
+| `playlist` | texto | não | – |
+| `offset` | número inteiro | não | – |
+| `limit` | número inteiro | não | – |
+| `inventory` | sim ou não | não | Include ordered track ids, missing ids and a snapshot version in each page of the tree. Read only. Omit individual playlist id. |
+| `version` | texto | não | Version from first inventory page. Fails if the inventory changed. |
+
+</details>
+
+### rekordbox_preview_playlist
+
+<Selos tem={["le"]} />
+
+Ensaia, em uma cópia, a criação ou o aumento de uma playlist. Não grava.
+
+> “Mostra como ficaria essa playlist”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Rehearse creating or appending to a playlist on a disposable copy with rekordbox closed. Show the person the resolved tracks and destination. Never saves to the library.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | Ordered local tracks already in rekordbox. Use rb ids or exact Mocawave t ids. No duplicates. |
+| `name` | texto | não | Create a new playlist with this name. Omit playlist. |
+| `folder` | texto | não | Optional parent folder r id when creating. |
+| `playlist` | texto | não | Append to a regular playlist by r id. Omit name and folder. |
+
+</details>
+
+### rekordbox_write_playlist
+
+<Selos tem={["substitui"]} />
+
+Grava no rekordbox a playlist que foi ensaiada.
+
+> “Pode gravar”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Only on explicit request to change rekordbox directly. Repeat the exact preview arguments with its preview token. Requires rekordbox closed and confirmation on this Mac. Backs up first. No import, deletion or cue edits.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `preview` | texto | sim | – |
+| `tracks` | lista | sim | Ordered local tracks already in rekordbox. Use rb ids or exact Mocawave t ids. No duplicates. |
+| `name` | texto | não | Create a new playlist with this name. Omit playlist. |
+| `folder` | texto | não | Optional parent folder r id when creating. |
+| `playlist` | texto | não | Append to a regular playlist by r id. Omit name and folder. |
+
+</details>
+
+### rekordbox_organize
+
+<Selos tem={["substitui"]} />
+
+Move, renomeia, arquiva e cria pastas e playlists, no Mac ou no pendrive.
+
+> “Arquiva tudo e cria listas por gênero”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Preview first. Move or rename existing folders with all descendants and regular playlists via moves. Give each id once, with folder, new_name or both. Paths resolve in order, then folders and playlists are created. Alternatively archive all roots together under a NEW folder, separate from moves. Use / for nested paths including by_genre (new lists from regular playlists grouped by stored genre). For Moments or sets use explicit ordered rb track ids locally or ut ids on this USB. Show preview and destination, repeat unchanged with preview token only after explicit approval. Mac confirms. Backs up indexes, never moves audio.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `device` | texto | sim | local for this Mac's rekordbox or the mounted usb id from rekordbox_usb. One destination per preview. |
+| `archive` | texto | não | – |
+| `folders` | lista | não | – |
+| `by_genre` | texto | não | – |
+| `genre_map` | grupo de campos | não | Optional source genre to preferred playlist name aliases. Use an empty key for untagged tracks. |
+| `moves` | lista | não | – |
+| `playlists` | lista | não | – |
+| `preview` | texto | não | – |
+
+</details>
+
+### rekordbox_delete_playlist
+
+<Selos tem={["substitui"]} />
+
+Apaga uma única playlist comum. Pede o nome exato e uma segunda confirmação no Mac. As faixas ficam.
+
+> “Apaga essa playlist do pendrive”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Remove one regular playlist only. Never removes tracks, files or folders. First call with only device and playlist id. Show the exact destination, id, name and count. Require explicit user confirmation before repeating with preview and exact confirm_name. A second confirmation appears on the Mac.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `device` | texto | sim | local for this Mac's rekordbox or the mounted usb id from rekordbox_usb. One destination per preview. |
+| `playlist` | texto | sim | – |
+| `confirm_name` | texto | não | – |
+| `preview` | texto | não | – |
+
+</details>
+
+### rekordbox_sync_cues
+
+<Selos tem={["substitui"]} />
+
+Acrescenta cues que faltam em faixas já existentes. Não mexe nos que já estão lá.
+
+> “Põe os cues de voz que faltam”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Preview missing hot and memory cues from Mocawave for existing byte-identical tracks, including duplicate copies. Keep occupied pads, memory cues, loops, waveforms, playlists and audio. Give tracks OR since. Close rekordbox. Review copies, times and ? marks. Only after approval repeat with preview and confirm on Mac. Use separate previews for local and USB.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `device` | texto | sim | local for this Mac's rekordbox or the mounted usb id from rekordbox_usb. One destination per preview. |
+| `tracks` | lista | não | Track ids, like t1a2b3c4 |
+| `since` | texto | não | ISO 8601 timestamp with timezone for tracks analyzed since this time. |
+| `targets` | lista | não | Optional destination ids from the preview (rb on Mac, ut on USB). Use to select only some exact copies. Preview again after changing. |
+| `slots` | lista | não | Optional subset, e.g. C,D for vocal pads only. Default all hot and memory cues. |
+| `preview` | texto | não | – |
+
+</details>
+
+### rekordbox_revise_hot_cues
+
+<Selos tem={["substitui"]} />
+
+Corrige pads escolhidos um a um, dizendo como estavam antes.
+
+> “Corrige o pad C dessa faixa”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Local only. Preview explicit pad corrections for an existing playlist. Each rb target must match one supplied Mocawave track byte for byte. Set beforeMs to -1 and beforeComment to empty for a free pad. Give exact prior time and comment to change an existing pad. Never changes loops or memory cues. After user approval repeat with preview token. Mac confirms and backs up.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `device` | `local` | sim | – |
+| `playlist` | texto | sim | – |
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `edits` | lista | sim | – |
+| `preview` | texto | não | – |
+
+</details>
+
+### rekordbox_export_usb
+
+<Selos tem={["substitui"]} />
+
+Prepara um pendrive para os players da Pioneer a partir de playlists do rekordbox.
+
+> “Exporta essas playlists para o pendrive”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Prepare both CDJ library formats from regular rekordbox playlists with local audio. First omit preview. To save after explicit approval, repeat with the returned token and confirm on the Mac. Close rekordbox. Adds new playlists when both indexes are present and backs them up on this Mac.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `device` | texto | sim | mac for a fresh USB folder in Music/Mocawave/USB Exports or a device id with can_export=true from rekordbox_usb |
+| `playlists` | lista | sim | r ids from rekordbox_playlists |
+| `preview` | texto | não | – |
+| `compatible` | sim ou não | não | Use FAT32 + WAV for XDJ-RR. Use same value in preview and save. |
+| `background` | sim ou não | não | Use true on save for a job id. Follow with rekordbox_export_status. |
+
+</details>
+
+### rekordbox_export_status
+
+<Selos tem={["le"]} />
+
+Acompanha a exportação para pendrive. Só “verificada” quer dizer gravada.
+
+> “Como está a exportação?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Check the job id from a background rekordbox_export_usb. Only verified means the indexes were saved.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `job` | texto | sim | – |
+
+</details>

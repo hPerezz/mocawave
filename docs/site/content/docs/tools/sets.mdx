@@ -1,0 +1,342 @@
+---
+title: "Sets"
+description: "Planejar a noite em momentos, com tempo medido."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### list_sets
+
+<Selos tem={["le"]} />
+
+Lista os sets, com nome, número de faixas, duração e se estão arquivados.
+
+> “Quais sets eu tenho?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The person's sets: id, name, tracks, length, and whether it is archived.
+
+Não recebe nada.
+
+</details>
+
+### create_set
+
+<Selos tem={["altera"]} />
+
+Cria um set a partir de playlists, de faixas soltas ou de uma ordem pronta.
+
+> “Faz um set com a playlist de abertura”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Make a new set: from one or more playlists to choose from, from tracks or one playlist in the order they are in, or empty. Then build_set plans it by moments.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `name` | texto | sim | – |
+| `playlists` | lista | não | Playlist ids from list_playlists. Every track waits on the bench, once, for build_set to choose from |
+| `in_common` | sim ou não | não | Only with playlists of more than one folder: true keeps the tracks that are in a chosen playlist of every one of these folders, such as Deep House or Indie Dance, and Warm-up |
+| `minutes` | número inteiro | não | Only with playlists: the app writes a first version of this length by energy, tempo, key and stars, for you to improve |
+| `tracks` | lista | não | Track ids, like t1a2b3c4 |
+| `playlist` | texto | não | One playlist to keep whole, in its order |
+
+</details>
+
+### copy_set
+
+<Selos tem={["altera"]} />
+
+Copia um set, para testar sem mexer no original.
+
+> “Faz uma cópia para eu testar outra ordem”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Copy a set, to try something without touching the first one.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+
+</details>
+
+### rename_set
+
+<Selos tem={["altera"]} />
+
+Troca o nome do set.
+
+> “Chama de Sábado”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Change the name of a set.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `name` | texto | sim | – |
+
+</details>
+
+### archive_set
+
+<Selos tem={["altera"]} />
+
+Guarda o set fora da lista, sem apagar, ou traz de volta.
+
+> “Arquiva esse set”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Put a set away without deleting it, or bring it back. Only when the person asks.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `archived` | sim ou não | não | Default true. false brings it back |
+
+</details>
+
+### get_set
+
+<Selos tem={["le"]} />
+
+Lê o set como está: momentos, faixas com horário, qualidade de cada passagem, âncora, banco e duração medida.
+
+> “Como está o set?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The set as it is now: moments, tracks in order with start times, how each mix fits, the anchor, the bench and the measured timing.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+
+</details>
+
+### build_set
+
+<Selos tem={["substitui"]} />
+
+Troca o set inteiro por um plano novo e devolve a duração medida.
+
+> “Refaz com 2 horas, começando mais calmo”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Replace the whole set with a new plan. Answers with the measured timing.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `name` | texto | sim | – |
+| `minutes` | número inteiro | sim | – |
+| `starts_at` | número inteiro | não | – |
+| `moments` | lista | sim | – |
+| `anchor` | grupo de campos | não | – |
+| `spares` | lista | sim | Up to 8 more tracks that would suit this set, to wait on the bench |
+
+</details>
+
+### add_tracks
+
+<Selos tem={["altera"]} />
+
+Põe faixas em um momento do set.
+
+> “Coloca essa no pico”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Put tracks into a moment. Works for tracks on the bench or outside the set.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `moment` | texto | sim | Moment id from get_set, like m2 |
+| `before` | texto | não | Id of the track it should come before. Leave out for the end of the moment. |
+
+</details>
+
+### remove_tracks
+
+<Selos tem={["altera"]} />
+
+Tira faixas do set. Elas esperam no banco.
+
+> “Tira essa do set”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Take tracks out of the set. They wait on the bench.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+
+</details>
+
+### move_track
+
+<Selos tem={["altera"]} />
+
+Muda uma faixa de lugar dentro do set.
+
+> “Joga essa para antes da virada”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Move a track inside the set.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `track` | texto | sim | – |
+| `moment` | texto | sim | Moment id from get_set, like m2 |
+| `before` | texto | não | Id of the track it should come before. Leave out for the end of the moment. |
+
+</details>
+
+### replace_track
+
+<Selos tem={["altera"]} />
+
+Troca uma faixa por outra no mesmo lugar. A antiga vai para o banco.
+
+> “Troca por aquela outra”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Swap a track for another in the same place. The old one goes to the bench.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `old` | texto | sim | – |
+| `new` | texto | sim | – |
+
+</details>
+
+### find_replacements
+
+<Selos tem={["le"]} />
+
+Mostra o que poderia entrar no lugar de uma faixa, da melhor para a pior, e por quê.
+
+> “O que cabe melhor aqui?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: What could play instead of a track of the set, best first, judged by key, tempo, energy, drums, style, low end, voices and timing against its neighbours, and by the artist's stars.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `track` | texto | sim | – |
+| `limit` | número inteiro | não | – |
+
+</details>
+
+### edit_moment
+
+<Selos tem={["altera"]} />
+
+Muda, cria ou remove um momento do set.
+
+> “Aumenta a abertura para 30 minutos”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Change a moment, add one after it, or remove it (its tracks move to the neighbour).
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `moment` | texto | sim | Moment id from get_set, like m2 |
+| `action` | `change` ou `add_after` ou `remove` | sim | – |
+| `name` | texto | não | – |
+| `minutes` | número inteiro | não | – |
+| `energy` | número inteiro | não | 1 calm to 5 peak |
+
+</details>
+
+### set_timing
+
+<Selos tem={["altera"]} />
+
+Define a duração e a hora de início.
+
+> “Começa às 23h e dura 90 minutos”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Length of the set and its start time.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `minutes` | número inteiro | não | – |
+| `starts_at` | número inteiro | não | Minutes after midnight, or -1 to count from zero |
+
+</details>
+
+### set_anchor
+
+<Selos tem={["altera"]} />
+
+Faz uma faixa bater em um minuto exato do set.
+
+> “O drop dessa tem que cair à meia-noite”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Make a track of the set hit at an exact minute, counted from the start of the set.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+| `track` | texto | sim | – |
+| `at_minute` | número inteiro | sim | – |
+| `impact_seconds` | número | não | Where it hits inside the track, only if the artist said so |
+
+</details>
+
+### undo_set
+
+<Selos tem={["altera"]} />
+
+Desfaz a última mudança no set.
+
+> “Desfaz”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Undo the last change made to a set.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+
+</details>

@@ -1,0 +1,35 @@
+{
+  "name": "mocawave-docs",
+  "version": "0.0.90",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "start": "serve out",
+    "types:check": "next typegen && tsc --noEmit",
+    "lint": "oxlint",
+    "arquivo": "python3 -B scripts/gerar-tools.py && next build && node scripts/empacotar.mjs"
+  },
+  "dependencies": {
+    "cn": "^0.5.2",
+    "fumadocs-core": "17.0.8",
+    "fumadocs-mdx": "16.1.7",
+    "fumadocs-ui": "17.0.8",
+    "next": "16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "node-html-parser": "^9.0.25",
+    "oxlint": "^1.96.0",
+    "postcss": "^8.5.34",
+    "serve": "^14.2.8",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2"
+  }
+}

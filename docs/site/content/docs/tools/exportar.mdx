@@ -1,0 +1,105 @@
+---
+title: "Exportar"
+description: "Levar o set ou a playlist para o programa de DJ."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### export_set
+
+<Selos tem={["altera"]} />
+
+Grava o set, com os cues, em um arquivo que o rekordbox importa. Não mexe na biblioteca do rekordbox.
+
+> “Exporta esse set”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Write a set, with its cues, as the file rekordbox imports. It does not touch the rekordbox library: the person imports it there.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | sim | Set id from list_sets, like s1a2b3c4 |
+
+</details>
+
+### export_playlist
+
+<Selos tem={["altera"]} />
+
+Faz o mesmo com uma playlist ou uma pasta inteira de playlists.
+
+> “Exporta a pasta Momentos”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Write a playlist, a whole folder of playlists or a folder of Mocawave, with its cues, in the file rekordbox imports, and as a plain .m3u8 for other apps. It does not touch the rekordbox library: the person imports it there.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlist` | texto | sim | Playlist id from list_playlists |
+
+</details>
+
+### export_to_device
+
+<Selos tem={["substitui"]} />
+
+Exporta para o rekordbox do Mac ou para um pendrive. O Mac pede confirmação.
+
+> “Manda para o pendrive”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Start an export of a Mocawave playlist or group with analyzed cues after the user requests it. The Mac asks for confirmation. Returns a job for export_status. Use rekordbox_export_usb for r ids.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `playlist` | texto | sim | – |
+| `device` | texto | sim | usb id from rekordbox_usb, local for rekordbox, mac for a new USB folder. |
+| `name` | texto | não | – |
+| `compatible` | sim ou não | não | Default true, FAT32 + WAV for XDJ-RR. |
+
+</details>
+
+### export_status
+
+<Selos tem={["le"]} />
+
+Mostra em que etapa a exportação está e o recibo da verificação.
+
+> “Já terminou de exportar?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Latest app export, including export_to_device. Reports phase, track counts, elapsed time, verified receipt or problem.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `job` | texto | não | – |
+
+</details>
+
+### cue_candidates
+
+<Selos tem={["le"]} />
+
+Mostra os pontos de cue que a análise encontrou, sem gravar nada.
+
+> “Quais cues você colocaria nessa?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Read current exportable cues from cached analysis for 1–20 distinct Mocawave t ids. Alternatively give only since (ISO 8601 with timezone) to list library ids analyzed since then. No analysis or write.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | não | Track ids, like t1a2b3c4 |
+| `since` | texto | não | – |
+
+</details>

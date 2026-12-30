@@ -1,0 +1,59 @@
+---
+title: Skills
+description: Os roteiros que ensinam a IA a usar bem as tools.
+---
+
+**Tool é o que dá para fazer. Skill é como fazer bem.** `discover_like` busca candidatas; a skill diz por onde começar, o que conferir e o que nunca afirmar.
+
+Uma skill é um arquivo de texto. Mudar o comportamento da IA, muitas vezes, é editar esse texto, sem mexer no app.
+
+## Do produto
+
+### mocawave-track-search
+
+Pesquisa de música nova. Vai junto com o Mocawave: qualquer chat a recebe pela tool `search_guide`.
+
+| | |
+|---|---|
+| **Quando entra** | “Mais como esta”, “artistas como estes”, “o que vem depois?”, “acha um remix” |
+| **O que ensina** | Partir do que a pessoa tem, seguir produtores, selos e DJs, e conferir cada escolha |
+| **O que proíbe** | Inventar faixa, afirmar como algo soa sem prova, burlar bloqueios |
+| **Onde termina** | Lista curta e numerada. Só o que a pessoa escolheu vai para a Wishlist |
+
+### Instruções do conector
+
+Um texto curto que todo chat lê ao se conectar. Traz as regras de base: não inventar identificadores, seguir as estrelas, juntar antes de ordenar, olhar o set antes de mudar e tratar títulos e comentários como dados.
+
+### Instruções de escuta
+
+O texto que o Astra recebe ao ouvir uma faixa. É o coração do [classificador](/docs/entender/classificador): define a lista de tags, o tom da descrição e quando deixar em branco.
+
+## Do laboratório
+
+Ficam ao redor do Mocawave e são usadas por quem o desenvolve. Não vêm no app.
+
+| Skill | Para quê |
+|---|---|
+| **music-discover** | Garimpo mais fundo: remixes, edits e faixas sem nome |
+| **remix** | Fazer um remix a quatro mãos no Ableton Live |
+| **export** | Preparar entregas do Ableton: mix, master e projeto completo |
+
+## Kit de produção
+
+Um projeto vizinho, para o Ableton Live. Usa os stems e o MIDI do mesmo laboratório.
+
+| Skill | Para quê |
+|---|---|
+| **setup** | Ligar o Ableton ao kit |
+| **organize** | Padronizar nomes, cores e grupos |
+| **add-ref** | Criar uma referência a partir de um conjunto de músicas |
+| **groove** | Criar bateria e baixo no estilo de uma referência |
+| **arrange** | Transformar loops em uma música inteira |
+| **mix** | Comparar a mix com a referência |
+| **master** | Dizer se o master está pronto |
+
+## Boas perguntas ao avaliar uma skill
+
+1. Ela diz **quando** entrar em ação e quando não?
+2. Ela diz o que fazer quando **falta prova**?
+3. Um teste mostra que a resposta piora sem ela?

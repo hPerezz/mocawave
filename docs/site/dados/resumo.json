@@ -1,0 +1,57 @@
+{
+  "total": 70,
+  "todos_os_chats": 58,
+  "so_no_mac": 12,
+  "app_fechado": 7,
+  "so_leem": 27,
+  "grupos": [
+    {
+      "id": "biblioteca",
+      "titulo": "Biblioteca",
+      "descricao": "Ver o que existe, buscar, trazer música e abrir o app.",
+      "quantas": 10
+    },
+    {
+      "id": "gosto",
+      "titulo": "Gosto e correções",
+      "descricao": "Guardar a opinião da pessoa. Ela vale mais que qualquer medida.",
+      "quantas": 5
+    },
+    {
+      "id": "playlists",
+      "titulo": "Playlists e pastas",
+      "descricao": "Montar e arrumar o catálogo que alimenta todos os sets.",
+      "quantas": 10
+    },
+    {
+      "id": "sets",
+      "titulo": "Sets",
+      "descricao": "Planejar a noite em momentos, com tempo medido.",
+      "quantas": 16
+    },
+    {
+      "id": "discover",
+      "titulo": "Discover",
+      "descricao": "Achar música nova, com prova de onde veio. Funciona com o app fechado.",
+      "quantas": 7
+    },
+    {
+      "id": "estudio",
+      "titulo": "Análise, stems e MIDI",
+      "descricao": "Pedidos que levam minutos e podem usar cota ou dinheiro.",
+      "quantas": 5
+    },
+    {
+      "id": "exportar",
+      "titulo": "Exportar",
+      "descricao": "Levar o set ou a playlist para o programa de DJ.",
+      "quantas": 5
+    },
+    {
+      "id": "rekordbox",
+      "titulo": "rekordbox no Mac e no pendrive",
+      "descricao": "Leitura e gravação experimentais. Só existem no conector local, e toda gravação passa por prévia, confirmação e backup.",
+      "quantas": 12
+    }
+  ]
+}
