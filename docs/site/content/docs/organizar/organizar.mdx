@@ -1,0 +1,43 @@
+---
+title: Organizar faixas
+description: Como o app cria e mantém o catálogo de playlists.
+---
+
+A ideia central: **um catálogo que se mantém sozinho**, em vez de uma pasta nova para cada festa.
+
+## O que ele cria
+
+A mesma faixa pode aparecer nos três cortes, porque cada um responde a uma pergunta diferente:
+
+| Corte | Pergunta | Exemplo |
+|---|---|---|
+| **Gênero** | Que som é? | House › Deep House |
+| **Momento** | Quando toco? | Momentos › 2 · Warm-up |
+| **Clima** | Que sensação dá? | Climas › Hypnotic |
+
+Um set pode combinar “Warm-up” com “Deep House”, sem nenhuma pasta criada só para ele.
+
+## As regras
+
+1. **Menos de 4 faixas não vira playlist.** Uma lista com uma música é só mais um clique.
+2. **O que já existe é respeitado.** Se a pessoa tem uma playlist “G · Deep House”, o app usa essa e segue o padrão do nome.
+3. **Escolha feita não é refeita.** Se uma faixa já está em uma playlist de gênero, ela fica onde a pessoa pôs.
+4. **O que a pessoa tirou não volta.** Vale para faixas e para playlists apagadas.
+5. **Na dúvida, separa.** Faixas sem gênero claro vão para “A revisar”, e essa lista não é criada sozinha.
+
+## Sozinho ou com conversa
+
+| Sozinho | Conversando |
+|---|---|
+| Faixas novas entram nas playlists que o app mantém | “Organiza do jeito que eu penso: por festa e por energia” |
+| Sem perguntas e sem tela extra | A IA vê o retrato da coleção, propõe pastas e só cria depois do sim |
+
+Na conversa, as pastas podem seguir regras: gênero, tags, faixa de BPM, energia mínima, estrelas. As tools são `library_overview`, `propose_folders` e `organize_playlists`.
+
+## Arrastar
+
+Arrastar uma faixa de uma playlist para outra **move**. Soltar uma faixa fora do app entrega o arquivo, para mandar por mensagem, por exemplo.
+
+<Callout title="Uma decisão que vale conhecer">
+  Já existiu uma página “Organizar”, com propostas para aprovar. Ela saiu porque confundia. A organização virou um comportamento do app, não um lugar.
+</Callout>

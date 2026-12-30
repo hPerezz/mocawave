@@ -1,0 +1,208 @@
+---
+title: "Biblioteca"
+description: "Ver o que existe, buscar, trazer música e abrir o app."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### mocawave_status
+
+<Selos tem={["le"]} />
+
+Diz se o app está aberto e o que está pronto neste Mac: escuta, stems, MIDI, rekordbox e nuvem.
+
+> “O Mocawave está funcionando?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Whether Mocawave is open and what is ready on this Mac: listening, stems, MIDI, rekordbox and the cloud copy. Start here when something does not answer.
+
+Não recebe nada.
+
+</details>
+
+### open_mocawave
+
+<Selos tem={["altera"]} />
+
+Abre o app. Só quando a pessoa concorda.
+
+> “Abre o Mocawave”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Open Mocawave on this Mac. Only when the person agrees: nothing else opens it.
+
+Não recebe nada.
+
+</details>
+
+### library_overview
+
+<Selos tem={["le"]} />
+
+Faz o retrato da coleção: quantas faixas por gênero, momento, clima, BPM, energia e estrelas, e o que precisa de cuidado.
+
+> “O que eu tenho na biblioteca?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: What the person has: how many tracks by genre, moment, mood, tempo, energy and stars, what needs care (songs in no playlist, without a genre, low quality, repeated), and the folders and playlists Mocawave itself would make. Start here when they want their music in order or ask what they have.
+
+Não recebe nada.
+
+</details>
+
+### search_tracks
+
+<Selos tem={["le"]} />
+
+Busca faixas por texto, tag, BPM, energia, estrelas ou tom próximo. Com texto, também procura fora da biblioteca: discos, pasta Música e rekordbox.
+
+> “Acha as deep house entre 118 e 122 BPM com 4 estrelas”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Search the music at hand, the best rated by the artist first. Every filter is optional. Tells you which tags exist and how many tracks each has. With text it also finds songs outside the library: on the disks, in the Music folder and in rekordbox.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `set` | texto | não | Set id from list_sets, like s1a2b3c4 |
+| `text` | texto | não | Words to find in titles, artists, genres, tags, the artist's comments and what was heard: piano, falsetto. A track must have all of them. Also takes 8A, 120-124, energy 7 and 4 stars |
+| `tags` | lista | não | Genres, moods, moments of the night or sounds. Keeps tracks with any of the genres and all of the rest. |
+| `bpm_min` | número inteiro | não | – |
+| `bpm_max` | número inteiro | não | – |
+| `energy_min` | número inteiro | não | – |
+| `energy_max` | número inteiro | não | – |
+| `stars_min` | número inteiro | não | Keeps tracks the artist gave at least this many stars, 1 to 5 |
+| `near_key` | texto | não | Camelot code; keeps what mixes with it |
+| `not_in_set` | sim ou não | não | – |
+| `sort` | `energy` ou `bpm` ou `title` | não | – |
+| `limit` | número inteiro | não | Default 60, at most 200 |
+
+</details>
+
+### track_details
+
+<Selos tem={["le"]} />
+
+Mostra tudo o que se sabe de uma faixa: tom, BPM, energia, tags, notas de escuta, seções, vozes e se já tem stems ou MIDI.
+
+> “Me conta tudo dessa faixa”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: All that is known of a track: key, tempo, energy, tags, notes by ear, sections, voices, and whether its stems and MIDI are ready.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id, like t1a2b3c4 |
+
+</details>
+
+### find_similar
+
+<Selos tem={["le"]} />
+
+Acha, na própria biblioteca, faixas que combinam com uma. As que a pessoa conectou à mão vêm primeiro.
+
+> “O que eu tenho que combina com esta?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Tracks of the library that could go well with one: first those the artist connected to it, then the closest by genre, sound, comments, tempo and energy, with what they share.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id |
+| `limit` | número inteiro | não | – |
+
+</details>
+
+### add_to_library
+
+<Selos tem={["altera"]} />
+
+Traz faixas ou uma pasta de um disco para a biblioteca, onde são analisadas. Nenhum arquivo é copiado ou movido.
+
+> “Traz a pasta de house do pendrive”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Bring tracks, or a folder of a disk, into the library, where they are analyzed. No file is copied or moved. Only what the person asked for.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | não | Track ids, like t1a2b3c4 |
+| `disk` | texto | não | Instead of tracks, with folder |
+| `folder` | texto | não | A folder as browse_disk lists it |
+
+</details>
+
+### list_disks
+
+<Selos tem={["le"]} />
+
+Lista discos, pendrives e pastas que podem ser vistos, conectados ou não.
+
+> “Quais discos você enxerga?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The disks, pen drives and folders the person can look through in Mocawave, connected or not, with how many tracks each holds. They are only read.
+
+Não recebe nada.
+
+</details>
+
+### browse_disk
+
+<Selos tem={["le"]} />
+
+Mostra as pastas e faixas de um disco e diz quais já estão na biblioteca.
+
+> “O que tem nesse pendrive que eu ainda não tenho?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The folders and tracks of a disk, with whether the library has each song and where else it is. Reads names only, so there is no key or tempo until a track is added.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `disk` | texto | sim | Id from list_disks |
+| `folder` | texto | não | A folder as this tool lists it. Leave it out for the top |
+| `query` | texto | não | Words of the title, artist or folder |
+| `all` | sim ou não | não | true lists every track of the folders inside too, each song once |
+| `only_new` | sim ou não | não | true leaves out the songs the library has, in any format |
+| `limit` | número inteiro | não | Default 100, at most 500 |
+
+</details>
+
+### play
+
+<Selos tem={["altera"]} />
+
+Toca uma faixa no app, se a pessoa pedir para ouvir.
+
+> “Toca essa a partir de 1:30”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Play a track for the artist. Only when they ask to hear something.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | – |
+| `from_seconds` | número | não | – |
+
+</details>

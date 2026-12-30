@@ -16,6 +16,7 @@ Supported audio document types are configured in `App-Info.plist`: MP3, WAV, AAC
 | [`windows/`](windows/README.md) | Empty for now |
 | [`scripts/`](scripts) | Install, turn Moca on, connect a chat |
 | [`docs/`](docs) | Guides and decisions |
+| [`docs/site/`](docs/site) | What the product does, its tools and skills, for product people (Portuguese) |
 
 To use Mocawave from Claude Code, Codex, ChatGPT for Mac or Claude for Mac: **Settings › AI** in the app, or `zsh scripts/setup-chats.zsh`.
 

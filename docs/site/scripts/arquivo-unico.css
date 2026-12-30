@@ -1,0 +1,45 @@
+/* A moldura do arquivo único. O miolo usa os estilos do site. */
+html { scroll-padding-top: 24px; }
+body { margin: 0; background: var(--color-fd-background); color: var(--color-fd-foreground); font-family: var(--font-sans); overflow-x: clip; }
+#menu { position: fixed; inset: 0 auto 0 0; width: 268px; overflow-y: auto; padding: 18px 14px 32px; border-right: 1px solid var(--color-fd-border); background: var(--color-fd-card); }
+#menu a { display: block; padding: 7px 10px; border-radius: 8px; font-size: 14px; line-height: 1.4; color: var(--color-fd-muted-foreground); }
+#menu a:hover { background: var(--color-fd-accent); color: var(--color-fd-accent-foreground); }
+#menu a[aria-current] { background: color-mix(in oklab, var(--color-fd-primary) 12%, transparent); color: var(--color-fd-primary); font-weight: 500; }
+#menu a.dentro { margin-left: 12px; }
+#menu .marca { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: var(--color-fd-foreground); }
+#menu .marca img { filter: invert(1); }
+.dark #menu .marca img { filter: none; }
+#itens p { margin: 20px 0 4px; padding: 0 10px; font-size: 14px; font-weight: 600; }
+#busca { width: 100%; margin-top: 12px; padding: 9px 12px; border: 1px solid var(--color-fd-border); border-radius: 9px; background: var(--color-fd-secondary); color: inherit; font: inherit; font-size: 16px; }
+#achados { margin-top: 10px; }
+#achados p { padding: 0 10px; font-size: 14px; color: var(--color-fd-muted-foreground); }
+#achados b { display: block; color: var(--color-fd-foreground); font-weight: 500; }
+:is(#menu a, #busca, #abrir, main a, summary):focus-visible { outline: 2px solid var(--color-fd-primary); outline-offset: 2px; }
+main { margin-left: 268px; padding: 52px 40px 72px; }
+main > * { max-width: 800px; margin-inline: auto; }
+.com-script [data-pagina]:not(.aberta) { display: none; }
+[data-pagina] { scroll-margin-top: 400px; }
+[data-pagina] > h1 { font-size: 32px; line-height: 1.15; font-weight: 650; text-wrap: balance; }
+.resumo { margin: 12px 0 28px; padding-bottom: 24px; border-bottom: 1px solid var(--color-fd-border); font-size: 18px; color: var(--color-fd-muted-foreground); }
+.prose td, .prose th { overflow-wrap: break-word; }
+summary { cursor: pointer; }
+#passos { display: flex; justify-content: space-between; gap: 12px; margin-top: 56px; }
+#passos a { padding: 12px 16px; border: 1px solid var(--color-fd-border); border-radius: 12px; font-size: 15px; }
+#passos a:hover { background: var(--color-fd-accent); }
+#passos span { display: block; font-size: 13px; color: var(--color-fd-muted-foreground); }
+.topo { display: none; }
+@media (max-width: 860px) {
+  html { scroll-padding-top: 72px; }
+  .topo { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--color-fd-border); background: var(--color-fd-background); font-weight: 600; }
+  #abrir { min-height: 44px; padding: 0 14px; border: 1px solid var(--color-fd-border); border-radius: 9px; font-size: 15px; font-weight: 500; }
+  #menu { z-index: 2; top: 61px; width: 100%; border: 0; }
+  #menu .marca { display: none; }
+  #menu a { padding-block: 11px; font-size: 16px; }
+  .com-script #menu:not(.aberto) { display: none; }
+  main { margin-left: 0; padding: 28px 16px 56px; }
+}
+@media print {
+  #menu, .topo, #passos { display: none; }
+  main { margin: 0; }
+  .com-script [data-pagina]:not(.aberta) { display: block; }
+}

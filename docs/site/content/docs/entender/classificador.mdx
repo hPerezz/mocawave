@@ -1,0 +1,62 @@
+---
+title: Classificador de faixas
+description: Como uma faixa recebe gênero, clima, momento e som.
+---
+
+O classificador dá a cada faixa **etiquetas de uma lista fechada**. Lista fechada é uma escolha de produto: assim o filtro, a busca e as playlists automáticas falam a mesma língua, venha a etiqueta de onde vier.
+
+## As quatro famílias
+
+| Família | Responde | Opções | Quantas por faixa |
+|---|---|---|---|
+| **Gênero** | O que é? | 26, [listadas aqui](/docs/entender/generos) | Até 3, o principal primeiro |
+| **Clima** | Como é a sensação? | Dreamy, Emotional, Euphoric, Hypnotic, Dark, Groovy, Sunny, Nostalgic, Sensual, Aggressive | 1 ou 2 |
+| **Momento** | Onde entra na noite? | Opening, Warm-up, Build, Peak, Closing | 1 ou 2 |
+| **Som** | O que chama atenção? | Vocal, Instrumental, Anthem, Singalong, Percussive, Guitar | Até 2 |
+
+Além delas, a escuta escreve **traços livres**, como “Groovy Bassline” ou “Long Beatless Intro”. Um deles sempre fala da voz. Eles enriquecem a busca, sem virar filtro.
+
+## Quem decide
+
+Do mais forte para o mais fraco:
+
+<Fluxo passos={[
+  { titulo: '1. A pessoa', texto: 'Uma correção à mão vence tudo e não volta atrás.' },
+  { titulo: '2. Quem ouviu', texto: 'As notas do Astra, ou as escritas a partir das medidas.' },
+  { titulo: '3. Quem leu', texto: 'A IA que classificou por nome, artista e pistas.' },
+  { titulo: '4. Votação', texto: 'Se ninguém disse nada, as fontes votam.' },
+]} />
+
+## A votação
+
+Quando só há pistas, cada fonte vota com um peso. A soma decide.
+
+| Fonte | Peso | Por quê |
+|---|---|---|
+| Modelo que ouviu o áudio | Até 1,0, conforme a certeza | Bom em textura, fraco em nomes de cena |
+| Pasta em que a pessoa guardou | 0,7 | Foi uma escolha dela |
+| Beatport | 0,6 | Loja especializada |
+| Outras lojas e a tag do arquivo | 0,35 | Costumam ser amplas demais |
+| Loja que diz só “Pop”, “House” ou “Electronica” | 0,25 | Diz pouco |
+
+O segundo e o terceiro gênero só entram se tiverem força própria: ao menos 0,35 e 40% do primeiro.
+
+Sem escuta, o momento sai da energia: até 4 é Warm-up, 5 e 6 é Build, 7 ou mais é Peak.
+
+## O que a IA recebe como instrução
+
+- Um remix recebe o gênero **do remix**, não o da original.
+- Só citar um instrumento se a medida mostrar ou se conhecer mesmo a gravação.
+- Na dúvida, usar uma palavra mais ampla ou deixar de fora: “uma tag errada custa mais ao DJ do que uma que falta”.
+- Nunca escrever BPM, tom ou gênero nos traços livres.
+
+## Onde as tags são usadas
+
+- **Filtros e busca** da biblioteca.
+- **[Organização](/docs/organizar/organizar)**: playlists por gênero, momento e clima.
+- **[Sets](/docs/montar/sets)**: mudança brusca de estilo entre vizinhas vira aviso.
+- **[Discover](/docs/descobrir/discover)**: o estilo de uma playlist decide onde procurar.
+
+<Callout type="warn" title="Para avaliar">
+  Não existe ainda uma medida de acerto do classificador com faixas rotuladas à mão. A proposta anotada no projeto é rotular 30 faixas e contar os erros de cada versão. Também já se notou que “Vocal” e “Build” aparecem em quase tudo e separam pouco.
+</Callout>

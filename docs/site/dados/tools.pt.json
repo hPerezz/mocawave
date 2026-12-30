@@ -1,0 +1,138 @@
+{
+  "grupos": [
+    {
+      "id": "biblioteca",
+      "titulo": "Biblioteca",
+      "icone": "biblioteca",
+      "descricao": "Ver o que existe, buscar, trazer música e abrir o app.",
+      "tools": {
+        "mocawave_status": ["Diz se o app está aberto e o que está pronto neste Mac: escuta, stems, MIDI, rekordbox e nuvem.", "O Mocawave está funcionando?"],
+        "open_mocawave": ["Abre o app. Só quando a pessoa concorda.", "Abre o Mocawave"],
+        "library_overview": ["Faz o retrato da coleção: quantas faixas por gênero, momento, clima, BPM, energia e estrelas, e o que precisa de cuidado.", "O que eu tenho na biblioteca?"],
+        "search_tracks": ["Busca faixas por texto, tag, BPM, energia, estrelas ou tom próximo. Com texto, também procura fora da biblioteca: discos, pasta Música e rekordbox.", "Acha as deep house entre 118 e 122 BPM com 4 estrelas"],
+        "track_details": ["Mostra tudo o que se sabe de uma faixa: tom, BPM, energia, tags, notas de escuta, seções, vozes e se já tem stems ou MIDI.", "Me conta tudo dessa faixa"],
+        "find_similar": ["Acha, na própria biblioteca, faixas que combinam com uma. As que a pessoa conectou à mão vêm primeiro.", "O que eu tenho que combina com esta?"],
+        "add_to_library": ["Traz faixas ou uma pasta de um disco para a biblioteca, onde são analisadas. Nenhum arquivo é copiado ou movido.", "Traz a pasta de house do pendrive"],
+        "list_disks": ["Lista discos, pendrives e pastas que podem ser vistos, conectados ou não.", "Quais discos você enxerga?"],
+        "browse_disk": ["Mostra as pastas e faixas de um disco e diz quais já estão na biblioteca.", "O que tem nesse pendrive que eu ainda não tenho?"],
+        "play": ["Toca uma faixa no app, se a pessoa pedir para ouvir.", "Toca essa a partir de 1:30"]
+      }
+    },
+    {
+      "id": "gosto",
+      "titulo": "Gosto e correções",
+      "icone": "gosto",
+      "descricao": "Guardar a opinião da pessoa. Ela vale mais que qualquer medida.",
+      "tools": {
+        "rate_tracks": ["Guarda estrelas e comentários de uma faixa. Só a opinião da pessoa, nunca a da IA.", "Dá 5 estrelas e anota: ótima para abrir"],
+        "rate_mix": ["Guarda se a passagem de uma faixa para outra funciona, e por quê. Vale só naquela ordem.", "Dessa para essa não funcionou, a voz embolou"],
+        "link_tracks": ["Marca faixas que vão bem juntas, em qualquer ordem.", "Essas duas combinam"],
+        "avoid_tracks": ["Lembra que a pessoa não quer uma faixa em sets, ou desfaz isso.", "Não me sugere mais essa"],
+        "tag_tracks": ["Corrige as tags de uma faixa. O arquivo de áudio não muda.", "Isso não é techno, é indie dance"]
+      }
+    },
+    {
+      "id": "playlists",
+      "titulo": "Playlists e pastas",
+      "icone": "playlists",
+      "descricao": "Montar e arrumar o catálogo que alimenta todos os sets.",
+      "tools": {
+        "list_playlists": ["Lista as playlists do Mocawave, suas pastas, as pastas de música e as playlists do rekordbox.", "Quais playlists eu tenho?"],
+        "get_playlist": ["Lê as faixas de uma playlist ou pasta, na ordem.", "Mostra a playlist de abertura"],
+        "playlist_inventory": ["Lê várias playlists de uma vez, com ordem e arquivos que faltam.", "Confere se falta arquivo em alguma playlist"],
+        "add_to_playlist": ["Põe faixas em uma playlist, ou cria uma nova com elas.", "Junta essas numa playlist Pôr do sol"],
+        "remove_from_playlist": ["Tira faixas de uma playlist. As músicas continuam na biblioteca.", "Tira essa da playlist"],
+        "rename_playlist": ["Troca o nome de uma playlist do Mocawave.", "Muda o nome para Warm-up"],
+        "delete_playlist": ["Apaga a playlist aqui e na nuvem. As músicas ficam na biblioteca.", "Apaga essa playlist"],
+        "organize_playlists": ["Guarda playlists em pastas, ou tira delas.", "Põe essas três na pasta Momentos"],
+        "edit_playlist_folder": ["Renomeia ou desfaz uma pasta de playlists. As playlists ficam.", "Desfaz a pasta antiga"],
+        "propose_folders": ["Propõe uma estrutura de pastas e playlists por regra: gênero, clima, BPM, energia ou estrelas. Só cria depois do sim.", "Organiza minha coleção do jeito que eu toco"]
+      }
+    },
+    {
+      "id": "sets",
+      "titulo": "Sets",
+      "icone": "sets",
+      "descricao": "Planejar a noite em momentos, com tempo medido.",
+      "tools": {
+        "list_sets": ["Lista os sets, com nome, número de faixas, duração e se estão arquivados.", "Quais sets eu tenho?"],
+        "create_set": ["Cria um set a partir de playlists, de faixas soltas ou de uma ordem pronta.", "Faz um set com a playlist de abertura"],
+        "copy_set": ["Copia um set, para testar sem mexer no original.", "Faz uma cópia para eu testar outra ordem"],
+        "rename_set": ["Troca o nome do set.", "Chama de Sábado"],
+        "archive_set": ["Guarda o set fora da lista, sem apagar, ou traz de volta.", "Arquiva esse set"],
+        "get_set": ["Lê o set como está: momentos, faixas com horário, qualidade de cada passagem, âncora, banco e duração medida.", "Como está o set?"],
+        "build_set": ["Troca o set inteiro por um plano novo e devolve a duração medida.", "Refaz com 2 horas, começando mais calmo"],
+        "add_tracks": ["Põe faixas em um momento do set.", "Coloca essa no pico"],
+        "remove_tracks": ["Tira faixas do set. Elas esperam no banco.", "Tira essa do set"],
+        "move_track": ["Muda uma faixa de lugar dentro do set.", "Joga essa para antes da virada"],
+        "replace_track": ["Troca uma faixa por outra no mesmo lugar. A antiga vai para o banco.", "Troca por aquela outra"],
+        "find_replacements": ["Mostra o que poderia entrar no lugar de uma faixa, da melhor para a pior, e por quê.", "O que cabe melhor aqui?"],
+        "edit_moment": ["Muda, cria ou remove um momento do set.", "Aumenta a abertura para 30 minutos"],
+        "set_timing": ["Define a duração e a hora de início.", "Começa às 23h e dura 90 minutos"],
+        "set_anchor": ["Faz uma faixa bater em um minuto exato do set.", "O drop dessa tem que cair à meia-noite"],
+        "undo_set": ["Desfaz a última mudança no set.", "Desfaz"]
+      }
+    },
+    {
+      "id": "discover",
+      "titulo": "Discover",
+      "icone": "discover",
+      "descricao": "Achar música nova, com prova de onde veio. Funciona com o app fechado.",
+      "tools": {
+        "discover_like": ["Parte de faixas, artistas ou gêneros e traz música que a pessoa ainda não tem, com a prova: quais DJs tocaram, e ao lado de quê.", "Acha músicas novas como estas três"],
+        "discover_versions": ["Procura remixes, edits, reworks e dubs de uma música, com o link de onde cada versão foi vista.", "Tem algum remix deep house dessa música?"],
+        "search_guide": ["Entrega ao chat o roteiro de como pesquisar música na web e o que conferir.", null],
+        "propose_tracks": ["Confere até 20 sugestões: se existem na loja, se a pessoa já tem ou já recusou. Traz link e prévia.", null],
+        "answer_suggestion": ["Guarda o que a pessoa disse de uma sugestão: quero, não quero, já tenho ou agora não. Isso ensina as próximas buscas.", "Gostei da 2 e da 5"],
+        "list_kept": ["Mostra a Wishlist e as outras listas de desejo, com links.", "O que eu guardei para comprar?"],
+        "edit_wishlist": ["Renomeia ou desfaz uma lista de desejos. As faixas continuam na Wishlist.", "Muda o nome da lista para Verão"]
+      }
+    },
+    {
+      "id": "estudio",
+      "titulo": "Análise, stems e MIDI",
+      "icone": "estudio",
+      "descricao": "Pedidos que levam minutos e podem usar cota ou dinheiro.",
+      "tools": {
+        "analyze_tracks": ["Pede a escuta de faixas que ninguém ouviu ainda e escreve tags e notas. Se houver custo, diz quanto e espera o sim.", "Analisa as faixas novas"],
+        "split_stems": ["Separa a faixa em voz, bateria, baixo e o resto. Leva minutos.", "Separa os stems dessa"],
+        "get_stems": ["Diz como vai a separação e, quando pronta, onde estão os arquivos.", "Já terminou?"],
+        "make_midi": ["Escreve o MIDI a partir dos stems. Leva minutos.", "Tira o MIDI do baixo"],
+        "get_midi": ["Diz como vai o MIDI e onde estão os arquivos.", "O MIDI ficou pronto?"]
+      }
+    },
+    {
+      "id": "exportar",
+      "titulo": "Exportar",
+      "icone": "exportar",
+      "descricao": "Levar o set ou a playlist para o programa de DJ.",
+      "tools": {
+        "export_set": ["Grava o set, com os cues, em um arquivo que o rekordbox importa. Não mexe na biblioteca do rekordbox.", "Exporta esse set"],
+        "export_playlist": ["Faz o mesmo com uma playlist ou uma pasta inteira de playlists.", "Exporta a pasta Momentos"],
+        "export_to_device": ["Exporta para o rekordbox do Mac ou para um pendrive. O Mac pede confirmação.", "Manda para o pendrive"],
+        "export_status": ["Mostra em que etapa a exportação está e o recibo da verificação.", "Já terminou de exportar?"],
+        "cue_candidates": ["Mostra os pontos de cue que a análise encontrou, sem gravar nada.", "Quais cues você colocaria nessa?"]
+      }
+    },
+    {
+      "id": "rekordbox",
+      "titulo": "rekordbox no Mac e no pendrive",
+      "icone": "rekordbox",
+      "descricao": "Leitura e gravação experimentais. Só existem no conector local, e toda gravação passa por prévia, confirmação e backup.",
+      "tools": {
+        "rekordbox_search": ["Busca na coleção inteira do rekordbox, inclusive faixas fora de playlists.", "Acha no rekordbox as de 120 a 124 BPM"],
+        "rekordbox_playlists": ["Lê as pastas e playlists do rekordbox.", "Lista minhas playlists do rekordbox"],
+        "rekordbox_history": ["Lê as sessões tocadas, na ordem.", "O que eu toquei na última sessão?"],
+        "rekordbox_usb": ["Lista os pendrives, diz se estão prontos e lê as playlists deles.", "O que tem no meu pendrive?"],
+        "rekordbox_preview_playlist": ["Ensaia, em uma cópia, a criação ou o aumento de uma playlist. Não grava.", "Mostra como ficaria essa playlist"],
+        "rekordbox_write_playlist": ["Grava no rekordbox a playlist que foi ensaiada.", "Pode gravar"],
+        "rekordbox_organize": ["Move, renomeia, arquiva e cria pastas e playlists, no Mac ou no pendrive.", "Arquiva tudo e cria listas por gênero"],
+        "rekordbox_delete_playlist": ["Apaga uma única playlist comum. Pede o nome exato e uma segunda confirmação no Mac. As faixas ficam.", "Apaga essa playlist do pendrive"],
+        "rekordbox_sync_cues": ["Acrescenta cues que faltam em faixas já existentes. Não mexe nos que já estão lá.", "Põe os cues de voz que faltam"],
+        "rekordbox_revise_hot_cues": ["Corrige pads escolhidos um a um, dizendo como estavam antes.", "Corrige o pad C dessa faixa"],
+        "rekordbox_export_usb": ["Prepara um pendrive para os players da Pioneer a partir de playlists do rekordbox.", "Exporta essas playlists para o pendrive"],
+        "rekordbox_export_status": ["Acompanha a exportação para pendrive. Só “verificada” quer dizer gravada.", "Como está a exportação?"]
+      }
+    }
+  ]
+}

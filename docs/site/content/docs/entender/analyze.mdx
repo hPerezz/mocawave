@@ -1,0 +1,55 @@
+---
+title: Analyze
+description: O que o Mocawave descobre sobre uma faixa, e com qual ferramenta.
+---
+
+Analisar é responder: **o que é essa faixa e onde ela funciona?** O trabalho acontece em camadas. Cada uma acrescenta algo, e as de baixo funcionam sem internet.
+
+<Fluxo passos={[
+  { titulo: '1. Medir', texto: 'BPM, tom, volume, grave, seções e qualidade do arquivo. No próprio Mac.' },
+  { titulo: '2. Reconhecer', texto: 'Voz, instrumentos e sensação, com modelos locais opcionais.' },
+  { titulo: '3. Ouvir', texto: 'A IA ouve a faixa inteira e escreve o que um DJ anotaria.' },
+  { titulo: '4. Corrigir', texto: 'A pessoa ajusta. A correção dela sempre vence.' },
+]} />
+
+## O que sai de cada camada
+
+| Informação | Como é obtida | Camada |
+|---|---|---|
+| BPM, grade de batidas e tom | Medidos no áudio. O tom aparece como 8A ou Am | Medir |
+| Seções: intro, build, drop, break, outro | Comparação de blocos de 4 compassos; depois a IA pode refinar | Medir e Ouvir |
+| Volume e força do grave | Medidos no arquivo, para comparar faixas no mesmo volume | Medir |
+| Qualidade do arquivo | Bitrate e o ponto em que os agudos são cortados. Pega MP3 fraco convertido para um formato melhor | Medir |
+| Níveis Groove, Vocals e Bass, de 1 a 5 | Groove e Vocals vêm dos modelos locais; Bass, do arquivo | Medir e Reconhecer |
+| Energia, de 1 a 10 | Conta com volume, ataques por segundo, clima e BPM | Reconhecer |
+| Gênero, clima, momento e som | Ver [Classificador](/docs/entender/classificador) | Ouvir |
+| Traços e descrição | 3 a 6 expressões curtas e até 220 caracteres | Ouvir |
+| Onde entram voz e solo | Segundos de início e fim, com confiança alta, média ou baixa | Ouvir |
+
+## Quem ouve
+
+A pessoa escolhe em **Ajustes › IA**:
+
+| Opção | Ouve o áudio? | Custo |
+|---|---|---|
+| GPT-6.3 Astra pela assinatura do ChatGPT | Sim, a faixa inteira | Usa a cota da assinatura |
+| GPT-6.3 Astra com chave da OpenAI | Sim, a faixa inteira | Cerca de US$ 0,08 por faixa, uma vez |
+| Claude | Não. Escreve a partir das medidas | Usa a conta do Claude |
+
+A diferença aparece em casos sutis. Em um primeiro teste, o caminho sem áudio tratou um falsete suave como “frases soltas”; o Astra percebeu que era a voz principal.
+
+Até 200 faixas novas, o app ouve sozinho. Acima disso, para e mostra o preço.
+
+## Ninguém analisa duas vezes
+
+Cada resultado guarda **quem fez, com qual versão e quando**. Quem usa a nuvem aproveita a análise que outra pessoa já fez da mesma gravação. O reconhecimento é pelo som, não pelo nome do arquivo.
+
+## Confiança
+
+Quando o app não tem certeza, ele mostra. Um **?** no cue quer dizer “confira de ouvido”. Cues de confiança baixa não são exportados. Um botão sem momento correspondente fica vazio.
+
+<Callout type="warn" title="Limites conhecidos">
+  - O BPM pode sair dobrado ou pela metade em alguns estilos. O caso não é avisado.
+  - Os modelos locais confundem sintetizador com teclado e perdem alguns solos.
+  - Os modelos locais não permitem uso comercial.
+</Callout>

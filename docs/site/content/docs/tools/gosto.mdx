@@ -1,0 +1,111 @@
+---
+title: "Gosto e correções"
+description: "Guardar a opinião da pessoa. Ela vale mais que qualquer medida."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### rate_tracks
+
+<Selos tem={["altera"]} />
+
+Guarda estrelas e comentários de uma faixa. Só a opinião da pessoa, nunca a da IA.
+
+> “Dá 5 estrelas e anota: ótima para abrir”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Keep what the artist says they think of tracks: stars, a comment or both. Only their own opinion, never yours. A comment is added under the one already there.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `stars` | número inteiro | não | 1 to 5. 0 clears them |
+| `comment` | texto | não | In the artist's words |
+
+</details>
+
+### rate_mix
+
+<Selos tem={["altera"]} />
+
+Guarda se a passagem de uma faixa para outra funciona, e por quê. Vale só naquela ordem.
+
+> “Dessa para essa não funcionou, a voz embolou”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Keep what the artist says about one track going into another: whether it works, a comment or both. Only their own opinion, never yours, and only in that order.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `from` | texto | sim | Track id that is playing |
+| `to` | texto | sim | Track id that comes in |
+| `answer` | `works` ou `does_not_work` ou `clear` | não | – |
+| `comment` | texto | não | In the artist's words |
+
+</details>
+
+### link_tracks
+
+<Selos tem={["altera"]} />
+
+Marca faixas que vão bem juntas, em qualquer ordem.
+
+> “Essas duas combinam”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Remember which tracks the artist says go well together, in any order. Only their own opinion, never yours. For a mix they heard in one order, use rate_mix.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `track` | texto | sim | Track id |
+| `with` | lista | sim | Track ids, like t1a2b3c4 |
+| `linked` | sim ou não | não | Default true. false takes the connection back |
+
+</details>
+
+### avoid_tracks
+
+<Selos tem={["altera"]} />
+
+Lembra que a pessoa não quer uma faixa em sets, ou desfaz isso.
+
+> “Não me sugere mais essa”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Remember that the artist does not want these tracks in sets, or wants them back. Use it whenever they say a track is not for them.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `avoid` | sim ou não | não | Default true. false suggests them again |
+
+</details>
+
+### tag_tracks
+
+<Selos tem={["altera"]} />
+
+Corrige as tags de uma faixa. O arquivo de áudio não muda.
+
+> “Isso não é techno, é indie dance”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Correct the tags of tracks in the artist's library, when they ask for it. The audio files are not touched.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | Track ids, like t1a2b3c4 |
+| `add` | lista | não | – |
+| `remove` | lista | não | – |
+
+</details>

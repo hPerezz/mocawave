@@ -1,0 +1,147 @@
+---
+title: "Discover"
+description: "Achar música nova, com prova de onde veio. Funciona com o app fechado."
+---
+
+{/* Gerada por scripts/gerar-tools.py. Mude dados/tools.pt.json, não esta página. */}
+
+### discover_like
+
+<Selos tem={["le", "fechado"]} />
+
+Parte de faixas, artistas ou gêneros e traz música que a pessoa ainda não tem, com a prova: quais DJs tocaram, e ao lado de quê.
+
+> “Acha músicas novas como estas três”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: New music the person does not have, from what DJs play around the music they do have. Works with Mocawave closed. The start is any mix of tracks of the library, songs by name, artists and genres: a group such as “my new wave, like Duran Duran” is genres plus artists, and a playlist is the ids from get_playlist. Answers with the start it understood, the person's taste, and candidates with the evidence. You pick, you explain, and you add what you know or find on the web.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | não | Track ids, like t1a2b3c4 |
+| `songs` | lista | não | Songs by name, theirs or not |
+| `list` | texto | não | One of their wishlists, by name, to find more like what is in it |
+| `artists` | lista | não | – |
+| `genres` | lista | não | Genres of their library, like New Wave or Deep House |
+| `look` | `vibe` ou `after` ou `artists` | não | vibe: what is played around them (default). after: what DJs play right after them. artists: one track for each artist |
+| `new_artists` | sim ou não | não | True leaves out every artist they already have |
+| `since` | número inteiro | não | Only sets played from this year on |
+| `limit` | número inteiro | não | Default 40, at most 60 |
+
+</details>
+
+### discover_versions
+
+<Selos tem={["le", "fora", "fechado"]} />
+
+Procura remixes, edits, reworks e dubs de uma música, com o link de onde cada versão foi vista.
+
+> “Tem algum remix deep house dessa música?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Find actual remixes, edits, reworks and dubs of ONE public song in The Channel sets and Apple Music. Returns evidence and search links, excludes owned, kept and declined versions. Use artist and original title, not lyrics or private names. Check list_kept for favorites. External chats can search the web themselves.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `artist` | texto | sim | – |
+| `title` | texto | sim | – |
+| `style` | texto | não | Public style hint for Astra, such as deep house |
+| `web` | sim ou não | não | Also search web sources with the DJ's enabled Astra plan. Default false. |
+| `language` | `pt` ou `en` | não | – |
+
+</details>
+
+### search_guide
+
+<Selos tem={["le", "fechado"]} />
+
+Entrega ao chat o roteiro de como pesquisar música na web e o que conferir.
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: How to look for music references on the web: ways in, words that help, what to check and how to answer. Read it before searching the web for music.
+
+Não recebe nada.
+
+</details>
+
+### propose_tracks
+
+<Selos tem={["le", "fora", "fechado"]} />
+
+Confere até 20 sugestões: se existem na loja, se a pessoa já tem ou já recusou. Traz link e prévia.
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Check tracks before suggesting them: whether the person already has them or passed on them, and whether they exist in Apple's shop, with link and preview. Send your final picks here, the ones from discover_like and the ones you remember or found on the web. At most 20 at a time.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | – |
+
+</details>
+
+### answer_suggestion
+
+<Selos tem={["altera", "fechado"]} />
+
+Guarda o que a pessoa disse de uma sugestão: quero, não quero, já tenho ou agora não. Isso ensina as próximas buscas.
+
+> “Gostei da 2 e da 5”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Save what the person said about suggested tracks. When they say “I liked a, b and c”, or ask to save or favorite some, answer keep for those: they go to the wishlist, the favorites with a heart in the Discover screen, to look for the downloads later. Besides the wishlist they can have other lists, like 2026, Afro or Remix ideas: put a track in them with lists, and a new name makes the list. Only their own words, never your guess, and nothing about the rest. It teaches the next searches. Stars of tracks already in the library are for rate_tracks.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `tracks` | lista | sim | – |
+
+</details>
+
+### list_kept
+
+<Selos tem={["le", "fechado"]} />
+
+Mostra a Wishlist e as outras listas de desejo, com links.
+
+> “O que eu guardei para comprar?”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: The person's wishlist: the suggested tracks they liked and still do not have, with links, and the names of their other lists. The same as in the Discover screen. Nothing is bought or downloaded.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `list` | texto | não | One of their other lists, by name. Without it, the wishlist |
+
+</details>
+
+### edit_wishlist
+
+<Selos tem={["altera", "fechado"]} />
+
+Renomeia ou desfaz uma lista de desejos. As faixas continuam na Wishlist.
+
+> “Muda o nome da lista para Verão”
+
+<details>
+<summary>Detalhes técnicos</summary>
+
+O que a IA lê: Give a new name to one of the person's lists, or undo it: its tracks stay in the wishlist. Only when they ask.
+
+| Campo | Tipo | Precisa? | Descrição no código |
+|---|---|---|---|
+| `list` | texto | sim | The name it has now |
+| `new_name` | texto | não | – |
+| `delete` | sim ou não | não | – |
+
+</details>

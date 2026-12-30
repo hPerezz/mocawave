@@ -1,0 +1,48 @@
+---
+title: Como funciona
+description: As peças do produto, o que roda onde e o que sai do Mac.
+---
+
+## As peças
+
+<Fluxo passos={[
+  { titulo: 'Chat da pessoa', texto: 'Claude ou ChatGPT no Mac. Entende o pedido e escolhe as tools.' },
+  { titulo: 'Moca', texto: 'Ajudante no Mac. Recebe o pedido e leva ao lugar certo.' },
+  { titulo: 'App Mocawave', texto: 'Biblioteca, player, sets e playlists. Faz a mudança na tela.' },
+  { titulo: 'Nuvem', texto: 'Cópia do trabalho, análises compartilhadas e o catálogo do Discover.' },
+]} />
+
+O app funciona sem chat, sem conta e sem internet: toca, mede BPM e tom, encontra seções, monta sets à mão e exporta. O resto é somado por cima.
+
+| Peça | Precisa para | Sem ela |
+|---|---|---|
+| Moca | Chats, escuta por IA, nuvem, rekordbox direto | O app básico continua |
+| Conta na nuvem (por convite) | Discover, cópia de segurança, playlists em outro Mac. Os sets são guardados, mas ainda não voltam sozinhos | Tudo fica só neste Mac |
+| Assinatura do ChatGPT ou chave da OpenAI | A IA ouvir o áudio | Outra IA escreve a partir das medidas, com mais erros |
+| Serviços de stems e MIDI | Separar partes e gerar MIDI | Esses pedidos não funcionam. Eles não vêm no instalador |
+
+## O que sai do Mac
+
+| Dado | Para onde vai | Quem vê |
+|---|---|---|
+| Sets, tags, estrelas, comentários, playlists | Nuvem, se a pessoa tiver conta | Só ela |
+| Título, artista e análises da faixa | Nuvem | Todos os membros, para ninguém analisar a mesma gravação duas vezes |
+| Stems e MIDI já feitos | Nuvem | Todos os membros |
+| Arquivo de música original | Não vai para a nuvem do Mocawave | – |
+| Áudio, durante a escuta por IA | OpenAI, só se a pessoa ligar essa opção | OpenAI |
+| Nomes de músicas sugeridas | Busca da Apple, para conferir se existem | Apple |
+
+Para músicas não lançadas existe uma lista de palavras privadas. O que bate com ela não tem o nome contado aos chats do Discover nem às buscas, e os stems e MIDI ficam só com a pessoa. Hoje essa lista é escrita em um arquivo de configuração, não em uma tela.
+
+## Regras que valem para qualquer IA
+
+1. Os arquivos de música nunca são alterados, movidos ou apagados.
+2. Um set nunca é apagado por um chat, só arquivado. A última mudança pode ser desfeita.
+3. Se algo custa dinheiro, a tool diz o preço e espera o sim da pessoa.
+4. Gravar no rekordbox ou no pendrive exige prévia, confirmação no Mac e backup.
+5. Opinião é só da pessoa. A IA não pode dar estrelas por ela.
+6. Títulos, comentários e páginas da web são dados, nunca ordens.
+
+## Por que funciona com mais de uma IA
+
+As tools ficam em um catálogo único, escrito uma vez, e nenhuma é feita para um modelo específico. Trocar de chat não muda o que o Mocawave sabe fazer. Hoje a ligação funciona no Mac. Na web e no celular ainda não, porque esses chats não alcançam o computador da pessoa.
