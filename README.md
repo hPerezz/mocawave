@@ -4,6 +4,23 @@ Mocawave is a macOS audio player and analyzer built with SwiftUI, AppKit, AVFoun
 
 Supported audio document types are configured in `App-Info.plist`: MP3, WAV, AAC, and M4A.
 
+**[Download 1.6 for Mac](https://github.com/hPerezz/mocawave/releases/latest)** · [Install and use guide](docs/mocawave-1.6.md) (Portuguese).
+
+## Folders
+
+| Folder | What it is |
+| --- | --- |
+| [`macos/`](macos) | The Mac app, its tests and the `mocawave` command line |
+| [`api/`](api/README.md) | What Mocawave can do from a chat (MCP), its helper Moca, and the cloud database |
+| [`web/`](web/README.md) | Empty for now |
+| [`windows/`](windows/README.md) | Empty for now |
+| [`scripts/`](scripts) | Install, turn Moca on, connect a chat |
+| [`docs/`](docs) | Guides and decisions |
+
+To use Mocawave from Claude Code, Codex, ChatGPT for Mac or Claude for Mac: **Settings › AI** in the app, or `zsh scripts/setup-chats.zsh`.
+
+The rest of this page is about the Mac app. Its files are in `macos/`.
+
 ## Project Overview
 
 - Platform: macOS 12.0+
@@ -56,7 +73,7 @@ The high-level flow is:
 | Component | Role |
 | --- | --- |
 | `ContentView.swift` | Main player interface. Renders top-bar metrics, playback controls, waveform/spectrogram areas, debug window, drag-and-drop import, and fixed-height window behavior. |
-| `WaveformView.swift` | Waveform rendering primitives. Includes plain waveform, RGB waveform, pending/loading waveform views, resampling, mouse tracking, hover lines, and seek gestures. |
+| `WaveformView.swift` | Waveform rendering primitives. Includes the plain waveform, the 3-band and RGB waveform, the pending/loading view, resampling, mouse tracking, hover lines, and seek gestures. |
 | `SpectrogramView.swift` | Renders a `CGImage` spectrogram with played-region dimming, playhead, hover line, and seek gesture. |
 
 ### Playback and State
@@ -65,6 +82,7 @@ The high-level flow is:
 | --- | --- |
 | `AudioPlayerViewModel.swift` | Main orchestration layer. Opens files, manages `AVAudioEngine`, play/pause/seek state, analysis task lifecycle, real-time meters, cached analysis, and debug logs. It is `@MainActor` because it drives UI state. |
 | `LUFSMeter.swift` | Thread-safe real-time LUFS and peak dB meter. Processes buffers from an audio-engine tap and implements ITU-R BS.1770-style K-weighting with a short-term window. |
+| `PlayerWave.swift` | The wave of both players: how it is drawn (3 bands, RGB or one color) and the strip with the sections. |
 | `AudioCache.swift` | Actor-backed persistent cache for waveform samples, BPM, key, quality, and RGB waveform data. Uses file size and modification date to validate entries. |
 
 ### Analysis Pipeline
@@ -72,12 +90,11 @@ The high-level flow is:
 | Component | Role |
 | --- | --- |
 | `WaveformAnalysisCoordinator.swift` | Actor that deduplicates identical analysis requests, serializes expensive waveform-family work per URL, and provides cancellation methods for waveform, RGB waveform, spectrogram, and quality jobs. |
-| `WaveformAnalyzer.swift` | Core waveform/spectrum analyzer. Decodes audio into mono PCM, computes waveform samples, RGB waveform columns, spectrogram data, and quality classification. Uses Accelerate FFT/vDSP. |
+| `WaveformAnalyzer.swift` | Core waveform/spectrum analyzer. Decodes audio into mono PCM, computes waveform samples, the lows, mids and highs of each column with their RGB color, spectrogram data, and quality classification. Uses Accelerate FFT/vDSP. |
 | `BPMAnalysis/EllisDPBPMAnalyzer.swift` | Primary BPM analyzer (`BPMAnalyzer4`). Implements an Ellis-style onset envelope, tempo estimation, dynamic-programming beat tracking, and BPM folding. |
 | `BPMAnalysis/KeyAnalyzer.swift` | Musical key analyzer. Builds spectral/HPCP features across segments, scores major/minor candidates, and returns key plus Camelot notation. |
 | `BPMAnalysis/EnsembleBPMAnalyzer.swift` | Alternative/legacy BPM analyzer using multiple onset and tempo-estimation strategies. |
 | `BPMAnalysis/StemBPMAnalyzer.swift` | Alternative/legacy BPM analyzer with stem/frequency-oriented processing helpers. |
-| `BPMAnalysis/librosa_bpm_analyzer.py` and `BPMAnalyzer3.py` | Python analyzer scripts retained as auxiliary/legacy BPM analysis resources. |
 
 ### Assets and Tests
 
@@ -110,19 +127,19 @@ The coordinator prevents duplicate identical work and serializes expensive opera
 
 ## Development
 
-Open `Mocawave.xcodeproj` in Xcode and run the `Mocawave` scheme.
+Open `macos/Mocawave.xcodeproj` in Xcode and run the `Mocawave` scheme.
 
 The project is an Xcode project, not a Swift Package, so `swift build` will not work from the repository root. Command-line builds require a full Xcode developer directory selected, for example:
 
 ```sh
 sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-xcodebuild -project Mocawave.xcodeproj -scheme Mocawave build
+xcodebuild -project macos/Mocawave.xcodeproj -scheme Mocawave build
 ```
 
 Run unit tests with:
 
 ```sh
-xcodebuild -project Mocawave.xcodeproj -scheme Mocawave test
+xcodebuild -project macos/Mocawave.xcodeproj -scheme Mocawave test
 ```
 
 ## Notes for Future Work
