@@ -1,6 +1,136 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Versions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versões"
+          }
+        }
+      }
+    },
+    "Original artist": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artista original"
+          }
+        }
+      }
+    },
+    "Track title": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome da faixa"
+          }
+        }
+      }
+    },
+    "Style (optional)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo (opcional)"
+          }
+        }
+      }
+    },
+    "Find versions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar versões"
+          }
+        }
+      }
+    },
+    "Include web": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir web"
+          }
+        }
+      }
+    },
+    "Astra searches the web on your ChatGPT plan.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Astra busca na web pelo seu plano do ChatGPT."
+          }
+        }
+      }
+    },
+    "Search public tracks only.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busque apenas faixas públicas."
+          }
+        }
+      }
+    },
+    "Also search": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar também em"
+          }
+        }
+      }
+    },
+    "No new versions found": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma versão nova encontrada"
+          }
+        }
+      }
+    },
+    "Find remixes, edits and reworks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontre remixes, edits e reworks"
+          }
+        }
+      }
+    },
+    "Check the DJ sets and Apple Music, or explore producer uploads. Saved versions stay in Wishlist.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consulte sets de DJs e a Apple Music ou explore as publicações dos produtores. As versões salvas ficam na Wishlist."
+          }
+        }
+      }
+    },
+    "Open source on %@": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir fonte em %@"
+          }
+        }
+      }
+    },
     "%@ entered at %@": {
       "localizations": {
         "pt-BR": {

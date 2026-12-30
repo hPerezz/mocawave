@@ -209,12 +209,13 @@ struct DJDiscoverView: View {
     var body: some View {
         VStack(spacing: 0) {
             controls
+            if discover.versions && !discover.showsKept { versionSearch }
             Divider()
             if let problem = discover.problem, !discover.visible.isEmpty {
                 Label(problem.message, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 6)
             }
-            if !discover.showsKept, isTrack, discover.known == 0, !discover.rows.isEmpty {
+            if !discover.showsKept, !discover.versions, isTrack, discover.known == 0, !discover.rows.isEmpty {
                 Text("No set has this track yet, so this starts from its artist.").font(.system(size: 11)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 6)
             }
@@ -224,7 +225,7 @@ struct DJDiscoverView: View {
                     .background(MocaTheme.suggested.opacity(0.07))
             }
             if !discover.visible.isEmpty { list.transition(.opacity) }
-            else if discover.busy || discover.untouched { DJRowsSkeleton(height: DJDiscoverRow.height).transition(.opacity) }
+            else if discover.busy || (!discover.versions && discover.untouched) || (discover.versions && !discover.showsKept && discover.step != nil) { DJRowsSkeleton(height: DJDiscoverRow.height).transition(.opacity) }
             else { empty }
         }
         .frame(maxHeight: .infinity)
@@ -245,16 +246,62 @@ struct DJDiscoverView: View {
         return discover.idea.map { AnyView(Text(verbatim: $0)) }
     }
 
+    private enum Section { case new, versions, wishlist }
+
+    private var section: Binding<Section> {
+        Binding(get: { discover.showsKept ? .wishlist : discover.versions ? .versions : .new }, set: { choice in
+            switch choice {
+            case .wishlist: discover.showsKept = true; discover.refresh()
+            case .versions: discover.showVersions()
+            case .new:
+                discover.showsKept = false
+                if discover.versions { discover.load() }
+            }
+        })
+    }
+
+    private var versionSearch: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("Original artist", text: $discover.artist)
+                TextField("Track title", text: $discover.title)
+                if discover.directs { TextField("Style (optional)", text: $discover.style) }
+                if discover.step != nil {
+                    Button("Stop") { discover.stop() }
+                } else {
+                    Button("Find versions") { discover.findVersions(web: false) }.disabled(!discover.canSearch)
+                    if discover.directs {
+                        Button { discover.findVersions(web: true) } label: { Label("Include web", systemImage: "sparkles") }
+                            .disabled(!discover.canSearch).tip("Astra searches the web on your ChatGPT plan.")
+                    }
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .onSubmit { discover.findVersions(web: discover.directs && !discover.style.isEmpty) }
+            HStack(spacing: 8) {
+                Text("Search public tracks only.").foregroundStyle(.secondary)
+                Spacer()
+                if discover.canSearch {
+                    Text("Also search").foregroundStyle(.secondary)
+                    ForEach(DJStore.all(artist: discover.artist, title: discover.title + " remix", apple: nil, missing: true)
+                        .filter { ["SoundCloud", "Bandcamp"].contains($0.name) }, id: \.name) { DJStoreButton(store: $0, named: true).fixedSize() }
+                }
+            }.font(.system(size: 11))
+        }
+        .padding(.horizontal, 18).padding(.bottom, 10)
+    }
+
     private var controls: some View {
         HStack(spacing: 12) {
-            Picker("", selection: $discover.showsKept) {
-                Text("New").tag(false)
-                Text("Wishlist \(discover.inside(nil).count)").tag(true)
+            Picker("", selection: section) {
+                Text("New").tag(Section.new)
+                Text("Versions").tag(Section.versions)
+                Text("Wishlist \(discover.inside(nil).count)").tag(Section.wishlist)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             if discover.showsKept {
                 lists
-            } else {
+            } else if !discover.versions {
                 if let startName {
                     HStack(spacing: 5) {
                         Text("Like “\(startName)”").lineLimit(1)
@@ -360,8 +407,13 @@ struct DJDiscoverView: View {
                 Text("Your wishlist is empty").font(.headline)
                 Text("Click the heart on a track to find it in the stores later. It leaves this list when it is in your library.").multilineTextAlignment(.center).foregroundStyle(.secondary)
             } else {
+                if discover.versions {
+                    Text(discover.searched ? "No new versions found" : "Find remixes, edits and reworks").font(.headline)
+                    Text("Check the DJ sets and Apple Music, or explore producer uploads. Saved versions stay in Wishlist.").foregroundStyle(.secondary)
+                } else {
                 Text("Nothing new from here").font(.headline)
                 Text("The sets do not have this music yet. Try another track, or your whole library.").foregroundStyle(.secondary)
+                }
             }
         }
         .font(.system(size: 12)).padding(24)
@@ -423,6 +475,7 @@ struct DJDiscoverRow: View {
     private var why: String {
         guard let found = row.found else { return "" }
         if let why = found.why { return why }
+        if let host = DJStore.web(found.page)?.host, found.shows == 0 { return host }
         if let like = found.like { return String(localized: "Similar to \(like)") }
         // From one track, the neighbour is always that track: the set says more.
         if case .track = discover.start { return found.seen?.first?.name ?? "" }
@@ -612,6 +665,9 @@ struct DJDiscoverRow: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 106, maximum: 106), spacing: 6)], alignment: .leading, spacing: 6) {
                 ForEach(stores, id: \.name) { DJStoreButton(store: $0, named: true) }
             }
+            if let url = DJStore.web(row.link), let host = url.host {
+                Link("Open source on \(host)", destination: url).tip(url.absoluteString)
+            }
             if there?.state == "other" { Text("Apple Music has only another version: \(there?.title ?? "")").foregroundStyle(.secondary).lineLimit(1) }
         }
     }
@@ -660,7 +716,18 @@ struct DJDiscoverRow: View {
         }
     }
 
-    private var stores: [DJStore] { DJStore.all(artist: row.artist, title: row.title, apple: there?.link ?? row.link, missing: there?.state == "none") }
+    private var stores: [DJStore] {
+        let source = DJStore.web(row.link ?? row.found?.page)
+        return DJStore.all(artist: row.artist, title: row.title, apple: there?.link, missing: there?.state == "none" || there?.state == "other").map { store in
+            guard let source, let host = source.host?.lowercased() else { return store }
+            if (store.name == "SoundCloud" && (host == "soundcloud.com" || host.hasSuffix(".soundcloud.com")))
+                || (store.name == "Bandcamp" && host.hasSuffix(".bandcamp.com"))
+                || (store.name == "Apple Music" && host == "music.apple.com") {
+                return DJStore(name: store.name, url: source)
+            }
+            return store
+        }
+    }
 }
 
 private struct DJPreviewWave: View {
@@ -702,7 +769,7 @@ struct DJStore {
         return [DJStore(name: "Beatport", url: search("https://www.beatport.com/search", "q")),
                 DJStore(name: "Apple Music", url: missing ? nil : web(apple) ?? search("https://music.apple.com/search", "term")),
                 DJStore(name: "Bandcamp", url: search("https://bandcamp.com/search", "q")),
-                DJStore(name: "SoundCloud", url: search("https://soundcloud.com/search", "q")),
+                DJStore(name: "SoundCloud", url: search("https://soundcloud.com/search/sounds", "q")),
                 DJStore(name: "Deezer", url: URL(string: "https://www.deezer.com/search")?.appendingPathComponent("\(artist) \(title)".replacingOccurrences(of: "/", with: " ")))]
     }
 

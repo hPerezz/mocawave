@@ -10,6 +10,30 @@ from rekordbox_tools import fold, progress, require
 
 AUDIO = {".wav", ".mp3", ".aiff", ".aif", ".flac", ".m4a", ".aac"}
 
+# The device indexes use note names. A local collection can contain both
+# those names and literal Camelot codes, depending on the original imports.
+CAMELOT = {
+    f"{number}{ring}": note
+    for ring, names in (("A", "Abm Ebm Bbm Fm Cm Gm Dm Am Em Bm F#m Dbm"),
+                        ("B", "B F# Db Ab Eb Bb F C G D A E"))
+    for number, note in enumerate(names.split(), 1)
+}
+
+
+def import_key_id(db, value):
+    name = value.strip().replace("♯", "#").replace("♭", "b")
+    code = name.upper()
+    if code in CAMELOT:
+        name = CAMELOT[code]
+    else:
+        code = next((k for k, note in CAMELOT.items() if note == name), None)
+    for candidate in (name, code):
+        if candidate:
+            row = next((k for k in db.get_key(ScaleName=candidate) if alive(k)), None)
+            if row:
+                return row.ID
+    return None
+
 
 def selection(lists):
     require(isinstance(lists, list) and 1 <= len(lists) <= 30, "Choose 1 to 30 playlists.")
@@ -83,6 +107,10 @@ def add_to_library(db, request, phase):
                 details["Length"] = track["durationSec"]
             if "bpm" in track:
                 details["BPM"] = track["bpm"] * 100
+            if track.get("key"):
+                key_id = import_key_id(db, track["key"])
+                if key_id is not None:
+                    details["KeyID"] = key_id
             c = db.add_content(path, **details)
             imported += 1
         found[track["ref"]] = c

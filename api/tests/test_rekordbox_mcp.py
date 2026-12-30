@@ -98,6 +98,34 @@ class PlaylistTests(unittest.TestCase):
                 dict(type="memory", comment="IN", timeMs=0),
                 dict(type="memory", comment="Voz", timeMs=2300)])])
 
+    def test_local_hot_revision(self):
+        file = self.path.parent.resolve() / "test.wav"
+        file.write_bytes(b"fixture")
+        with rb.database(self.path) as db:
+            c = db.get_content(ID="1")
+            c.FolderPath, c.Length = str(file), 100
+            db.commit()
+        rb.app_export(dict(destination="local", lists=[dict(name="Keep", tracks=[dict(path=str(file), cues=MARKERS)])]))
+        with rb.database(self.path) as db:
+            pid = next(x.ID for x in db.get_playlist() if x.Name == "Keep")
+        name = "rekordbox_revise_hot_cues"
+        change = dict(target="rb1", slot="H", beforeMs=6700, beforeComment="OUT", timeMs=7500, comment="OUT", color="red")
+        add = dict(target="rb1", slot="B", beforeMs=-1, beforeComment="", timeMs=4200, comment="DROP", color="blue")
+        args = dict(self.cue_request(file, "local"), playlist="r"+pid, edits=[change, add])
+        before = rb.fingerprint(self.path)
+        plan = rb.run(name, args)
+        self.assertEqual(before, rb.fingerprint(self.path))
+        self.assertEqual(plan["cues"], 2)
+        for invalid in (dict(change, beforeMs=-1), dict(change, target="rb2"), dict(change, timeMs=110000)):
+            self.assertRaises(rb.Refused, rb.run, name, dict(args, edits=[invalid]))
+        self.assertRaises(rb.Refused, rb.run, name, dict(args, preview="wrong"))
+        self.assertRaises(rb.Refused, rb.run, "rekordbox_sync_cues", args)
+        self.assertTrue(rb.run(name, dict(args,preview=plan["preview"]))["saved"])
+        with rb.database(self.path) as db:
+            self.assertEqual(sorted((c.Kind,c.InMsec) for c in db.get_cue(ContentID="1")),
+                             [(0,0),(1,0),(2,4200),(9,7500)])
+        self.assertRaises(rb.Refused, rb.run, name, args)
+
     def test_local_cue_sync(self):
         root = self.path.parent.resolve()
         one, two = root / "a.wav", root / "b.wav"
@@ -230,6 +258,28 @@ class PlaylistTests(unittest.TestCase):
         self.assertEqual(nodes()[:-1], original)
         self.assertRaises(rb.Refused, rb.run, "rekordbox_preview_playlist", add)
         self.assertRaises(rb.Refused, rb.run, "rekordbox_preview_playlist", self.args)
+
+    def test_app_preserves_tonality_when_importing_for_device_export(self):
+        files = []
+        for i, key in enumerate(("3A", "11B", "unknown")):
+            file = self.path.parent.resolve() / f"new{i}.wav"
+            with wave.open(str(file), "wb") as wav:
+                wav.setparams((1, 2, 44100, 0, "NONE", "NONE"))
+                wav.writeframes(bytes(88200))
+            files.append(dict(path=str(file), key=key))
+        with rb.database(self.path) as db:
+            db.add(row(m.DjmdMenuItems, ID="8", Name="TRACK", rb_local_usn=8))
+            db.add(row(m.DjmdDevice, ID="7", MasterDBID="7"))
+            db.add(row(m.DjmdKey, ID="5", ScaleName="Bbm"))
+            db.add(row(m.DjmdKey, ID="6", ScaleName="11B"))
+            db.commit()
+        rb.app_export(dict(destination="local", lists=[dict(name="Keys", tracks=files)]))
+        with rb.database(self.path) as db:
+            self.assertEqual([db.get_content(FolderPath=x["path"]).one().KeyName for x in files],
+                             ["Bbm", "11B", None])
+        rb.app_export(dict(destination="local", lists=[dict(name="Keep", tracks=[dict(files[0], key="11B")])]))
+        with rb.database(self.path) as db:
+            self.assertEqual(db.get_content(FolderPath=files[0]["path"]).one().KeyName, "Bbm")
 
     def test_app_adds_two_playlists(self):
         paths = []

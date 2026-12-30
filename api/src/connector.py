@@ -52,7 +52,7 @@ def rekordbox(name, given):
         done = subprocess.run([str(python), "-B", str(Path(__file__).with_name("rekordbox_mcp.py"))],
                               input=json.dumps([name, given]), text=True, capture_output=True,
                               timeout=None if name in ("rekordbox_write_playlist", "rekordbox_export_usb",
-                                                       "rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_sync_cues") else TOOL_TIMEOUT)
+                                                       "rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_sync_cues", "rekordbox_revise_hot_cues") else TOOL_TIMEOUT)
         result = json.loads(done.stdout)
         if "error" in result:
             return {"text": result["error"], "error": True}
@@ -86,7 +86,9 @@ def catalogue():
 
 
 def call(name, given):
-    if name == "rekordbox_sync_cues":
+    if name in ("rekordbox_sync_cues", "rekordbox_revise_hot_cues"):
+        if name == "rekordbox_revise_hot_cues" and ("since" in given or given.get("device") != "local"):
+            return {"error": True, "text": "Give explicit track ids and local destination."}
         if ("tracks" in given) == ("since" in given):
             return {"error": True, "text": "Choose tracks or since, exclusively."}
         ids = given.get("tracks")

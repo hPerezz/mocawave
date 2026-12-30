@@ -16,6 +16,8 @@ class Moca(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type", "application/x-ndjson"); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
         def send(**event): self.wfile.write(json.dumps(event).encode() + b"\n"); self.wfile.flush()
         send(type="step", step="read", words=""); time.sleep(0.15); send(type="step", step="web", words="small label"); time.sleep(0.15)
+        if "versions" in body:
+            return send(type="done", idea="", found=[{"id":"v1", "artist":"Band", "title":"Song (Mett Remix)", "page":"https://soundcloud.com/example/edit", "from":"web", "shows":0, "same_set":0, "beside":0}])
         if body["name"] == "empty plan": return send(type="error", error="plan_limit", message="Your ChatGPT plan reached its limit. Nothing was charged.", until=1900000000)
         if body["name"] == "slow":
             time.sleep(1)
@@ -33,7 +35,7 @@ class Moca(BaseHTTPRequestHandler):
         elif name == "find" and not any(t["path"] for t in body["tracks"]): answer = {"known": 1, "found": [{"id": f"n{body['tracks'][0]['title']}{n}", "artist": f"N{n}", "title": body["tracks"][0]["title"] + str(n), "beside": 1, "same_set": 1, "shows": 2} for n in range(8)]}
         elif name == "find": answer = {"next": 1, "known": len(body["tracks"]), "found": [{"id": f"d{n}", "artist": f"A{n}", "title": f"T{n}", "beside": 0, "same_set": 1, "shows": 2, "seen": [{"set": "2024-04-06 - Someone - A Mix"}]} for n in range(30)]}
         elif name == "kept": answer = {"kept": kept}
-        elif name == "shop": answer = {"tracks": [{"state": "same", "link": "https://shop.example/" + t["id"], "seconds": 200} if "id" in t else {"state": "none"} for t in body["tracks"]]}
+        elif name == "shop": answer = {"tracks": [{"state": "same", "link": "https://shop.example/" + t["id"], "seconds": 200} if "id" in t else {"state":"other", "preview":"https://example.org/wrong", "link":"https://example.org/wrong"} if t.get("title") == "Song (Mett Remix)" else {"state": "none"} for t in body["tracks"]]}
         elif name == "list":
             log.write(json.dumps(["renamed", body]) + "\n")
             for k in kept: k["lists"] = sorted({body["new_name"] if l == body["list"] else l for l in k.get("lists", [])} - {""})
@@ -154,6 +156,14 @@ import Foundation
         place.load(); for _ in 0..<400 { try? await Task.sleep(nanoseconds: 10_000_000); if place.idea != nil { break } }
         precondition(place.rows.first?.id == "a0" && place.visible.count == 12)
         place.clear(); precondition(place.idea == nil && place.rows.isEmpty)
+        guided.showVersions()
+        guided.artist = "Band"; guided.title = "Song"; guided.style = "deep house"
+        guided.findVersions(web: true); await done(guided)
+        precondition(guided.rows.map(\.id) == ["v1"])
+        await guided.browse()
+        precondition(guided.shop["v1"]?.state == "other" && guided.shop["v1"]?.preview == nil)
+        guided.say(.keep, guided.rows[0]); await pause()
+        precondition(guided.kept[0].link == "https://soundcloud.com/example/edit" && !guided.growing)
         print("PASS: new music is listed, answered, taken back and kept")
     }
 }
@@ -167,7 +177,9 @@ swiftc -parse-as-library -swift-version 5 -default-isolation MainActor -target a
 python3 - "$temp/log" <<'PY'
 import json, sys
 calls = [json.loads(l) for l in open(sys.argv[1])]
-asked = [c[1] for c in calls if c[0] == "direct"]
+assert any(c == "direct" and body.get("versions", {}).get("style") == "deep house" and body["versions"]["web"] for c,body in calls)
+assert any(c == "answer" and body["tracks"][0].get("link") == "https://soundcloud.com/example/edit" for c,body in calls)
+asked = [c[1] for c in calls if c[0] == "direct" and "versions" not in c[1]]
 own = lambda name: [a for a in asked if a["name"] == name]
 assert [len(a["again"]) for a in own("My folder")] == [0, 2] and own("My folder")[0]["tracks"][0]["sound"] == "Dub Chords. Slow." and not own("My folder")[0]["one"], asked
 assert own("A playlist")[0]["alike"] and own("A playlist")[0]["again"] == []

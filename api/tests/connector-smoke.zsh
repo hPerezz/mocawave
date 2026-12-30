@@ -53,8 +53,10 @@ tools = chat.say("tools/list")["result"]["tools"]
 names = [t["name"] for t in tools]
 assert len(names) == len(set(names)) and names == [t["name"] for t in chat.say("tools/list")["result"]["tools"]]
 local = {t["name"]: t["annotations"] for t in tools if t["name"].startswith("rekordbox_")}
-assert set(local) == {"rekordbox_sync_cues", "rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_export_status", "rekordbox_usb", "rekordbox_export_usb", "rekordbox_search", "rekordbox_playlists", "rekordbox_history", "rekordbox_preview_playlist", "rekordbox_write_playlist"}
+assert set(local) == {"rekordbox_revise_hot_cues", "rekordbox_sync_cues", "rekordbox_organize", "rekordbox_delete_playlist", "rekordbox_export_status", "rekordbox_usb", "rekordbox_export_usb", "rekordbox_search", "rekordbox_playlists", "rekordbox_history", "rekordbox_preview_playlist", "rekordbox_write_playlist"}
 assert local["rekordbox_sync_cues"]["destructiveHint"] and "cue_candidates" in names
+assert local["rekordbox_revise_hot_cues"]["destructiveHint"]
+assert "local destination" in chat.use("rekordbox_revise_hot_cues", device="usb", playlist="r1", tracks=["t1"], edits=[])["content"][0]["text"]
 assert local["rekordbox_write_playlist"]["destructiveHint"] and not local["rekordbox_write_playlist"]["readOnlyHint"]
 assert local["rekordbox_preview_playlist"]["readOnlyHint"]
 organize = next(t for t in tools if t["name"] == "rekordbox_organize")

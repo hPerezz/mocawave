@@ -44,6 +44,11 @@ final class DJDiscover: ObservableObject {
     @Published private(set) var start = Start.library
     @Published private(set) var look = Look.vibe
     @Published private(set) var newArtists = false
+    @Published private(set) var versions = false
+    @Published var artist = ""
+    @Published var title = ""
+    @Published var style = ""
+    @Published private(set) var searched = false
     @Published var showsKept = false { didSet { opened = nil; hush() } }
     /// The list on screen, of those the person made. nil is the Wishlist.
     @Published var list: String? { didSet { opened = nil; hush() } }
@@ -200,7 +205,7 @@ final class DJDiscover: ObservableObject {
 
     /// What was just loved brings its neighbours: the best five right under it, the others next in line.
     private func follow(_ new: [Row]) {
-        guard follows, !busy, !rows.isEmpty else { return }
+        guard follows, !versions, !busy, !rows.isEmpty else { return }
         loved = Array((loved + new).suffix(10))
         following?.cancel()
         growing = true
@@ -279,6 +284,49 @@ final class DJDiscover: ObservableObject {
         rows = []; opened = nil; problem = nil; busy = false; basis = nil
     }
 
+    func showVersions() {
+        showsKept = false
+        guard !versions else { return }
+        clear()
+        versions = true
+        searched = false
+        if case .track = start, let track = files(start).first {
+            artist = track["artist"] ?? ""
+            title = track["title"] ?? ""
+        }
+        refresh()
+    }
+
+    var canSearch: Bool {
+        [artist, title].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 200 }
+            && style.count <= 200 && step == nil
+    }
+
+    func findVersions(web: Bool) {
+        guard versions, canSearch else { return }
+        clear()
+        searched = true
+        step = .init(step: "sets")
+        let request: [String: Any] = ["artist": artist, "title": title, "style": style, "web": web && directs,
+                                      "language": Bundle.main.preferredLocalizations.first ?? "en"]
+        directing = Task {
+            defer { if !Task.isCancelled { step = nil } }
+            await sending?.value
+            guard !Task.isCancelled else { return }
+            do {
+                let answer = try await DJSetAgent.direct(["versions": request]) { if !Task.isCancelled { step = $0 } }
+                guard !Task.isCancelled else { return }
+                idea = answer.idea.isEmpty ? nil : answer.idea
+                rows = unseen(answer.found)
+                loaded = Date()
+                refresh()
+            } catch {
+                guard !Task.isCancelled else { return }
+                stopped = error as? DJSetAgent.Problem ?? .init(code: "failed", message: String(localized: "Moca could not answer. Try again."))
+            }
+        }
+    }
+
     func begin(_ start: Start) {
         if start != self.start { look = .vibe }
         self.start = start
@@ -295,6 +343,7 @@ final class DJDiscover: ObservableObject {
     /// The screen came up: ask only when there is nothing recent.
     func appear() {
         Task { await meet() }
+        if versions { refresh(); return }
         if !busy, !rows.contains(where: { $0.said == nil }) || problem != nil || Date().timeIntervalSince(loaded) > Self.fresh { load() } else if !busy {
             refresh()
         }
@@ -317,6 +366,7 @@ final class DJDiscover: ObservableObject {
     }
 
     func load() {
+        versions = false
         forget()
         hush()
         rows = []; opened = nil; problem = nil; known = nil; busy = true
@@ -376,7 +426,13 @@ final class DJDiscover: ObservableObject {
 
     private func ask(_ rows: [Row]) async -> Bool {
         guard let there = try? await DJSetAgent.shop(rows.map(\.name)), there.count == rows.count else { return false }
-        for (row, found) in zip(rows, there) where found.state != "later" { shop[row.id] = found }
+        for (row, found) in zip(rows, there) where found.state != "later" {
+            var exact = found
+            if found.state == "other" {
+                exact.preview = nil; exact.link = nil; exact.art = nil; exact.year = nil; exact.seconds = nil
+            }
+            shop[row.id] = exact
+        }
         return true
     }
 
@@ -492,10 +548,14 @@ final class DJDiscover: ObservableObject {
         if answer == .keep { follow([row]) } else { loved.removeAll { $0.artist == row.artist && $0.title == row.title } }
     }
 
+    private func source(_ row: Row) -> String? {
+        row.link ?? row.found?.page ?? shop[row.id].flatMap { $0.state == "same" ? $0.link : nil }
+    }
+
     private func keep(_ row: Row) {
         let id = Self.key(row.artist, row.title)
         if let at = rows.firstIndex(where: { $0.id == row.id }) { rows[at].said = .keep }
-        kept.insert(Row(id: id, artist: row.artist, title: row.title, link: shop[row.id]?.link), at: 0)
+        kept.insert(Row(id: id, artist: row.artist, title: row.title, link: source(row)), at: 0)
         shop[id] = shop[row.id]
     }
 
@@ -504,7 +564,7 @@ final class DJDiscover: ObservableObject {
         told["answer"] = answer.rawValue
         told["reason"] = why
         told["origin"] = row.found?.from
-        told["link"] = shop[row.id]?.link ?? row.link
+        told["link"] = source(row)
         let inKept = showsKept, sent = told
         after {
             guard try await DJSetAgent.say(sent, lists: lists, outOf: outOf) else { throw DJSetAgent.Problem(code: "unknown", message: String(localized: "This answer was not saved. Try again.")) }
@@ -529,6 +589,6 @@ final class DJDiscover: ObservableObject {
     /// The reason was given, or was not wanted: the row can go.
     func settle(_ row: Row) {
         rows.removeAll { $0.id == row.id && $0.said != nil }
-        if !busy, !rows.contains(where: { $0.said == nil }) { load() }
+        if !versions, !busy, !rows.contains(where: { $0.said == nil }) { load() }
     }
 }

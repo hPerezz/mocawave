@@ -24,6 +24,7 @@ api/
 | `cloud.py`, `cloud_bundle.py`, `audio_id.py` | The Supabase copy and recognising a track by its audio |
 | `genres.py` | What each artist plays: people's tags in MusicBrainz (through ListenBrainz) and the sets where they are played. Kept in the cloud for everyone |
 | `discover.py` | New music, from what DJs play around the person's own. Answers from the cloud with the app closed |
+| `versions.py` | `discover_versions` in chat and `/discover/direct` with a `versions` object in Discover. Both take public `artist` and `title`, optional `web` (default false), `style` and `language`. The set catalogue and Apple work without Astra. Web picks require the exact credit in a search result for that URL. |
 | `direct.py` | Astra directs the search for new music on the ChatGPT plan, with the web and the tools of Discover. Only what is proven gets to the screen |
 | `alike.py` | Artists of the same style as a set or playlist, from ListenBrainz. It gets artists' names and one published song of each |
 | `rekordbox.py` | Reads playlists from a copy of the rekordbox database. Never writes |
@@ -53,6 +54,8 @@ catalogue. The database part is in `supabase/migrations`, the text that teaches 
 `skills/mocawave-track-search/SKILL.md`, and the newest DJ sets come in every morning
 (`supabase/migrations/20261226040000_mocawave_discover_daily.sql`; `scripts/refresh-discover.py` does it by hand). The app's Discover screen
 asks the same file for rows instead of text, at `/discover/find`, `shop`, `answer`, `kept` and `list`. A kept track is always in the Wishlist; `lists` names the others it is in.
+The optional `skills/mocawave-track-search/versions.json` contains public artist and label credits checked by hand for uploads that search engines miss. Each record needs the artist, full version title, source, public tag or timestamp and direct HTTPS page. It starts with six credits for one song. Never populate it from private listening history or wishlist data. Matching entries go through the same ownership and feedback checks as other results.
+
 Genres are kept in `mocawave.discover_artists` (`supabase/migrations/20261226060000_mocawave_genres.sql`): without it, Discover still works, with the genre of Apple.
 `/discover/direct` asks GPT-6.3 Astra through `plan.py`. It reads the group, uses `discover_like`, `artists_like` and `propose_tracks`, and searches the web by the
 guide in `skills/mocawave-track-search/SKILL.md`, which lists the sources that are good and the ones left out. A track that is not in the sets or in Apple's shop needs
@@ -71,7 +74,7 @@ nobody else in. The first person who may invite is set by hand: `update mocawave
 2. Do it in `macos/Mocawave/DJToolDesk.swift`, or in `DJSetTools.swift` if Moca should have it too. If it needs only the cloud, do it as `discover.py` does.
 3. Cover it in `tests/connector-smoke.zsh` or `macos/MocawaveTests/DJToolDeskTests.swift`.
 
-The ten `LOCAL_REKORDBOX` tools run in a subprocess using the optional reader. HTTP never exposes them. See the [Mac guide](../docs/mocawave-1.6.md) for safeguards and setup. Run the fixture tests with `"$HOME/Library/Application Support/Mocawave rekordbox/.venv/bin/python" -B api/tests/test_rekordbox_mcp.py` from the repository root.
+The twelve `LOCAL_REKORDBOX` tools run in a subprocess using the optional reader. HTTP never exposes them. See the [Mac guide](../docs/mocawave-1.6.md) for safeguards and setup. Run the fixture tests with `"$HOME/Library/Application Support/Mocawave rekordbox/.venv/bin/python" -B api/tests/test_rekordbox_mcp.py` from the repository root.
 
 No tool deletes a set, changes a source audio file or shows a key. A tool that costs money says the price first and waits for a yes.
 

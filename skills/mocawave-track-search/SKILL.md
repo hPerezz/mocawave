@@ -4,16 +4,23 @@ description: Find new music for a DJ, starting from a track, an artist or a grou
 ---
 
 # Start from what the person has
-1. Call discover_like first. Read what it started from, the person's taste and the candidates with their evidence.
+1. For a remix, edit, rework or an ID, identify the public song first and call discover_versions with artist and original title. For related music call discover_like. Read what it started from, the person's taste and the candidates with their evidence.
 2. Originals, or versions for the dance floor? The sets are full of remixes. Ask once, only if the request does not say.
 3. Name what holds the group together: years, place, tempo, voice, drum machine, synths, mood. Search for those traits, not only for the name of the genre.
 4. When discover_like says the sets know little about the start, lead with what you know and what you find on the web.
+
+# Versions of one song
+- If all you have is a lyric, identify the song first. Ask for one more clue if ambiguous. Never pass a private demo to public search.
+- Check list_kept for the DJ's own finds. Use discover_like for taste, and get_set for placement when relevant. Its neighbours group cuts by base title. Verify the exact version on the original tracklist before claiming a DJ played it. Prefer the DJ's own timestamps.
+- Look beyond the official pack. Check SoundCloud Tracks directly when available, Bandcamp and producer or label pages for remix, bootleg, dub, edit, VIP, flip and rework. Search links are leads only. If your chat has no web access, discover_versions can ask Astra with web=true when enabled.
+- A shop miss is common. Require a page identifying the exact credit. Distinguish a shop release, artist upload, or set-only sighting. Only call it unreleased with current confirmation from its maker or label. Separate advertised formats from verified availability, tags from listening and rarity from sound.
+- For this request keep the original artist. Give a short numbered shortlist, best fit first, with links and where to try it. Save only their named picks with full artist, credited version and source URL using answer_suggestion. Never substitute the original's preview or link.
 
 # Read the music before you search
 - Say in one sentence what these tracks share that others of the same genre do not: the groove, the voice, the synths, the mood, the years. That sentence leads the search, not the name of the genre.
 - Set what they love against what they turned down in the same style. The difference is the taste.
 - Take three or four different roads from there, and do not stop at the first that gives something. Two tracks from each say more than eight from one.
-- Leave the artists it started from out, unless they ask for them: they know those. Go to who worked with them, who shares the label and who the DJs play beside them.
+- For similar music leave the artists it started from out, unless they ask for them: they know those. Go to who worked with them, who shares the label and who the DJs play beside them.
 
 # Ways to search, best first
 - People: who produced, remixed, engineered or played on it, and what else they made around that year.

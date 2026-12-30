@@ -25,7 +25,9 @@ def rpc(method, **params):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     call = urllib.request.Request(server["url"], body, {"Content-Type": "application/json", **server["headers"]})
     return json.load(urllib.request.urlopen(call))
-assert len(rpc("tools/list")["result"]["tools"]) >= 14
+assert {"discover_versions", "list_kept", "search_guide", "answer_suggestion"} <= {t["name"] for t in rpc("tools/list")["result"]["tools"]}
+assert "discover_versions" in rpc("tools/call", name="search_guide", arguments={})["result"]["content"][0]["text"]
+assert rpc("tools/call", name="discover_versions", arguments={"artist":"  ", "title":"Song"})["result"]["isError"]
 answer = rpc("tools/call", name="get_set", arguments={})["result"]["content"][0]["text"]
 assert "error" in rpc("tools/call", name="rm", arguments={})
 print(json.dumps({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": answer}}}))

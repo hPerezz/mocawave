@@ -29,7 +29,7 @@ them: a request streams events to the app, and the app posts each tool's result 
     POST /cloud/file/<name> the bytes of one of them
     POST /cloud/send        {} -> the state; the copy goes on in the background, see cloud.py
     POST /discover/find     {"tracks": [{"path", "artist", "title", "genres", "stars"}], "look", "new_artists", "wishlist", "alike", "page", "skip"} -> {"known", "found": [...], "next"}, new music, see discover.py
-    POST /discover/direct   the same and "name", "one", "again", "language" -> one JSON event per line: {"type": "step", "step", "words"} |
+    POST /discover/direct   the same and "name", "one", "again", "language", or {"versions": {"artist", "title", "style", "web", "language"}} -> one JSON event per line: {"type": "step", "step", "words"} |
                             {"type": "done", "idea", "found"} | {"type": "error", "error", "message", "until"}. Astra searches, see direct.py
     POST /discover/shop     {"tracks": [{"id"} or {"artist", "title"}]} -> {"tracks": [{"state", "link", "preview", "art", "genre", "genres", ...}]}, asked of Apple, with our own genres
     POST /discover/answer   {"tracks": [{"id" or "artist" and "title", "answer", "reason", "link", "lists", "out_of"}]} -> {"saved": [bool]}
@@ -67,7 +67,7 @@ from config.settings import (ASTRA, ASTRA_URL, KEY_NAMES, LISTENERS, MAX_BODY, M
                              save, spare_key)
 from listening import CLOUD, astra_way, find_ffmpeg, folders, has_ears, listen, measure, parts, sections, tags, waves  # noqa: E402
 from prompts import PROMPT  # noqa: E402
-from tools import FROM_CLOUD, INSTRUCTIONS, OUTSIDE, TOOLS  # noqa: E402
+from tools import CHAT_TOOLS, FROM_CLOUD, INSTRUCTIONS, OUTSIDE  # noqa: E402
 
 
 
@@ -282,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                 Turn.waiting[key].put({"text": str(body.get("text", "")), "error": bool(body.get("error"))})
                 self.reply(200, {"ok": True})
             elif route == "mcp" and key in Turn.live:
-                self.mcp(TOOLS, Turn.live[key].call, body)
+                turn = Turn.live[key]
+                self.mcp(CHAT_TOOLS, lambda name, given: discover.run(name, given, CLOUD) if name in FROM_CLOUD else turn.call(name, given), body)
             elif route == "mcp" and not key:
                 self.mcp(OUTSIDE, lambda name, given: discover.run(name, given, CLOUD) if name in FROM_CLOUD else desk.run(name, given, state), body, INSTRUCTIONS)
             else:

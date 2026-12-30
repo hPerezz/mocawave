@@ -45,6 +45,10 @@ def clone(path, folder, expected):
 
 
 def confirm(plan):
+    if plan["action"] == "revise_hot_cues":
+        return ask("Corrigir hot cues no rekordbox local?\n" + "\n".join(
+            f"{x['title'][:45]} · {','.join(e['slot'] for e in x['edits'])}" for x in plan["items"])
+            + "\nSomente os pads indicados. Backup antes de gravar.")
     if plan["action"] == "sync_cues":
         from rekordbox_sync_cues import message
         return ask(message(plan))
@@ -119,7 +123,10 @@ def edit(path, args, version, rehearsal=False, approved=None):
         xml = db.playlist_xml
         require(xml and xml.automatic_sync == "0", "Missing playlist index or automatic sync is enabled.")
         if "sync" in args:
-            from rekordbox_sync_cues import apply_local
+            if "edits" in args["sync"]:
+                from rekordbox_revise import apply_local
+            else:
+                from rekordbox_sync_cues import apply_local
             checks, result = [], apply_local(db, args["sync"])
             if not rehearsal:
                 require({k: v for k, v in result.items() if k != "markers"} == approved,
@@ -149,6 +156,9 @@ def edit(path, args, version, rehearsal=False, approved=None):
         if "markers" in result:
             from rekordbox_cues import check_local
             check_local(check, result.pop("markers"))
+            if result["action"] == "revise_hot_cues":
+                from rekordbox_revise import verify
+                verify(check, result["items"])
         for pid, name, expected in checks:
             saved = check.get_playlist(ID=pid)
             require(saved and saved.Name == name and songs(saved) == expected and check.playlist_xml.get(pid),
@@ -220,7 +230,13 @@ def run(name, args):
     if name == "app_export":
         return app_export(args)
     require("app" not in args and "manage" not in args and "sync" not in args, "Invalid request.")
+    if name == "rekordbox_revise_hot_cues":
+        require(args.get("device") == "local" and "edits" in args and
+                set(args) <= {"device","playlist","tracks","edits","preview","candidates"}, "Local edits only.")
+        from rekordbox_sync_cues import run as revise
+        return revise(args, find, change, ask)
     if name == "rekordbox_sync_cues":
+        require("edits" not in args, "Use rekordbox_revise_hot_cues to edit existing pads.")
         from rekordbox_sync_cues import run as sync
         return sync(args, find, change, ask)
     if name in ("rekordbox_organize", "rekordbox_delete_playlist"):

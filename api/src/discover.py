@@ -154,6 +154,7 @@ def tell(got, missing):
         lines.append(f"Not in the cloud copy yet, so left out: {', '.join(missing)}.")
     strong = sum(1 for r in rows if r["same_set"] > 1)
     lines.append(f"{start['in_sets']} of them are in the tracklists, and {start['sets']} sets were read.")
+    lines.append("These sets group versions by song. A neighbour does not prove which remix was played. Use discover_versions and verify the tracklist.")
     if strong < 5:
         lines.append("The sets say little about this start: most of what follows was seen once. Lead with what you know and what you find on the web, and check it with propose_tracks.")
     lines += ["", "The person's taste"]
@@ -372,7 +373,10 @@ def save(given, cloud):
         if s.get("origin") not in (None, "sets", "memory", "web"):
             raise Told("origin is sets, memory or web.")
         there = kept.get(json.dumps([r.get("names"), r.get("base"), r.get("version", "")], ensure_ascii=False), {}).get("is")
-        link = s.get("link") or (there or {}).get("link")
+        r.setdefault("version", "")
+        r.update(names_shown=lead(r.get("artist")), title_shown=r.get("title") or "")
+        exact = there and there.get("same") and holds(r, there)
+        link = s.get("link") or (there.get("link") if exact else None)
         s.pop("link", None)
         if link and re.fullmatch(r"https://\S{3,490}", link):
             s["link"] = link
@@ -449,7 +453,12 @@ def guide(given, cloud):
     return text.split("---", 2)[2].strip()
 
 
-DOES = {"discover_like": like, "propose_tracks": propose, "search_guide": guide, "answer_suggestion": answer, "list_kept": listed, "edit_wishlist": edit_list}
+def find_versions(given, cloud):
+    from versions import describe
+    return describe(given, cloud)
+
+
+DOES = {"discover_versions": find_versions, "discover_like": like, "propose_tracks": propose, "search_guide": guide, "answer_suggestion": answer, "list_kept": listed, "edit_wishlist": edit_list}
 
 
 # The same, for the Discover screen of the app: names in, rows out

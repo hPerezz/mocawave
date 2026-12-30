@@ -22,6 +22,7 @@ FOUND = {"start": {"tracks": 2, "in_sets": 1, "sets": 9, "examples": [{"artist":
          "found": [{"id": "d7", "artist": "Other", "title": "Tune (X Remix)", "label": "L", "beside": 2, "same_set": 3, "around": 4, "shows": 1, "last": "2025-01-02", "known_artist": True, "have_version": "Other - Tune",
                     "seen": [{"set": "A night", "on": "2025-01-02", "next_to": "Band - Song", "url": "https://sets.example/1", "credit": "Tracklist from Somewhere (CC BY-SA)"}]}]}
 def row(artist, title, base, version="", **more): return {"artist": artist, "title": title, "names": [artist.lower()], "base": base, "version": version, **more}
+fixture_song = row
 CHECK = {"Tune (X Remix)": row("Other", "Tune (X Remix)", "tune", "x", id="d7", shows=1, have_version="Other - Tune"), "Mine": row("Band", "Mine", "mine", have="Band - Mine"),
          "Nope": row("Old", "Nope", "nope", answer="pass"), "Real": row("New", "Real (Original Mix)", "real"), "Madeup": row("Ghost", "Madeup", "madeup"), "Cover": row("New", "Cover", "cover"), "Clash": {**row("One vs Two", "Clash", "clash"), "names": ["one", "two"]}}
 NEAR = {"Near Hit": row("Near", "Near Hit", "near hit"), "Near Second": row("Near", "Near Second", "near second", id="d9", shows=4), "Near Mine": row("Near", "Near Mine", "near mine", have="Near - Near Mine")}
@@ -42,6 +43,10 @@ class Fake(BaseHTTPRequestHandler):
             if not style: return self.say({}, 500)
             return self.say([{"artist_mbid": i, "name": n, "score": s} for i, n, s in (("n", "Near", 10), ("l", "Loud", 9))] if "similar" in url.path else
                             [{"artist_mbid": i, "tag": {"artist": [{"tag": style[i], "count": 3, "genre_mbid": "g"}]}} for i in q["artist_mbids"].split(",")])
+        if url.path == "/rest/v1/discover_tracks":
+            assert q["base"] == "eq.tune" and self.headers["Accept-Profile"] == "mocawave"
+            return self.say([{**CHECK["Tune (X Remix)"], "discover_evidence": [{"discover_sets":{"name":"One show", "url":"https://set.example/x", "credit":"CC BY-SA"}}]},
+                             fixture_song("Other", "Tune (2021 Rework)", "tune"), fixture_song("Other", "Tune", "tune"), fixture_song("Unrelated", "Tune (Z Remix)", "tune", "z", shows=1)])
         if url.path == "/search":
             assert not self.headers.get("Authorization") and not self.headers.get("apikey") and set(q) - {"attribute"} == {"term", "entity", "limit"}
             shop.append(q["term"])
@@ -230,6 +235,14 @@ discover.asked[:] = before[0]; shop.pop()
 # The shop's limit: past it, the answer says what is left instead of waiting forever.
 discover.asked[:] = [time.monotonic()] * discover.A_MINUTE
 n = len(shop); assert discover.apple({"names_shown": "a", "title_shown": "b"}, time.monotonic() + 1) == "later" and len(shop) == n
+CHECK["Tune"] = fixture_song("Other", "Tune", "tune", have="Other - Tune")
+CHECK["Tune (X Extended Remix)"] = fixture_song("Other", "Tune (X Extended Remix)", "tune", "x")
+n = len(calls)
+assert use("discover_versions", artist="Demo House", title="Tune")[1] and n == len(calls)
+text, bad = use("discover_versions", artist="Other", title="Tune")
+if bad: print((pathlib.Path(box) / "log").read_text()[-1700:])
+assert not bad and "One show" in text and "CC BY-SA" in text and "https://set.example/x" in text, text
+assert "unconfirmed" in text and "Z Remix" not in text and "soundcloud.com/search/sounds" in text, text
 chat.stdin.close(); chat.wait(5)
 print("discover: with the app closed, by id and by group, suggestions checked, only the person's words kept")
 PY

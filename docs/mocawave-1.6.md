@@ -116,6 +116,14 @@ Quem não usa o rekordbox escolhe o seu programa em **Ajustes › App de DJ**. A
 - Os arquivos ficam em `~/Music/Mocawave/Exports/`.
 - A importação foi conferida pelo formato dos arquivos, ainda não dentro de cada programa. Teste com uma playlist pequena.
 
+### Encontrar outras versões
+
+Em **Discover › Versões**, informe o artista original e o título de uma música pública. **Buscar versões** consulta o catálogo de sets do The Channel e a Apple Music. Quando o catálogo agrupa um rework com a original, o nome aparece como pista a confirmar. O coração guarda a versão e o link na Wishlist.
+
+Com a Astra habilitada para novas músicas, escreva o estilo desejado e escolha **Incluir web** para procurar também em páginas públicas pelo seu plano do ChatGPT. Os atalhos do SoundCloud e do Bandcamp abrem a busca nesses sites. As versões que você já guardou ficam na Wishlist.
+
+No chat conectado ao Mocawave, experimente “Procura edits deep house de I Will Find, do Vintage Culture com Rooftime, para a abertura do meu set”. Diga quais sugestões quer guardar. A busca não altera a ordem do set.
+
 ## 3. Escolher quem ouve as faixas
 
 **Pela assinatura do ChatGPT:** com o app do ChatGPT para Mac instalado e a conta aberta nele, escolha
