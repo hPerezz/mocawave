@@ -47,5 +47,5 @@ import AVFoundation
     }
 }
 SWIFT
-swiftc -swift-version 5 -parse-as-library "$app"/{DJBeatLock,GridRefiner,Cues,MocaTheme,Camelot}.swift "$temp/Fixture.swift" -o "$temp/lock" 2>&1 | grep error: || true
+swiftc -swift-version 5 -parse-as-library "$app"/{DJBeatLock,DJHeardSections,GridRefiner,Cues,MocaTheme,Camelot}.swift "$temp/Fixture.swift" -o "$temp/lock" 2>&1 | grep error: || true
 "$temp/lock" "$temp"
