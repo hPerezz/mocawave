@@ -187,7 +187,7 @@ private struct SourceIcon: View {
         Group {
             switch source.name {
             case "Apple Music":
-                Image(systemName: "apple.logo").font(.system(size: 10, weight: .semibold)).foregroundColor(.ink.opacity(0.9))
+                Image(systemName: "applelogo").font(.system(size: 10, weight: .semibold)).foregroundColor(.ink.opacity(0.9))
             case "Beatport":
                 BeatportMark().fill(Color(red: 0.0, green: 0.86, blue: 0.56)).frame(width: 11, height: 13)
             case "Deezer":

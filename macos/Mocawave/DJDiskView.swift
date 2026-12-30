@@ -98,7 +98,7 @@ struct DJDiskView<Menu: View>: View {
                     }
                 } else { DJRowsSkeleton() }
             } else if let disk {
-                note("externaldrive.badge.questionmark", "See what is on “\(disk.name)”", "Mocawave only reads the disk. Nothing enters the library or is analyzed until you choose it.") {
+                note("externaldrive", "See what is on “\(disk.name)”", "Mocawave only reads the disk. Nothing enters the library or is analyzed until you choose it.") {
                     Button("Open Disk…") { session.openDisk(disk) }.keyboardShortcut(.defaultAction)
                 }
             } else {

@@ -30,7 +30,7 @@ mkdir -p "$stage" "$out"; ditto "$built" "$app"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$built" >/dev/null 2>&1 || true
 
 moca="$app/Contents/Resources/moca"; mkdir "$moca"
-git archive HEAD api/src api/config scripts/setup-moca.zsh scripts/setup-chats.zsh scripts/setup-ears.zsh scripts/setup-rekordbox.zsh skills | tar -x -C "$moca"
+git archive HEAD api/src api/config scripts/setup-moca.zsh scripts/setup-chats.zsh scripts/setup-ears.zsh scripts/setup-rekordbox.zsh scripts/setup-rekordbox-usb.zsh skills | tar -x -C "$moca"
 [[ -z $key ]] || print -r -- "MOCAWAVE_CLOUD_URL=$cloud
 MOCAWAVE_CLOUD_KEY=$key" > "$moca/cloud.env"
 codesign --force --sign - --options runtime --entitlements macos/Config/Mocawave.dev.entitlements "$app" 2>/dev/null
